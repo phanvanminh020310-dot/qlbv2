@@ -1,0 +1,1 @@
+{"name":"@qlbs/chuyen-du-lieu","version":"0.1.0","private":true,"type":"module","dependencies":{"@electric-sql/pglite":"^0.6.4","drizzle-orm":"^0.45.4","pg":"^8.23.1"}}

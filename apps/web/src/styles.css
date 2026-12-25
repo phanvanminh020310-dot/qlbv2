@@ -1,0 +1,40 @@
+@import 'tailwindcss';
+@import '@fontsource/ibm-plex-sans/400.css';
+@import '@fontsource/ibm-plex-sans/500.css';
+@import '@fontsource/ibm-plex-sans/600.css';
+@import '@fontsource/ibm-plex-sans-condensed/500.css';
+@import '@fontsource/ibm-plex-sans-condensed/600.css';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --nen: #f1f4fa; --mat: #ffffff; --mat2: #f5f7fc; --chim: #e5eaf4; --chu: #18213a; --mo: #55607a; --vien: #d5dceb; --vien-o: #8490ab;
+  --chinh: #2747c7; --chinh-dam: #1d38a5; --chinh-nhat: #e3e9fd; --chinh-chu: #213ea9; --gap: #b3204a; --gap-nhat: #fde6ec;
+  --tot: #11614a; --tot-nhat: #def3ea; --canh: #744800; --canh-nhat: #fdeecb; --thanh: #18213a; --thanh-chu: #c2cbe2;
+  color-scheme: light;
+}
+.dark {
+  --nen: #10162a; --mat: #1a2239; --mat2: #1f2944; --chim: #28334f; --chu: #e7ebf7; --mo: #a7b2cc; --vien: #323e5e; --vien-o: #6c7a9e;
+  --chinh: #4060e0; --chinh-dam: #5270ea; --chinh-nhat: #28386f; --chinh-chu: #c0ccff; --gap: #ffa3b8; --gap-nhat: #4e2135;
+  --tot: #9ce0c8; --tot-nhat: #1a4339; --canh: #ffd88f; --canh-nhat: #483613; --thanh: #2a3657; --thanh-chu: #c9d2e8;
+  color-scheme: dark;
+}
+@theme inline {
+  --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-hep: 'IBM Plex Sans Condensed', 'IBM Plex Sans', sans-serif;
+  --color-nen: var(--nen); --color-mat: var(--mat); --color-mat2: var(--mat2); --color-chim: var(--chim); --color-chu: var(--chu); --color-mo: var(--mo);
+  --color-vien: var(--vien); --color-vien-o: var(--vien-o); --color-chinh: var(--chinh); --color-chinh-dam: var(--chinh-dam); --color-chinh-nhat: var(--chinh-nhat); --color-chinh-chu: var(--chinh-chu);
+  --color-gap: var(--gap); --color-gap-nhat: var(--gap-nhat); --color-tot: var(--tot); --color-tot-nhat: var(--tot-nhat); --color-canh: var(--canh); --color-canh-nhat: var(--canh-nhat);
+  --color-thanh: var(--thanh); --color-thanh-chu: var(--thanh-chu);
+}
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { @apply bg-nen text-chu font-sans text-[0.9375rem] leading-snug antialiased; font-variant-numeric: tabular-nums; }
+  button:not(:disabled), summary, select { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--chinh); outline-offset: 2px; }
+  /* Dưới 16px thì iPhone tự phóng to trang khi chạm vào ô nhập. */
+  @media (max-width: 63.99rem) { input, select, textarea { font-size: 16px !important; } }
+  @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation: none !important; transition: none !important; } }
+}
+@utility cuon-an { scrollbar-width: none; &::-webkit-scrollbar { display: none; } }
+@utility le-trang { padding-inline: max(0.75rem, env(safe-area-inset-left)); @variant lg { padding-inline: 1.5rem; } }
