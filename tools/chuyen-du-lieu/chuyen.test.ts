@@ -1,4 +1,5 @@
 import { createCipheriv, createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
@@ -10,6 +11,7 @@ import { FaceVault, unpackVector } from '../../apps/api/src/people/vault.ts';
 import { contentHash } from '../../apps/api/src/record/requests.ts';
 import { boSung, chuyen, type Khach } from './chuyen.ts';
 import { khoaCu } from './khuon-mat.ts';
+import { BUOC } from './nguon.ts';
 import { DOI_VAI_TRO } from './quyen.ts';
 
 const ketCu = khoaCu('khoa-cu'), ket = new FaceVault('khoa-moi-du-dai-de-thu-nghiem-1234567890'), vec = Array.from({ length: 512 }, (_, i) => Math.cos(i) / 9), anh = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from('anh thu')]);
@@ -154,6 +156,14 @@ it('tài sản: mã tem, số tiền lẻ, chứng từ, đợt kiểm kê đang
   expect(await lay('select id, code, state, result, condition, sync, by from stocktake_lines order by id')).toEqual([{ id: 9, code: '', state: 'SEEN', result: 'WORN', condition: 'BROKEN', sync: '', by: 41 }, { id: 10, code: 'CNTT-MT-000002', state: 'WAIT', result: '', condition: '', sync: 'DELETED', by: null }]);
   expect(await lay('select from_year, spread, rules from wear_policies')).toEqual([{ from_year: 2026, spread: true, rules: [{ id: 1, name: 'Máy vi tính', years: 7, rate: 14.29, keywords: ['máy tính'], groupIds: [], noThreshold: false, useAssetLife: false, isDefault: false }, { id: 2, name: 'Khác', years: 8, rate: 12.5, keywords: [], groupIds: [], noThreshold: false, useAssetLife: false, isDefault: true }] }]);
   await cu.exec(`update assets set registration_no = 'DK1' where id = 1`); await expect(chay()).rejects.toThrow(/chưa chứa được/); await cu.exec(`update assets set registration_no = '' where id = 1`);
+});
+it('bản cũ chưa có quy định hao mòn: bản sao được thêm đúng hai quy định mặc định, chạy lại không nhân đôi', async () => {
+  const sao = await PGlite.create(); const sql = await readFile(resolve(import.meta.dirname, 'quy-dinh-hao-mon.sql'), 'utf8'), b = BUOC.find((x) => x.bang === 'wear_policies')!;
+  try {
+    await sao.exec(sql); await sao.exec(sql); expect((await sao.query(b.chan!.lay)).rows).toEqual([]);
+    const r = (await sao.query(`select from_year, threshold::text, first_year, use_asset_rate, spread, active, jsonb_array_length(rules) n from (${b.lay}) x order by from_year`)).rows;
+    expect(r).toEqual([{ from_year: 1900, threshold: '10000000.00', first_year: 'FULL', use_asset_rate: true, spread: false, active: true, n: 0 }, { from_year: 2026, threshold: '10000000.00', first_year: 'FULL', use_asset_rate: false, spread: true, active: true, n: 14 }]);
+  } finally { await sao.close(); }
 });
 it('BHYT: gom dòng lỗi theo lượt khám trong đợt, tính lại chương mã bệnh, lượt mâu thuẫn thì dừng', async () => {
   await chay(); const lay = async (q: string) => (await moi.query(q)).rows;

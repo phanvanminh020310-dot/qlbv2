@@ -14,6 +14,11 @@ bao "Chép các bảng cần dùng từ $CU (chỉ đọc)"
 t=(); for b in $bang; do t+=(-t "public.$b"); done
 docker exec "$CU" sh -c 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc --no-owner --no-privileges --section=pre-data --section=data "$@"' sh "${t[@]}" \
   | docker compose exec -T csdl pg_restore -U qlbs -d qlbs_cu --no-owner --no-privileges --exit-on-error
+# Bản cũ chưa có phần quy định hao mòn thì thêm quy định mặc định vào bản sao tạm; bản cũ giữ nguyên.
+sao() { docker compose exec -T csdl psql -U qlbs -d qlbs_cu -v ON_ERROR_STOP=1 -qAt "$@"; }
+if [ "$(sao -c "select to_regclass('public.asset_depreciation_policies') is null" </dev/null)" = t ]; then
+  bao "Bản cũ chưa có quy định hao mòn, dùng quy định mặc định"; sao < tools/chuyen-du-lieu/quy-dinh-hao-mon.sql
+fi
 bao "Chép tệp đính kèm của công việc (chỉ đọc)"
 docker exec "$CU_APP" sh -c 'cd "${STORAGE_DIR:-/app/uploads}" && { [ -d tasks ] && tar -cf - tasks || tar -cf - -T /dev/null; }' | tar -xf - -C "$tep"; chmod -R a+rX "$tep"
 bao "Chuyển và đối chiếu từng bảng"
