@@ -15,4 +15,5 @@ docker exec "$CU" sh -c 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc 
 bao "Chuyển và đối chiếu từng bảng"
 docker compose run --rm -T app sh -c 'OLD_DATABASE_URL="${DATABASE_URL%/*}/qlbs_cu" exec node tools/chuyen-du-lieu/chay.ts'
 docker compose restart app; doi_khoe || loi "Phần mềm chưa chạy lại được"
+bao "Sao lưu dữ liệu vừa chép"; docker compose exec -T app node apps/api/scripts/sao-luu.ts "Sau khi chép từ phần mềm cũ" || loi "Dữ liệu đã chép xong nhưng sao lưu chưa đạt"
 bao "Xong"
