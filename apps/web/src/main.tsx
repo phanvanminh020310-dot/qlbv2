@@ -2,7 +2,7 @@ import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { Outlet, RouterProvider, createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect, useRouterState } from '@tanstack/react-router';
 import { StrictMode, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ActivityQuery, AssetQuery, CatalogName, ClaimQuery, Day, IcdQuery, Month, PeopleQuery, RecordQuery, ReportDayQuery, ReportViewQuery, TaskQuery, TaskReportQuery, VoucherQuery } from '@qlbs/contracts';
+import { ActivityQuery, AssetQuery, CatalogName, ClaimQuery, Day, IcdQuery, Month, PeopleQuery, RecordQuery, ReportDayQuery, ReportViewQuery, TaskQuery, TaskReportQuery, VisitQuery, VoucherQuery } from '@qlbs/contracts';
 import { Shell } from './components/shell.tsx';
 import { Failed, Loading } from './components/ui.tsx';
 import { brandingQuery, meQuery, queryClient } from './lib/api.ts';
@@ -23,6 +23,8 @@ const BackupsPage = lazyRouteComponent(() => import('./pages/backups.tsx'), 'Bac
 const DutyBoardPage = lazyRouteComponent(() => import('./pages/duty/board.tsx'), 'DutyBoardPage');
 const AwayPage = lazyRouteComponent(() => import('./pages/duty/away.tsx'), 'AwayPage');
 const ChangesPage = lazyRouteComponent(() => import('./pages/duty/changes.tsx'), 'ChangesPage');
+const StationsPage = lazyRouteComponent(() => import('./pages/duty/stations.tsx'), 'StationsPage');
+const ScanFacePage = lazyRouteComponent(() => import('./pages/scan-face.tsx'), 'ScanFacePage');
 const DutySetupPage = lazyRouteComponent(() => import('./pages/duty/setup.tsx'), 'DutySetupPage');
 const TimePage = lazyRouteComponent(() => import('./pages/time/index.tsx'), 'TimePage');
 const MyTimePage = lazyRouteComponent(() => import('./pages/time/mine.tsx'), 'MyTimePage');
@@ -61,6 +63,8 @@ const login = createRoute({
   validateSearch: (s: Record<string, unknown>): { ve?: string } => (typeof s.ve === 'string' && /^\/(?![/\\])/.test(s.ve) && !s.ve.startsWith('/dang-nhap') ? { ve: s.ve } : {}),
   beforeLoad: async () => { if (await queryClient.ensureQueryData(meQuery)) throw redirect({ to: '/' }); },
 });
+/** Trang quét mặt mở từ mã QR trên màn hình phòng khám, không qua đăng nhập. Địa chỉ này cố định trong chương trình đang cài trên máy phòng khám. */
+const scanFace = createRoute({ getParentRoute: () => root, path: '/scan/$id', component: ScanFacePage });
 const shell = createRoute({
   getParentRoute: () => root, id: 'khung', component: Shell,
   beforeLoad: async ({ location }) => {
@@ -69,13 +73,14 @@ const shell = createRoute({
     if (me.mustChangePassword && location.pathname !== '/tai-khoan') throw redirect({ to: '/tai-khoan' });
   },
 });
-const routes = root.addChildren([login, shell.addChildren([
+const routes = root.addChildren([login, scanFace, shell.addChildren([
   createRoute({ getParentRoute: () => shell, path: '/', component: HomePage }),
   createRoute({ getParentRoute: () => shell, path: '/tai-khoan', component: AccountPage }),
   createRoute({ getParentRoute: () => shell, path: '/lich-kham', component: DutyBoardPage, validateSearch: (s: Record<string, unknown>): { tuan?: string } => { const d = Day.safeParse(s.tuan); return d.success ? { tuan: d.data } : {}; } }),
   createRoute({ getParentRoute: () => shell, path: '/lich-kham/vang-mat', component: AwayPage }),
   createRoute({ getParentRoute: () => shell, path: '/lich-kham/doi-lich', component: ChangesPage, validateSearch: (s: Record<string, unknown>): { id?: number } => (Number.isInteger(s.id) ? { id: Number(s.id) } : {}) }),
   createRoute({ getParentRoute: () => shell, path: '/lich-kham/phong-ca', component: guard(DutySetupPage) }),
+  createRoute({ getParentRoute: () => shell, path: '/lich-kham/may-phong', component: guard(StationsPage), validateSearch: (s: Record<string, unknown>): { xem?: 'LUOT'; from?: string; to?: string; q?: string; roomId?: number; page?: number } => { const { as: _, ...y } = VisitQuery.parse(s); return { ...(s.xem === 'LUOT' ? { xem: 'LUOT' as const } : {}), ...y }; } }),
   createRoute({ getParentRoute: () => shell, path: '/cham-cong', component: guard(TimePage), validateSearch: (s: Record<string, unknown>): { thang?: string; donvi?: number } => { const m = Month.safeParse(s.thang), u = Number(s.donvi); return { ...(m.success ? { thang: m.data } : {}), ...(Number.isInteger(u) && u > 0 ? { donvi: u } : {}) }; } }),
   createRoute({ getParentRoute: () => shell, path: '/cham-cong/cua-toi', component: MyTimePage }),
   createRoute({ getParentRoute: () => shell, path: '/cham-cong/thiet-lap', component: guard(TimeSetupPage) }),

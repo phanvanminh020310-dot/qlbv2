@@ -27,6 +27,8 @@ services:
     environment:
       DATABASE_URL: postgres://qlbs:${CSDL_MAT_KHAU}@csdl:5432/qlbs
       KHOA_KHUON_MAT: ${KHOA_KHUON_MAT:?Chạy trien-khai/cai-dat.sh trước}
+      NHAN_DIEN_URL: http://nhan-dien:8001
+      NHAN_DIEN_KHOA: ${NHAN_DIEN_KHOA:?Chạy trien-khai/cap-nhat.sh}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       TRUST_PROXY: ${TRUST_PROXY:-}
     ports: ["${QLBS_DIA_CHI:-127.0.0.1}:${QLBS_CONG:-4200}:4000"]
@@ -39,6 +41,20 @@ services:
     stop_grace_period: 20s
     logging: *log
     networks: [trong, ngoai]
+  # Tắt dịch vụ này thì phần mềm vẫn chạy, chỉ không quét được khuôn mặt.
+  nhan-dien:
+    image: qlbs-moi-nhan-dien:${QLBS_BAN:-moi-nhat}
+    build: nhan-dien
+    restart: unless-stopped
+    init: true
+    environment: { NHAN_DIEN_KHOA: "${NHAN_DIEN_KHOA:?Chạy trien-khai/cap-nhat.sh}" }
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    logging: *log
+    networks: [trong]
 volumes: { csdl: {}, du-lieu: {} }
 networks:
   trong: { internal: true }

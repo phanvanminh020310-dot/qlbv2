@@ -12,6 +12,7 @@ export const NAV: NavModule[] = [
     { to: '/lich-kham', label: 'Lịch tuần', ready: true },
     { to: '/lich-kham/vang-mat', label: 'Vắng mặt, lịch học', ready: true },
     { to: '/lich-kham/doi-lich', label: 'Đổi lịch', ready: true },
+    { to: '/lich-kham/may-phong', label: 'Máy phòng khám', need: ['duty.run', 'settings.edit'], ready: true },
     { to: '/lich-kham/phong-ca', label: 'Phòng và ca', need: ['duty.run'], ready: true, setup: true }] },
   { id: 'cham-cong', label: 'Chấm công', icon: Clock, about: 'Bảng công tháng, trực, nghỉ bù, phép', items: [
     { to: '/cham-cong', label: 'Bảng công tháng', need: ['time.view', 'time.edit'], ready: true },

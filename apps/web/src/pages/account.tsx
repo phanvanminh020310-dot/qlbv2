@@ -16,7 +16,7 @@ export function AccountPage() {
     onSuccess: () => Promise.all([queryClient.invalidateQueries({ queryKey: ['me'] }), queryClient.invalidateQueries({ queryKey: ['sessions'] })]),
   });
   const others = useMutation({ mutationFn: () => api(null, '/auth/logout-others', {}), onSuccess: () => queryClient.invalidateQueries({ queryKey: ['sessions'] }) });
-  const info = [['Tên đăng nhập', me.username], ['Chức danh', me.profession], ['Đơn vị', me.unitName], ['Vai trò', me.roles.join(', ') || 'Nhân viên'], ['Khuôn mặt', me.hasFace ? 'Đã có, dùng để chấm công' : 'Chưa chụp']];
+  const info = [['Tên đăng nhập', me.username], ['Chức danh', me.profession], ['Đơn vị', me.unitName], ['Vai trò', me.roles.join(', ') || 'Nhân viên'], ['Khuôn mặt', me.hasFace ? 'Đã có, dùng để nhận phòng khám' : 'Chưa chụp']];
   return (
     <>
       <PageHeader title={me.fullName} />

@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query';
-import { Eye, Pencil, Plus } from 'lucide-react';
+import { Camera, Eye, Pencil, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { AccountInput, GrantInput, PersonSaved, type AccountAction, type GrantItem, type PersonDetail } from '@qlbs/contracts';
 import { PERMISSIONS, PERMISSION_GROUPS, SUPER_ADMIN, type GrantScope, type Permission } from '@qlbs/rules';
+import { FaceCapture } from '../components/face-capture.tsx';
 import { FormSheet } from '../components/sheet.tsx';
 import { Facts, Part } from '../components/side.tsx';
 import { Alert, Button, Check, Confirm, Failed, Field, Loading, Pick, Segment, Tag, when } from '../components/ui.tsx';
@@ -19,7 +20,7 @@ const ASK: Record<Ask, { label: string; title: (n: string) => string; text: stri
   'sign-out': { label: 'Đăng xuất mọi thiết bị', title: (n) => `Đăng xuất mọi thiết bị của ${n}?`, text: 'Dùng khi người này mất điện thoại hoặc quên đăng xuất ở máy chung.' },
   delete: { label: 'Xoá hồ sơ', title: (n) => `Xoá hồ sơ của ${n}?`, text: 'Dùng khi nhập nhầm hoặc trùng. Hồ sơ biến khỏi danh sách, tài khoản và các quyền bị gỡ. Lịch, chấm công và nhật ký cũ vẫn giữ tên người này. Nếu người này nghỉ việc, hãy sửa hồ sơ và tắt Đang làm việc.', danger: true },
   restore: { label: 'Phục hồi hồ sơ', title: (n) => `Phục hồi hồ sơ của ${n}?`, text: 'Hồ sơ trở lại danh sách. Tài khoản và quyền phải mở lại.' },
-  'drop-face': { label: 'Xoá khuôn mặt', title: (n) => `Xoá khuôn mặt của ${n}?`, text: 'Người này phải chụp lại mới chấm công bằng khuôn mặt được. Không lấy lại được ảnh đã xoá.', danger: true },
+  'drop-face': { label: 'Xoá khuôn mặt', title: (n) => `Xoá khuôn mặt của ${n}?`, text: 'Người này phải chụp lại mới nhận phòng khám bằng khuôn mặt được. Không lấy lại được ảnh đã xoá.', danger: true },
 };
 const grantScope = (g: GrantItem) => g.scope === 'UNITS' ? g.units.join(', ') : SCOPE[g.scope];
 
@@ -51,8 +52,8 @@ function GrantForm({ p, g, onClose, onSaved }: { p: PersonDetail; g: GrantItem |
 export function PersonPanel({ id, onEdit, onDone }: { id: number; onEdit: (p: PersonDetail) => void; onDone: (r: Saved, gone?: boolean) => void }) {
   const me = useSuspenseQuery(meQuery).data!, q = useQuery(personQuery(id)), units = useQuery(unitsQuery), names = new Map(units.data?.map((u) => [u.id, u.shortName || u.name]));
   const cat = [useQuery(catalogQuery('chuc-danh')).data, useQuery(catalogQuery('chuc-vu')).data, useQuery(catalogQuery('loai-nhan-vien')).data], nameOf = (i: number, x: number | null) => cat[i]?.find((c) => c.id === x)?.name ?? '';
-  const [ask, setAsk] = useState<Ask | null>(null), [grant, setGrant] = useState<GrantItem | 'new' | null>(null), [drop, setDrop] = useState<GrantItem | null>(null), [account, setAccount] = useState(false), [face, setFace] = useState(false);
-  const saved = (r: Saved, gone?: boolean) => { setAsk(null); setGrant(null); setDrop(null); setAccount(false); setFace(false); onDone(r, gone); return refresh('people', 'roles', 'units', 'me'); };
+  const [ask, setAsk] = useState<Ask | null>(null), [grant, setGrant] = useState<GrantItem | 'new' | null>(null), [drop, setDrop] = useState<GrantItem | null>(null), [account, setAccount] = useState(false), [face, setFace] = useState(false), [shoot, setShoot] = useState(false);
+  const saved = (r: Saved, gone?: boolean) => { setAsk(null); setGrant(null); setDrop(null); setAccount(false); setFace(false); setShoot(false); onDone(r, gone); return refresh('people', 'roles', 'units', 'me'); };
   const act = useMutation({
     mutationFn: async (a: Ask): Promise<Saved> => a === 'delete' ? await api(PersonSaved, `/people/${id}`, undefined, 'DELETE') : a === 'restore' ? await api(PersonSaved, `/people/${id}/restore`, {}) : a === 'drop-face' ? await api(null, `/people/${id}/face`, undefined, 'DELETE') as Saved : await api(PersonSaved, `/people/${id}/account`, { action: a }),
     onSuccess: (r, a) => saved(r, a === 'delete' || a === 'restore'),
@@ -86,12 +87,13 @@ export function PersonPanel({ id, onEdit, onDone }: { id: number; onEdit: (p: Pe
           </>)}
       </Part>
       <Part title="Khuôn mặt">
-        {!p.face ? <p className="text-mo">Chưa chụp. Chụp tại máy chấm công.</p> : (
+        {!p.face ? <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-mo">Chưa chụp. Chưa có khuôn mặt thì không nhận phòng khám bằng điện thoại được.</p>{p.canFace && <Button onClick={() => setShoot(true)}><Camera size={16} aria-hidden />Chụp khuôn mặt</Button>}</div> : (
           <div className="flex items-start gap-3.5">{face && <img src={`/api/people/${id}/face`} alt={`Khuôn mặt của ${p.fullName}`} className="h-32 w-24 rounded-md bg-chim object-cover" />}
-            <div><p>Chụp ngày {dmy(p.face.enrolledAt)}</p>{(p.canFace || self) && <div className="mt-2 flex flex-wrap gap-2">{!face && <Button onClick={() => setFace(true)}><Eye size={15} aria-hidden />Xem ảnh</Button>}{p.canFace && <Button kind="warn" onClick={() => open('drop-face')}>Xoá</Button>}</div>}{p.canFace && !self && !face && <p className="mt-1.5 text-sm text-mo">Mỗi lần xem ảnh đều ghi nhật ký.</p>}</div></div>)}
+            <div><p>Chụp ngày {dmy(p.face.enrolledAt)}</p>{(p.canFace || self) && <div className="mt-2 flex flex-wrap gap-2">{!face && <Button onClick={() => setFace(true)}><Eye size={15} aria-hidden />Xem ảnh</Button>}{p.canFace && <><Button onClick={() => setShoot(true)}><Camera size={15} aria-hidden />Chụp lại</Button><Button kind="warn" onClick={() => open('drop-face')}>Xoá</Button></>}</div>}{p.canFace && !self && !face && <p className="mt-1.5 text-sm text-mo">Mỗi lần xem ảnh đều ghi nhật ký.</p>}</div></div>)}
       </Part>
       {p.canEdit && !self && <div className="px-4 py-3"><button type="button" onClick={() => open('delete')} className="min-h-9 text-gap hover:underline">Xoá hồ sơ nhập nhầm</button></div>}
 
+      {shoot && <FaceCapture id={id} name={p.fullName} again={!!p.face} onClose={() => setShoot(false)} onSaved={(r) => void saved(r)} />}
       {grant && <GrantForm p={p} g={grant === 'new' ? null : grant} onClose={() => setGrant(null)} onSaved={(r) => void saved(r)} />}
       {account && <FormSheet title={a ? 'Đổi tên đăng nhập' : 'Mở tài khoản'} note={p.fullName} initial={{ username: a?.username ?? p.staffCode }} schema={AccountInput} path={`/people/${id}/account`} method="PUT" save={a ? 'Lưu' : 'Mở tài khoản'} saveClean={!a} onClose={() => setAccount(false)} onSaved={(r) => saved(r)}>{({ v, set, err }) => <Field label="Tên đăng nhập" value={v.username} error={err.username} autoComplete="off" autoCapitalize="none" spellCheck={false} hint={a ? 'Mật khẩu giữ nguyên' : 'Phần mềm tự tạo mật khẩu tạm sau khi mở'} onChange={(e) => set({ username: e.target.value })} />}</FormSheet>}
       {drop && <Confirm open onOpenChange={() => setDrop(null)} title={`Gỡ ${drop.name}?`} text={<p>{p.fullName} mất ngay các việc của phần này, kể cả khi đang đăng nhập.</p>} action="Gỡ" danger busy={revoke.isPending} error={revoke.error?.message} onConfirm={() => revoke.mutate(drop)} />}
