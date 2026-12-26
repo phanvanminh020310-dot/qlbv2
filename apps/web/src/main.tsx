@@ -2,7 +2,7 @@ import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { Outlet, RouterProvider, createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect, useRouterState } from '@tanstack/react-router';
 import { StrictMode, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ActivityQuery, AssetQuery, CatalogName, ClaimQuery, Day, IcdQuery, Month, PeopleQuery, RecordQuery, TaskQuery, TaskReportQuery, VoucherQuery } from '@qlbs/contracts';
+import { ActivityQuery, AssetQuery, CatalogName, ClaimQuery, Day, IcdQuery, Month, PeopleQuery, RecordQuery, ReportDayQuery, ReportViewQuery, TaskQuery, TaskReportQuery, VoucherQuery } from '@qlbs/contracts';
 import { Shell } from './components/shell.tsx';
 import { Failed, Loading } from './components/ui.tsx';
 import { brandingQuery, meQuery, queryClient } from './lib/api.ts';
@@ -44,6 +44,10 @@ const RecordsPage = lazyRouteComponent(() => import('./pages/record/list.tsx'), 
 const FlowsPage = lazyRouteComponent(() => import('./pages/record/flows.tsx'), 'FlowsPage');
 const TasksPage = lazyRouteComponent(() => import('./pages/task/list.tsx'), 'TasksPage');
 const TaskReportPage = lazyRouteComponent(() => import('./pages/task/report.tsx'), 'TaskReportPage');
+const ReportEntryPage = lazyRouteComponent(() => import('./pages/report/entry.tsx'), 'ReportEntryPage');
+const ReportViewPage = lazyRouteComponent(() => import('./pages/report/view.tsx'), 'ReportViewPage');
+const ReportFormsPage = lazyRouteComponent(() => import('./pages/report/forms.tsx'), 'ReportFormsPage');
+const HeadcountPage = lazyRouteComponent(() => import('./pages/report/headcount.tsx'), 'HeadcountPage');
 const DocTemplatesPage = lazyRouteComponent(() => import('./pages/doc-templates.tsx'), 'DocTemplatesPage');
 /** Hồ sơ đang mở trong khung bên, nằm trên địa chỉ để gửi cho người khác được. */
 const opened = (s: Record<string, unknown>): { mo?: number } => { const n = Number(s.mo); return Number.isInteger(n) && n > 0 ? { mo: n } : {}; };
@@ -84,6 +88,10 @@ const routes = root.addChildren([login, shell.addChildren([
   createRoute({ getParentRoute: () => shell, path: '/benh-an', component: guard(RecordsPage), validateSearch: (s: Record<string, unknown>): RecordQuery & { mo?: number } => ({ ...RecordQuery.catch(RecordQuery.parse({})).parse(s), ...opened(s) }) }),
   createRoute({ getParentRoute: () => shell, path: '/benh-an/quy-trinh', component: guard(FlowsPage) }),
   createRoute({ getParentRoute: () => shell, path: '/cong-viec', component: guard(TasksPage), validateSearch: (s: Record<string, unknown>): TaskQuery & { mo?: number } => ({ ...TaskQuery.catch(TaskQuery.parse({})).parse(s), ...opened(s) }) }),
+  createRoute({ getParentRoute: () => shell, path: '/bao-cao', component: guard(ReportEntryPage), validateSearch: (s: Record<string, unknown>): ReportDayQuery => ReportDayQuery.parse(s) }),
+  createRoute({ getParentRoute: () => shell, path: '/bao-cao/tong-hop', component: guard(ReportViewPage), validateSearch: (s: Record<string, unknown>): Omit<ReportViewQuery, 'as'> => { const { as: _, ...y } = ReportViewQuery.parse(s); return y; } }),
+  createRoute({ getParentRoute: () => shell, path: '/bao-cao/mau', component: guard(ReportFormsPage) }),
+  createRoute({ getParentRoute: () => shell, path: '/bao-cao/quan-so', component: guard(HeadcountPage), validateSearch: (s: Record<string, unknown>): { day?: string; xem?: 'KY'; from?: string; to?: string } => { const d = (v: unknown) => Day.optional().catch(undefined).parse(v); return { day: d(s.day), xem: s.xem === 'KY' ? 'KY' : undefined, from: d(s.from), to: d(s.to) }; } }),
   createRoute({ getParentRoute: () => shell, path: '/cong-viec/bao-cao', component: guard(TaskReportPage), validateSearch: (s: Record<string, unknown>): Pick<TaskReportQuery, 'from' | 'to' | 'unitId'> => { const { as: _, ...y } = TaskReportQuery.parse(s); return y; } }),
   createRoute({ getParentRoute: () => shell, path: '/quan-tri/mau-in', component: guard(DocTemplatesPage), validateSearch: (s: Record<string, unknown>): { loai?: string } => (typeof s.loai === 'string' ? { loai: s.loai } : {}) }),
   createRoute({ getParentRoute: () => shell, path: '/tai-san/kiem-ke', component: TakesPage }),

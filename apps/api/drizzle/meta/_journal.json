@@ -50,6 +50,13 @@
       "when": 1798261393919,
       "tag": "0006_cong_viec",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798262592130,
+      "tag": "0007_bao_cao_quan_so",
+      "breakpoints": true
     }
   ]
 }

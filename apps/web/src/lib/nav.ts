@@ -35,10 +35,11 @@ export const NAV: NavModule[] = [
   { id: 'cong-viec', label: 'Công việc', icon: ListTodo, about: 'Việc được giao và việc mình giao', items: [
     { to: '/cong-viec', label: 'Việc cần làm', ready: true },
     { to: '/cong-viec/bao-cao', label: 'Báo cáo thực hiện', need: ['task.assign'], ready: true }] },
-  { id: 'bao-cao', label: 'Báo cáo', icon: BarChart3, about: 'Báo cáo tuần của khoa và quân số hằng ngày', items: [
-    { to: '/bao-cao', label: 'Báo cáo tuần', need: ['report.view', 'report.enter'] },
-    { to: '/bao-cao/quan-so', label: 'Quân số', need: ['headcount.enter', 'headcount.close'] },
-    { to: '/bao-cao/mau', label: 'Mẫu báo cáo', need: ['report.setup'], setup: true }] },
+  { id: 'bao-cao', label: 'Báo cáo', icon: BarChart3, about: 'Số liệu chuyên môn của khoa và quân số hằng ngày', items: [
+    { to: '/bao-cao', label: 'Nhập báo cáo', need: ['report.enter'], ready: true },
+    { to: '/bao-cao/tong-hop', label: 'Tổng hợp', need: ['report.view', 'report.enter', 'report.close'], ready: true },
+    { to: '/bao-cao/quan-so', label: 'Quân số', need: ['headcount.enter', 'headcount.close'], ready: true },
+    { to: '/bao-cao/mau', label: 'Mẫu báo cáo', need: ['report.setup'], ready: true, setup: true }] },
   { id: 'quan-tri', label: 'Quản trị', icon: Settings, about: 'Nhân sự, tài khoản, đơn vị, sao lưu', items: [
     { to: '/quan-tri/nhan-su', label: 'Nhân sự', need: ['people.view'], ready: true },
     { to: '/quan-tri/don-vi', label: 'Đơn vị', need: ['org.edit', 'people.view'], ready: true },

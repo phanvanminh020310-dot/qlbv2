@@ -39,6 +39,8 @@ import { FaceVault } from './people/vault.ts';
 import { registerDocTemplates } from './print/templates.ts';
 import { registerRecordFlows } from './record/flows.ts';
 import { recordTalk, registerRecords } from './record/requests.ts';
+import { registerHeadcount } from './report/headcount.ts';
+import { registerReports } from './report/reports.ts';
 import { registerTaskReport } from './task/report.ts';
 import { registerTasks, taskTalk } from './task/tasks.ts';
 import { registerSettings } from './settings/routes.ts';
@@ -79,7 +81,7 @@ export async function buildApp(db: Db, cfg: Config, opt: { logger?: boolean; res
   registerDutySetup(app, db); registerDutyWeeks(app, db, conf); registerDutyChanges(app, db, conf); registerAway(app, db, conf); registerDutyPrint(app, db, conf);
   registerTimeMonths(app, db, conf); registerTimeMarks(app, db, conf); registerTimeSetup(app, db); registerTimePrint(app, db, conf);
   registerClaims(app, db, conf); registerClaimImport(app, db); registerIcd(app, db);
-  registerDocTemplates(app, db, conf); registerRecordFlows(app, db); registerRecords(app, db, conf); registerTaskReport(app, db, conf); registerTasks(app, db, conf); registerTalk(app, db, { record: recordTalk, task: taskTalk });
+  registerDocTemplates(app, db, conf); registerRecordFlows(app, db); registerRecords(app, db, conf); registerReports(app, db, conf); registerHeadcount(app, db, conf); registerTaskReport(app, db, conf); registerTasks(app, db, conf); registerTalk(app, db, { record: recordTalk, task: taskTalk });
   registerAssetSetup(app, db); registerAssetReports(app, db, conf); registerAssets(app, db); registerVouchers(app, db, conf); registerStocktakes(app, db, conf); registerWear(app, db); registerAssetPrint(app, db, conf);
 
   const web = existsSync(cfg.webDist);

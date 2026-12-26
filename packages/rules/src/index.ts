@@ -15,3 +15,4 @@ export * from './claim.ts';
 export * from './record.ts';
 export * from './doc.ts';
 export * from './task.ts';
+export * from './report.ts';

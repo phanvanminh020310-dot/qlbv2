@@ -2,7 +2,7 @@
  * Mỗi bước lấy dữ liệu từ bản cũ bằng một câu truy vấn trả về đúng các cột của bảng mới.
  * Thêm phân hệ mới thì thêm bước vào đây; `cu` là các bảng bản cũ cần chép sang bản sao.
  */
-import { DEFAULT_FLOW, ICD_CHAPTERS } from '../../packages/rules/src/index.ts';
+import { DEFAULT_FLOW, DEFAULT_REPORT, ICD_CHAPTERS } from '../../packages/rules/src/index.ts';
 /** `chan`: câu đếm những dòng bản mới không chứa được; khác 0 thì dừng, không tự bỏ dữ liệu. */
 export interface Buoc { bang: string; cu: string[]; lay: string; chan?: { lay: string; loi: string } }
 
@@ -23,6 +23,8 @@ const VIEC = { DRAFT: 'DRAFT', ASSIGNED: 'NEW', ACCEPTED: 'DOING', IN_PROGRESS: 
 const doiViec = (i: 0 | 1) => `coalesce((select jsonb_object_agg(k, case when k = 'Ưu tiên' then to_jsonb(${doi(`v->>${i}`, { LOW: 'Thấp', NORMAL: 'Bình thường', HIGH: 'Quan trọng', URGENT: 'Gấp' }, `v->>${i}`)}) else v->${i} end) from jsonb_each(case jsonb_typeof(g.changes) when 'object' then g.changes else '{}'::jsonb end) j(k, v)), '{}'::jsonb)`;
 /** Các bảng của bản cũ chưa có dữ liệu thật; có dòng nào thì phải xem lại chứ không bỏ. */
 const TRONG = ['asset_attachments', 'asset_approval_steps', 'asset_assignments', 'asset_contracts', 'asset_depreciation_lines', 'asset_depreciation_runs', 'asset_gl_entries', 'asset_identifiers', 'asset_purchase_orders', 'asset_purchase_receipts', 'asset_register_rows', 'asset_work_orders', 'asset_book_members'];
+/** Báo cáo và quân số ở bản cũ mới lập mẫu, chưa ai nhập số; có số thì phải xem lại chứ không bỏ. */
+const CHUA_NHAP = ['report_entries', 'report_snapshots', 'daily_strength_entries', 'daily_strength_absences'];
 const khopChucDanh = `(lower(btrim(j.name)) = lower(btrim(u.title)) or lower(btrim(j.code)) = lower(btrim(u.title)))`;
 const LA = `select ${DOI.ngoaiDanhMuc} + dense_rank() over (order by lower(btrim(u.title))) as id, u.id as uid, btrim(u.title) as ten from users u where btrim(u.title) <> '' and not exists (select 1 from job_titles j where ${khopChucDanh})`;
 const KHU = `case a.module when 'DUTY' then 'duty' when 'DUTY_ATTENDANCE' then 'time' when 'STAFF_LEARNING' then 'away' when 'KIOSK' then 'kiosk' when 'ASSET' then 'asset' when 'HSBA' then 'record' when 'BHYT' then 'claim' when 'TASK' then 'task'
@@ -191,6 +193,10 @@ export const BUOC: Buoc[] = [
   { bang: 'files', cu: ['task_attachments'], lay: `select id, 'task' as entity, task_id as entity_id, case when kind = 'RESULT' then kind else '' end as kind, file_name as name, mime_type as type, size_bytes as size, storage_path as path, uploaded_by, created_at, deleted_at from task_attachments` },
   { bang: 'comments', cu: ['hsba_comments', 'task_comments'], lay: `select id, 'record' as entity, request_id as entity_id, user_id as person_id, content as body, created_at, deleted_at from hsba_comments
     union all select (select coalesce(max(id), 0) from hsba_comments) + id, 'task', task_id, user_id, content, created_at, deleted_at from task_comments` },
+  // Bản cũ lập riêng cho mỗi khoa một mẫu giống hệt nhau; bản mới là một mẫu dùng chung.
+  { bang: 'report_forms', cu: ['report_templates', 'report_rows', ...CHUA_NHAP], lay: `select 1 as id, 'Công tác chuyên môn' as name, 'Báo cáo công tác chuyên môn' as title, array_agg(department_id order by department_id) as unit_ids, '${JSON.stringify(DEFAULT_REPORT)}'::jsonb as body, min(created_at) as created_at, max(updated_at) as updated_at from report_templates where active having count(*) > 0`,
+    chan: { lay: `select 1 from report_templates where lower(title) <> 'báo cáo công tác chuyên môn' union all select 1 from report_rows where not archived and row_label not in (${DEFAULT_REPORT.rows.map((r) => `'${r.label}'`).join(', ')}) union all ${CHUA_NHAP.map((x) => `select 1 from ${x}`).join(' union all ')}`, loi: 'dòng báo cáo hoặc quân số mà bản mới chưa có chỗ chứa' } },
+  { bang: 'headcount_units', cu: ['daily_strength_columns'], lay: 'select department_id as unit_id, label, row_number() over (order by sort_order, id) - 1 as position from daily_strength_columns where active and department_id is not null' },
 ];
 /** Bảng cũ cần chép sang bản sao: của các bước trên, của phần quyền và khuôn mặt. */
 export const BANG_CU = [...new Set([...BUOC.flatMap((b) => b.cu), 'roles', 'user_roles', 'permissions', 'role_permissions', 'user_department_scopes', 'user_permission_overrides', 'user_scope_overrides', 'user_biometrics'])];
@@ -202,6 +208,7 @@ export const BO_SUNG: Record<string, { bang: string; loc?: string; boId?: boolea
   'tai-san': [{ bang: 'catalog_items', loc: `id > ${DOI.nguonVon}` }, ...['asset_books', 'asset_groups', 'asset_models', 'places', 'suppliers', 'assets', 'asset_dues', 'vouchers', 'voucher_lines', 'stocktakes', 'stocktake_lines', 'stocktake_scans', 'wear_policies'].map((bang) => ({ bang })), { bang: 'activities', loc: `origin = 'asset_events'`, boId: true }],
   'benh-an': [...['record_flows', 'record_requests', 'record_signs'].map((bang) => ({ bang })), { bang: 'comments', loc: `entity = 'record'`, boId: true }, { bang: 'activities', loc: `origin = 'hsba_logs'`, boId: true }],
   'cong-viec': [...['tasks', 'task_people', 'task_steps'].map((bang) => ({ bang })), { bang: 'files', loc: `entity = 'task'`, boId: true }, { bang: 'comments', loc: `entity = 'task'`, boId: true }, { bang: 'activities', loc: `origin = 'task_logs'`, boId: true }],
+  'bao-cao': [{ bang: 'report_forms' }, { bang: 'headcount_units' }],
   bhyt: [...['claim_batches', 'claims', 'claim_issues', 'claim_sheets', 'icd_codes'].map((bang) => ({ bang })), { bang: 'activities', loc: `origin = 'bhyt_case_events'`, boId: true }],
 };
 /** Đặt khoá này trong bảng settings của bản mới khi đã dùng thật: công cụ sẽ từ chối ghi đè. */

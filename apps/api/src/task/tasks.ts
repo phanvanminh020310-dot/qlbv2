@@ -179,4 +179,3 @@ export async function remindTasks(db: Db, hours: number, late: boolean, now = ne
     return soon.length + over.length;
   });
 }
-

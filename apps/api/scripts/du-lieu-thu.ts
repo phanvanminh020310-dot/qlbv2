@@ -1,7 +1,7 @@
 /** Tạo dữ liệu giả để chạy thử trên máy lập trình. Từ chối chạy với cơ sở dữ liệu thật. */
 import bcrypt from 'bcryptjs';
 import { sql } from 'drizzle-orm';
-import { DEFAULT_FLOW, addDays, addMonths, defaultLockAt, monday, monthDays, monthOf, parseIcd, today, weekday } from '@qlbs/rules';
+import { DEFAULT_FLOW, DEFAULT_REPORT, addDays, addMonths, defaultLockAt, monday, monthDays, monthOf, parseIcd, today, weekday } from '@qlbs/rules';
 import { loadConfig } from '../src/config.ts';
 import { openDb } from '../src/db/client.ts';
 import * as t from '../src/db/schema/index.ts';
@@ -101,4 +101,15 @@ for (let i = 0; i < 48; i++) {
   await db.insert(t.activities).values({ area: 'task', entity: 'task', entityId: String(v!.id), action: 'CREATE', actorId: giao.id, actorName: giao.fullName, summary: `Giao việc ${v!.code}: ${v!.title}`, at });
 }
 await db.execute(sql`select setval(pg_get_serial_sequence('tasks', 'id'), 48)`);
+// Báo cáo số liệu 40 ngày và quân số 14 ngày; vài khoa cố ý bỏ sót ngày.
+const [mauBc] = await db.insert(t.reportForms).values({ name: 'Công tác chuyên môn', title: 'Báo cáo công tác chuyên môn', body: DEFAULT_REPORT, unitIds: dv.slice(0, 6).map((u) => u.id) }).returning(), nhap = DEFAULT_REPORT.cols.filter((c) => !c.formula);
+for (const [k, u] of dv.slice(0, 6).entries()) for (let n = 40; n >= (k % 3 === 2 ? 1 : 0); n--) {
+  if ((n + k * 3) % 9 === 4) continue; const day = addDays(today(), -n); await db.insert(t.reportDays).values({ formId: mauBc!.id, unitId: u.id, day, updatedBy: nguoi[k]!.id });
+  await db.insert(t.reportValues).values(DEFAULT_REPORT.rows.flatMap((r, i) => nhap.map((c, j) => ({ formId: mauBc!.id, unitId: u.id, day, rowKey: r.key, colKey: c.key, value: r.key === 'TU_VONG' ? 0 : ((n * 7 + k * 5 + i * 11 + j * 3) % (i === 0 ? 60 : 18)) + 1 }))));
+}
+await db.insert(t.headcountUnits).values(dv.map((u, i) => ({ unitId: u.id, label: ['KB', 'A1', 'B1', 'B2', 'A3', 'Dược', 'KHTH', 'TC'][i] ?? `P${i + 1}`, position: i })));
+for (const [k, u] of dv.entries()) for (let n = 13; n >= (k % 4 === 3 ? 1 : 0); n--) {
+  const dan = nguoi.filter((p) => p.unitId === u.id && p.active), day = addDays(today(), -n), ky = n > 0 || k % 3 !== 1, [q] = await db.insert(t.headcounts).values({ day, unitId: u.id, total: dan.length, types: loai.map((l) => ({ id: l.id, name: l.code, n: dan.filter((p) => p.employeeTypeId === l.id).length })), ...(ky ? { signedBy: dan[0]!.id, signedName: dan[0]!.fullName, signedAt: new Date() } : {}) }).returning();
+  const vang = dan.filter((_, i) => (i + n + k) % 6 === 2); if (vang.length) await db.insert(t.headcountAways).values(vang.map((p, i) => ({ headcountId: q!.id, personId: p.id, reason: (['LEAVE', 'STUDY', 'REST_AM', 'MATERNITY'] as const)[(i + k) % 4]!, detail: (i + k) % 4 === 1 ? 'Học viện Quân y' : '' })));
+}
 console.log('Đã tạo dữ liệu thử.'); await close();
