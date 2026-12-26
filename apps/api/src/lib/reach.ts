@@ -10,6 +10,6 @@ export const canIn = (me: Me, p: Permission, unitId: number | null) => covers(me
 /** Điều kiện lọc theo phạm vi; `own` là điều kiện "của chính mình", luôn được xem. */
 export function within(reach: Reach | undefined, unit: AnyPgColumn | SQL<number | null>, own?: { col: AnyPgColumn; id: number }): SQL | undefined {
   if (reach === 'ALL') return undefined;
-  const units = reach?.length ? inArray(unit, reach) : undefined, mine = own ? eq(own.col, own.id) : undefined;
+  const units = reach?.length ? inArray(unit as AnyPgColumn, reach) : undefined, mine = own ? eq(own.col, own.id) : undefined;
   return units || mine ? or(units, mine) : sql`false`;
 }

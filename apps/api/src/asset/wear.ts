@@ -55,7 +55,7 @@ export function registerWear(app: FastifyInstance, db: Db) {
     const v = parse(WearRunInput, req.body), { me } = sessionOf(req); if (v.year > Number(today().slice(0, 4))) throw new AppError(400, 'Chưa đến năm này nên chưa chốt được');
     const r = await db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(722, 1)`); const c = await compute(tx, v.year, v.bookId, true); if (!c.lines.length) throw new AppError(400, `Không còn tài sản nào cần tính hao mòn năm ${v.year}`);
-      if (c.total + c.catchUp !== v.total) throw new AppError(409, 'Sổ tài sản vừa thay đổi nên số tiền khác với số đang hiện. Hãy xem lại rồi chốt.');
+      if (Math.abs(c.total + c.catchUp - v.total) >= 1) throw new AppError(409, 'Sổ tài sản vừa thay đổi nên số tiền khác với số đang hiện. Hãy xem lại rồi chốt.');
       const [one] = await tx.insert(wr).values({ year: v.year, bookId: v.bookId, count: c.lines.length, total: c.total, catchUp: c.catchUp, policies: c.policies, note: v.note, by: me.id }).returning({ id: wr.id });
       for (let i = 0; i < c.lines.length; i += 500) await tx.insert(wl).values(c.lines.slice(i, i + 500).map((l) => ({ runId: one!.id, assetId: l.assetId, unitId: l.unitId, groupId: l.groupId, cost: l.cost, before: l.before, beforeYear: l.beforeYear, amount: l.amount, catchUp: l.catchUp, after: l.after, rule: l.rule, rate: l.rate })));
       await tx.execute(sql`update ${a} set worn = l.after, worn_year = ${v.year}, updated_at = now() from ${wl} l where l.run_id = ${one!.id} and l.asset_id = ${a}.id`); await syncCounts(tx, { assetIds: c.lines.map((l) => l.assetId) });

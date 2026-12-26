@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { Day, id, need, page, paged, seen, text } from './base.ts';
 
-const Money = z.number('Nhập số tiền').int('Số tiền là số nguyên đồng').min(0, 'Số tiền không âm').max(9_000_000_000_000, 'Số tiền quá lớn'), Months = z.number('Nhập số tháng').int().min(0).max(1200), Rate = z.number('Nhập tỉ lệ').min(0).max(100, 'Tối đa 100%'), Year = z.number('Nhập năm').int().min(1950, 'Năm chưa đúng').max(2100, 'Năm chưa đúng');
+const Money = z.number('Nhập số tiền').min(0, 'Số tiền không âm').max(9_000_000_000_000, 'Số tiền quá lớn'), Months = z.number('Nhập số tháng').int().min(0).max(1200), Rate = z.number('Nhập tỉ lệ').min(0).max(100, 'Tối đa 100%'), Year = z.number('Nhập năm').int().min(1950, 'Năm chưa đúng').max(2100, 'Năm chưa đúng');
 const pick = id.nullable().default(null), sort = z.number().int().min(0).max(1_000_000).default(0), ids = z.array(id).max(2000);
 export const AssetStatus = z.enum(['STORED', 'USED', 'REPAIR', 'BROKEN', 'RETIRING', 'SEALED', 'RETIRED', 'LOST']);
 export const Condition = z.enum(['GOOD', 'FAIR', 'MEDIUM', 'POOR', 'BROKEN']);

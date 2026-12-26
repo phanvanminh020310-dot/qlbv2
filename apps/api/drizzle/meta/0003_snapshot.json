@@ -1,5 +1,5 @@
 {
-  "id": "8466e953-cdbc-413a-8162-bd69478f19c5",
+  "id": "70db0ed4-2e8e-4bda-9e76-8d65e8d9f0a1",
   "prevId": "f209a17d-3eaf-4cc1-870d-200b7ed4509f",
   "version": "7",
   "dialect": "postgresql",
@@ -4470,7 +4470,7 @@
         },
         "price": {
           "name": "price",
-          "type": "bigint",
+          "type": "numeric(18, 2)",
           "primaryKey": false,
           "notNull": true,
           "default": 0
@@ -4763,7 +4763,7 @@
         },
         "cost": {
           "name": "cost",
-          "type": "bigint",
+          "type": "numeric(18, 2)",
           "primaryKey": false,
           "notNull": true,
           "default": 0
@@ -4790,7 +4790,7 @@
         },
         "worn": {
           "name": "worn",
-          "type": "bigint",
+          "type": "numeric(18, 2)",
           "primaryKey": false,
           "notNull": true,
           "default": 0
@@ -4804,7 +4804,7 @@
         },
         "open_worn": {
           "name": "open_worn",
-          "type": "bigint",
+          "type": "numeric(18, 2)",
           "primaryKey": false,
           "notNull": true,
           "default": 0
@@ -5390,14 +5390,14 @@
         },
         "book_cost": {
           "name": "book_cost",
-          "type": "bigint",
+          "type": "numeric(18, 2)",
           "primaryKey": false,
           "notNull": true,
           "default": 0
         },
         "book_left": {
           "name": "book_left",
-          "type": "bigint",
+          "type": "numeric(18, 2)",
           "primaryKey": false,
           "notNull": true,
           "default": 0
@@ -6108,7 +6108,7 @@
         },
         "amount": {
           "name": "amount",
-          "type": "bigint",
+          "type": "numeric(18, 2)",
           "primaryKey": false,
           "notNull": true,
           "default": 0
@@ -6523,35 +6523,35 @@
         },
         "cost": {
           "name": "cost",
-          "type": "bigint",
+          "type": "numeric(18, 2)",
           "primaryKey": false,
           "notNull": true,
           "default": 0
         },
         "before": {
           "name": "before",
-          "type": "bigint",
+          "type": "numeric(18, 2)",
           "primaryKey": false,
           "notNull": true,
           "default": 0
         },
         "amount": {
           "name": "amount",
-          "type": "bigint",
+          "type": "numeric(18, 2)",
           "primaryKey": false,
           "notNull": true,
           "default": 0
         },
         "catch_up": {
           "name": "catch_up",
-          "type": "bigint",
+          "type": "numeric(18, 2)",
           "primaryKey": false,
           "notNull": true,
           "default": 0
         },
         "after": {
           "name": "after",
-          "type": "bigint",
+          "type": "numeric(18, 2)",
           "primaryKey": false,
           "notNull": true,
           "default": 0
@@ -6675,7 +6675,7 @@
         },
         "threshold": {
           "name": "threshold",
-          "type": "bigint",
+          "type": "numeric(18, 2)",
           "primaryKey": false,
           "notNull": true,
           "default": 0
@@ -6775,14 +6775,14 @@
         },
         "total": {
           "name": "total",
-          "type": "bigint",
+          "type": "numeric(18, 2)",
           "primaryKey": false,
           "notNull": true,
           "default": 0
         },
         "catch_up": {
           "name": "catch_up",
-          "type": "bigint",
+          "type": "numeric(18, 2)",
           "primaryKey": false,
           "notNull": true,
           "default": 0

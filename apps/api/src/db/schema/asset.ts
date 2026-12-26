@@ -1,12 +1,12 @@
-/** Tài sản: sổ, nhóm, hồ sơ, chứng từ, kiểm kê, hao mòn. Số tiền là số nguyên đồng. */
+/** Tài sản: sổ, nhóm, hồ sơ, chứng từ, kiểm kê, hao mòn. Số tiền tính bằng đồng, giữ hai số lẻ vì đơn giá chia từ hoá đơn có thể lẻ. */
 import { sql } from 'drizzle-orm';
-import { bigint, bigserial, boolean, check, date, foreignKey, index, integer, jsonb, numeric, pgTable, primaryKey, serial, text, uniqueIndex } from 'drizzle-orm/pg-core';
+import { bigserial, boolean, check, date, foreignKey, index, integer, jsonb, numeric, pgTable, primaryKey, serial, text, uniqueIndex } from 'drizzle-orm/pg-core';
 import type { AssetField } from '@qlbs/contracts';
 import type { AssetStatus, CommitteeMember, Condition, CountResult, WearPolicy, WearRule } from '@qlbs/rules';
 import { at, catalogItems, folded, lower, now, units, word } from './common.ts';
 import { people } from './people.ts';
 
-const vnd = (name: string) => bigint(name, { mode: 'number' }).default(0).notNull();
+const vnd = (name: string) => numeric(name, { precision: 18, scale: 2, mode: 'number' }).default(0).notNull();
 export type VoucherKind = 'RECEIVE' | 'ISSUE' | 'TRANSFER' | 'RETURN' | 'BREAK' | 'REPAIR' | 'REPAIRED' | 'MAINTAIN' | 'CALIBRATE' | 'UPGRADE' | 'REVALUE' | 'SEAL' | 'UNSEAL' | 'RETIRE_ASK' | 'RETIRE' | 'LOSE';
 
 /** Sổ quản lý. Mỗi sổ có ô thông tin riêng và loại chứng từ riêng, dùng chung mọi việc còn lại. */
