@@ -1,10 +1,12 @@
 /** Tạo dữ liệu giả để chạy thử trên máy lập trình. Từ chối chạy với cơ sở dữ liệu thật. */
 import bcrypt from 'bcryptjs';
-import { addDays, addMonths, defaultLockAt, monday, monthDays, monthOf, parseIcd, today, weekday } from '@qlbs/rules';
+import { sql } from 'drizzle-orm';
+import { DEFAULT_FLOW, addDays, addMonths, defaultLockAt, monday, monthDays, monthOf, parseIcd, today, weekday } from '@qlbs/rules';
 import { loadConfig } from '../src/config.ts';
 import { openDb } from '../src/db/client.ts';
 import * as t from '../src/db/schema/index.ts';
 import { seedRoles } from '../src/org/roles.ts';
+import { contentHash } from '../src/record/requests.ts';
 
 const cfg = loadConfig();
 if (!cfg.databaseUrl.startsWith('pglite:')) throw new Error('Chỉ tạo dữ liệu thử trên cơ sở dữ liệu của máy lập trình');
@@ -79,4 +81,15 @@ for (const [k, name] of ['Cảnh báo tuần trước', 'Cảnh báo tuần này
   const luot = await db.insert(t.claims).values(Array.from({ length: 70 }, (_, i) => { const state = k ? 'OPEN' as const : (['CLOSED', 'CLOSED', 'FIXED', 'CONFIRMED', 'OPEN'] as const)[i % 5]!, who = k && i > 12 ? null : bsSua[i % 4]!.id, at = new Date(Date.now() - 86_400_000 * (3 - k)); return { batchId: b!.id, code: `2612${String(40_000 + k * 60 + i)}`, state, assigneeId: who, assignedAt: who ? at : null, assignedBy: who ? nguoi[0]!.id : null, ...(state !== 'OPEN' ? { confirmedBy: who, confirmedAt: at } : {}), ...(state === 'FIXED' || state === 'CLOSED' ? { fixedBy: who, fixedAt: at } : {}), ...(state === 'CLOSED' ? { closedBy: nguoi[0]!.id, closedAt: at } : {}) }; })).returning();
   await db.insert(t.claimIssues).values(luot.flatMap((x, i) => Array.from({ length: 1 + i % 4 }, (_, n) => { const no = i % 11 === 3 && n === 0, d = no ? cam : thuoc[(i + n) % 4]!; return { claimId: x.id, error: no ? 'Thuốc chống chỉ định' : 'Thiếu mã bệnh chỉ định', drugCode: `40.${100 + (i + n) % 4}`, substance: d[0]!, drugName: d[1]!, dxHave: d[3]!, dxRule: i % 13 === 5 ? '0' : d[2]!, sheet: no ? 'WARN_DM08' : 'WARN_DM07' }; })));
 }
+// Bệnh án: phiếu ở đủ các bước ký.
+const [quyTrinh] = await db.insert(t.recordFlows).values({ name: 'Quy trình chung', steps: DEFAULT_FLOW, isDefault: true }).returning(), sua = ['Sửa mã bệnh chính I10 thành I11', 'Bổ sung giờ ra viện', 'Xoá một lần chụp X-quang chỉ định trùng', 'Đổi thuốc đã kê nhầm hoạt chất', 'Sửa ngày bắt đầu điều trị'], sai = ['Chọn nhầm mã trong danh mục', 'Quên ghi khi ra viện', 'Bấm chỉ định hai lần', 'Chọn nhầm dòng thuốc', 'Nhập sai ngày'];
+for (let i = 0; i < 46; i++) {
+  const p = bsSua[i % 4]!, buoc = i < 5 ? 0 : i < 13 ? 1 : i < 18 ? 2 : i < 24 ? 3 : 4, tra = i === 2, huy = i === 4, at = new Date(Date.now() - (i + 1) * 13 * 3_600_000), code = `SDS-${String(i + 1).padStart(4, '0')}`, dv1 = dv.find((u) => u.id === p.unitId);
+  const [x] = await db.insert(t.recordRequests).values({ id: i + 1, code, state: huy ? 'CANCELLED' : tra ? 'RETURNED' : buoc === 4 ? 'DONE' : 'WAIT', flowId: quyTrinh!.id, step: buoc, stepKey: DEFAULT_FLOW[buoc]?.key ?? '', since: new Date(at.getTime() + buoc * 3_600_000), urgent: i % 9 === 7, createdBy: p.id, requesterId: p.id, requesterName: p.fullName, requesterTitle: 'Bác sĩ điều trị', unitId: p.unitId, unitName: dv1?.name ?? '',
+    patient: `Người bệnh ${String.fromCharCode(65 + i % 26)} ${i + 1}`, birth: String(1945 + (i * 7) % 60), gender: i % 2 ? 'Nữ' : 'Nam', visitCode: `26${String(120000 + i * 37)}`, cardNo: `TN4797${String(1000000 + i * 911)}`, inOn: addDays(nay, -8 - i % 9), outOn: addDays(nay, -1 - i % 5), payer: i % 6 ? 'BHYT' : 'Thu phí', reason: sai[i % 5]!, content: sua[i % 5]!, amount: i % 7 === 3 ? '185.000' : '', returns: tra ? 1 : 0, returnNote: tra ? 'Ghi rõ mã bệnh cần sửa' : '', returnedBy: tra ? nguoi[0]!.id : null, closeNote: huy ? 'Lập trùng' : '', doneAt: buoc === 4 ? new Date(at.getTime() + 30 * 3_600_000) : null, createdAt: at }).returning();
+  if (buoc) await db.insert(t.recordSigns).values(DEFAULT_FLOW.slice(0, buoc).map((b, k) => ({ requestId: x!.id, stepKey: b.key, stepName: b.name, title: b.title, personId: k ? nguoi[0]!.id : p.id, name: k ? nguoi[0]!.fullName : p.fullName, hash: contentHash(x!, b.key), at: new Date(at.getTime() + k * 5 * 3_600_000) })));
+  await db.insert(t.activities).values({ area: 'record', entity: 'record', entityId: String(x!.id), action: 'CREATE', actorId: p.id, actorName: p.fullName, summary: `Lập phiếu ${code}, người bệnh ${x!.patient}`, at });
+}
+await db.execute(sql`select setval(pg_get_serial_sequence('record_requests', 'id'), 46)`);
+await db.insert(t.comments).values([{ entity: 'record', entityId: 6, personId: nguoi[0]!.id, body: 'Đã gọi khoa Dược, thuốc chưa cấp nên sửa được.' }]);
 console.log('Đã tạo dữ liệu thử.'); await close();

@@ -7,13 +7,14 @@ import { meQuery } from '../lib/api.ts';
 import { awayQuery, changesQuery, myDutyQuery } from '../lib/duty.ts';
 import { groupBy } from '../lib/labels.ts';
 import { navFor } from '../lib/nav.ts';
+import { recordTurnQuery } from '../lib/record.ts';
 
 /** Ca khám của tôi, việc đang chờ tôi, rồi mới tới các chức năng. */
 export function HomePage() {
   const me = useSuspenseQuery(meQuery).data!, mods = navFor(me).filter((m) => m.id !== 'hom-nay'), ready = mods.filter((m) => m.items.some((i) => i.ready)), later = mods.filter((m) => !ready.includes(m));
-  const day = new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), duty = useQuery(myDutyQuery), changes = useQuery(changesQuery('open', 1)), away = useQuery({ ...awayQuery(today(), addDays(today(), 30)), enabled: me.access['away.edit'] !== undefined });
+  const day = new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), duty = useQuery(myDutyQuery), changes = useQuery(changesQuery('open', 1)), turn = useQuery(recordTurnQuery), away = useQuery({ ...awayQuery(today(), addDays(today(), 30)), enabled: me.access['away.edit'] !== undefined });
   const mine = changes.data?.items.filter((c) => c.can.some((a) => a !== 'cancel' && a !== 'reject' && a !== 'decline')) ?? [], wait = away.data?.waiting.filter((w) => w.canDecide).length ?? 0;
-  const todo = [...(mine.length ? [{ to: '/lich-kham/doi-lich', text: `${mine.length} yêu cầu đổi lịch chờ bạn trả lời`, urgent: mine.some((c) => c.urgent) }] : []), ...(wait ? [{ to: '/lich-kham/vang-mat', text: `${wait} đơn vắng mặt chờ duyệt`, urgent: false }] : [])], days = groupBy(duty.data ?? [], (d) => d.day).slice(0, 8);
+  const todo = [...(mine.length ? [{ to: '/lich-kham/doi-lich', text: `${mine.length} yêu cầu đổi lịch chờ bạn trả lời`, urgent: mine.some((c) => c.urgent) }] : []), ...(wait ? [{ to: '/lich-kham/vang-mat', text: `${wait} đơn vắng mặt chờ duyệt`, urgent: false }] : []), ...(turn.data?.count ? [{ to: '/benh-an', text: `${turn.data.count} phiếu sửa hồ sơ chờ bạn ký`, urgent: turn.data.urgent > 0 }] : [])], days = groupBy(duty.data ?? [], (d) => d.day).slice(0, 8);
   return (
     <>
       <PageHeader title={day.charAt(0).toUpperCase() + day.slice(1)} note={[me.fullName, me.profession, me.unitName].filter(Boolean).join(', ')} />

@@ -1,4 +1,4 @@
-import { createCipheriv } from 'node:crypto';
+import { createCipheriv, createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
@@ -7,6 +7,7 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { DEFAULT_ROLES } from '../../packages/rules/src/index.ts';
 import { FaceVault, unpackVector } from '../../apps/api/src/people/vault.ts';
+import { contentHash } from '../../apps/api/src/record/requests.ts';
 import { boSung, chuyen, type Khach } from './chuyen.ts';
 import { khoaCu } from './khuon-mat.ts';
 import { DOI_VAI_TRO } from './quyen.ts';
@@ -95,7 +96,16 @@ beforeAll(async () => {
     insert into bhyt_cases(id, session_id, ma_lk, ten_thuoc, ma_loi, ma_benh_yeu_cau, source_sheet) values (11, 6, 'A1', 'Nexium', 'Thiếu mã bệnh', 'K21;K29', 'WARN_DM07'), (12, 6, 'a1 ', 'Lipitor', 'Thiếu mã bệnh', '0', 'WARN_DM07'), (14, 7, 'A1', 'Nexium', 'Thiếu mã bệnh', '', ''); insert into bhyt_cases(id, session_id, ma_lk, status, assignee_id, confirmed_error_by, confirmed_error_at) values (13, 6, 'B2', 'DA_XAC_NHAN_LOI', 42, 42, now());
     insert into bhyt_case_events(case_id, event_type, from_status, to_status, actor_id, note) values (11, 'IMPORT', null, null, 41, 'Nhập'), (13, 'STATUS', 'DANG_XU_LY', 'DA_XAC_NHAN_LOI', 42, 'Xác nhận lỗi'); insert into bhyt_import_configs(user_id, sheet_name, column_mapping, sheets) values (41, 'WARN_DM07', '{}', '[{"sheetName": "WARN_DM07", "columnMapping": {"maLk": "MA_LK", "moTa": "", "maLoi": "MÃ LỖI"}}]');
     insert into icd10_codes(id, code, code_normalized, name, chapter_code, parent_code, level, marker) values (1, 'D50', 'D50', 'Thiếu máu', 'II/III', null, 1, ''), (2, 'H60.1*', 'H60.1', 'Viêm tai', 'VII/VIII', 'H60', 2, '*'), (3, 'D12.6', 'D12.6', 'U lành', 'II/III', 'D12', 2, ''), (4, 'Z76', 'Z76', 'Khác', 'XXI', null, 1, '');
+    create table hsba_workflows (id serial, code text, name text, description text default '', steps jsonb, is_default boolean default false, department_id int, active boolean default true, ${up});
+    create table hsba_requests (id serial, code text, status text, workflow_id int default 1, current_step int default 0, pending_step_key text default '', created_by int, requester_id int, requester_name text default '', requester_title text default '', department_id int, department_name text default '', patient_name text default '', patient_birth_year text default '', patient_birth_date date, patient_gender text default '', patient_code text default '', patient_address text default '', ma_kcb text default '', ma_the_bhyt text default '', ngay_vao_vien date, ngay_ra_vien date, doi_tuong text default '', reason text default '', content text default '', amount text default '', attachments_note text default '', extra_fields jsonb default '{}', priority text default 'NORMAL', internal_note text default '', return_reason text default '', returned_by int, returned_at timestamptz, return_count int default 0, completed_at timestamptz, deleted_at timestamptz, ${up});
+    create table hsba_signatures (id serial, request_id int, step_key text, step_name text default '', user_id int, full_name text default '', title text default '', note text default '', content_hash text default '', ip text default '', user_agent text default '', signed_at timestamptz default now());
+    create table hsba_logs (id serial, request_id int, user_id int, full_name text default '', action text, detail text default '', from_status text default '', to_status text default '', ip text default '', ${at}); create table hsba_comments (id serial, request_id int, user_id int, content text, deleted_at timestamptz, ${at}); create table hsba_attachments (id serial, request_id int);
+    insert into hsba_workflows(id, code, name, steps, is_default) values (1, 'MAC_DINH', 'Mặc định', '[{"key": "DE_NGHI"}, {"key": "KHTB"}, {"key": "BAOHIEM"}, {"key": "TAICHINH"}]', true);
+    insert into hsba_requests(id, code, status, current_step, pending_step_key, requester_id, department_id, patient_name, ma_kcb, reason, content, amount, return_reason, return_count, priority) values (1, 'SDS-0001', 'HOAN_TAT', 3, 'HOAN_TAT', 42, 7, 'Người bệnh A', '2601', 'Nhầm', 'Sửa ngày ra', '0', 'Thiếu mã', 2, 'NORMAL'), (2, 'SDS-0002', 'CHO_BAOHIEM', 2, 'BAOHIEM', 41, 7, 'Người bệnh B', '2602', 'Nhầm', 'Sửa tên', '', '', 0, 'URGENT'), (3, 'SDS-0003', 'DA_HUY', 1, 'KHTB', 41, 7, 'Người bệnh C', '2603', 'Nhầm', 'Sửa tên', '', '', 0, 'NORMAL');
+    insert into hsba_logs(request_id, user_id, full_name, action, detail, from_status, to_status, created_at) values (1, 42, 'Trần Quốc Bảo', 'UNSIGN', 'Rút chữ ký', 'CHO_KHTB', 'CHO_DE_NGHI', '2026-11-01 08:00+07'), (2, 41, 'A', 'SIGN', 'Ký bước Duyệt', 'CHO_KHTB', 'CHO_BAOHIEM', '2026-11-02 08:00+07'), (2, 41, 'A', 'UPDATE', 'Sửa', 'CHO_BAOHIEM', 'CHO_BAOHIEM', '2026-11-03 08:00+07'), (3, 41, 'A', 'CANCEL', 'Lập nhầm', 'CHO_KHTB', 'DA_HUY', '2026-11-04 08:00+07');
   `);
+  // Dấu vân tay tính đúng như bản cũ: các trường và khoá bước của bản cũ.
+  await cu.query(`insert into hsba_signatures(request_id, step_key, step_name, user_id, full_name, content_hash) values (1, 'KHTB', 'Duyệt', 41, 'A', $1)`, [createHash('sha256').update(JSON.stringify({ code: 'SDS-0001', patientName: 'Người bệnh A', maKcb: '2601', maTheBhyt: '', reason: 'Nhầm', content: 'Sửa ngày ra', amount: '0', stepKey: 'KHTB' }), 'utf8').digest('hex').slice(0, 32)]);
   await cu.query('insert into user_biometrics(user_id, face_descriptor, avatar_data) values ($1, $2, $3), (44, $2, $3)', [42, maHoaCu(vec), `data:image/jpeg;base64,${anh.toString('base64')}`]);
 });
 afterAll(() => Promise.all([cu?.close(), moi?.close()]));
@@ -145,6 +155,17 @@ it('BHYT: gom dòng lỗi theo lượt khám trong đợt, tính lại chương 
   expect(await lay(`select action, entity_id, summary, after from activities where origin = 'bhyt_case_events'`)).toEqual([{ action: 'MOVE', entity_id: '13', summary: 'B2: Xác nhận lỗi', after: { state: 'CONFIRMED' } }]);
   await cu.exec('update bhyt_cases set assignee_id = 41 where id = 12'); await expect(chay()).rejects.toThrow(/khác người sửa/); await cu.exec('update bhyt_cases set assignee_id = null where id = 12');
   await moi.exec(`truncate claim_batches, claims, claim_issues, claim_sheets, icd_codes; delete from activities where origin = 'bhyt_case_events'`); expect((await boSung(cu as Khach, moi as Khach, 'bhyt')).every((b) => b.khop)).toBe(true);
+});
+it('bệnh án: đủ phiếu, đúng bước đang chờ, chữ ký cũ vẫn đối chiếu được với nội dung', async () => {
+  await chay(); const lay = async (q: string) => (await moi.query(q)).rows;
+  expect(await lay(`select id, state, step, step_key, urgent, returns, return_note, close_note, amount, to_char(since at time zone 'Asia/Ho_Chi_Minh', 'DD/MM') since from record_requests order by id`)).toEqual([
+    { id: 1, state: 'DONE', step: 4, step_key: '', urgent: false, returns: 2, return_note: '', close_note: '', amount: '0', since: '01/11' }, { id: 2, state: 'WAIT', step: 2, step_key: 'BAOHIEM', urgent: true, returns: 0, return_note: '', close_note: '', amount: '', since: '02/11' },
+    { id: 3, state: 'CANCELLED', step: 1, step_key: 'KHTB', urgent: false, returns: 0, return_note: '', close_note: 'Lập nhầm', amount: '', since: '04/11' }]);
+  expect(await lay(`select s->>'key' k, s->'roles' r from record_flows, jsonb_array_elements(steps) s where is_default`)).toEqual([{ k: 'DE_NGHI', r: [] }, { k: 'KHTB', r: ['KE_HOACH', 'DIEU_HANH'] }, { k: 'BAOHIEM', r: ['BAO_HIEM', 'DIEU_HANH'] }, { k: 'TAICHINH', r: ['TAI_CHINH', 'DIEU_HANH'] }]);
+  const [x] = await lay(`select r.code, r.patient, r.visit_code "visitCode", r.card_no "cardNo", r.reason, r.content, r.amount, s.hash, s.step_key k from record_signs s join record_requests r on r.id = s.request_id`) as (Parameters<typeof contentHash>[0] & { hash: string; k: string })[]; expect(contentHash(x!, x!.k)).toBe(x!.hash);
+  expect(await lay(`select action, entity_id, summary, before, after from activities where origin = 'hsba_logs' order by id limit 1`)).toEqual([{ action: 'RECALL', entity_id: '1', summary: 'SDS-0001: Rút chữ ký', before: null, after: null }]);
+  await cu.exec(`update hsba_requests set internal_note = 'x' where id = 2`); await expect(chay()).rejects.toThrow(/chưa chứa được/); await cu.exec(`update hsba_requests set internal_note = '' where id = 2`);
+  await moi.exec(`truncate record_flows, record_requests, record_signs, comments cascade; delete from activities where origin = 'hsba_logs'`); expect((await boSung(cu as Khach, moi as Khach, 'benh-an')).every((b) => b.khop)).toBe(true);
 });
 it('đổi vai trò: không ai thiếu việc, phạm vi theo từng việc, thêm khoa phụ trách thì theo', async () => {
   const { soQuyen, giao } = await chay(); expect(giao).toBe(7); expect(soQuyen.filter((s) => s.thieu.length)).toEqual([]); expect(soQuyen.find((s) => s.nguoi === 41)!.rong).toEqual(['Xếp người vào lịch khám']);

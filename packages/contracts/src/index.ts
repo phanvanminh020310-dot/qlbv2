@@ -8,3 +8,4 @@ export * from './duty.ts';
 export * from './time.ts';
 export * from './asset.ts';
 export * from './claim.ts';
+export * from './record.ts';

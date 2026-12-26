@@ -48,7 +48,7 @@ export const activities = pgTable('activities', {
 
 export const files = pgTable('files', {
   id: serial('id').primaryKey(), entity: text('entity').notNull(), entityId: integer('entity_id').notNull(), kind: word('kind'), name: text('name').notNull(), type: word('type'), size: integer('size').notNull(),
-  path: text('path').notNull(), sha256: word('sha256'), uploadedBy: integer('uploaded_by'), createdAt: now('created_at'), deletedAt: at('deleted_at'),
+  path: word('path'), sha256: word('sha256'), uploadedBy: integer('uploaded_by'), createdAt: now('created_at'), deletedAt: at('deleted_at'),
 }, (t) => [index('files_entity_idx').on(t.entity, t.entityId)]);
 
 export const settings = pgTable('settings', { key: text('key').primaryKey(), value: jsonb('value').notNull(), updatedBy: integer('updated_by'), updatedAt: now('updated_at') });

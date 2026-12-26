@@ -8,6 +8,8 @@ import { PersonPick } from '../../components/person-pick.tsx';
 import { Sheet } from '../../components/sheet.tsx';
 import { Alert, Button, Field, Segment, Tag, buttonClass, cx, menuBox, menuRow } from '../../components/ui.tsx';
 import { STATUS_TONE, VOUCHER_KINDS, kindsFor, namesQuery, status, vnd } from '../../lib/asset.ts';
+import { DayField, HolderPick, ManyPick, NumField, UnitOptions } from '../../components/picks.tsx';
+export { DayField, HolderPick, ManyPick, NumField, UnitOptions };
 
 export const StatusTag = ({ s, all }: { s: AssetStatus; /** Nêu cả trạng thái bình thường. */ all?: boolean }) => s === 'USED' && !all ? null : <Tag tone={STATUS_TONE[s]}>{status(s)}</Tag>;
 
@@ -17,20 +19,10 @@ export function MoneyField({ label, value, onChange, error, hint, disabled, bare
   const type = (raw: string) => { const [a = '', b] = raw.replace(/[^\d,]/g, '').split(','), n = Number(`${a || 0}.${(b ?? '').slice(0, 2) || 0}`); setT(a || b !== undefined ? `${a ? Number(a).toLocaleString('vi-VN') : '0'}${b === undefined ? '' : `,${b.slice(0, 2)}`}` : ''); onChange(n); };
   return <div><label htmlFor={id} className={bare ? 'sr-only' : 'mb-1.5 block font-medium'}>{label}</label><div className={cx('flex items-center gap-2 rounded-md border bg-mat px-3', bare ? 'h-11 lg:h-9' : 'h-11', error ? 'border-gap' : 'border-vien-o', disabled && 'opacity-60')}><input id={id} inputMode="decimal" disabled={disabled} aria-invalid={!!error} value={shown} onChange={(e) => type(e.target.value)} onBlur={() => setT(null)} className="min-w-0 flex-1 bg-transparent text-right outline-none" /><span className="text-mo">đ</span></div>{(error || hint) && <p className={cx('mt-1.5 text-sm', error ? 'text-gap' : 'text-mo')}>{error ?? hint}</p>}</div>;
 }
-export const NumField = ({ value, onChange, ...p }: { label: string; value: number | null; onChange: (n: number) => void; error?: string; hint?: string; min?: number; max?: number; step?: string; disabled?: boolean }) => <Field type="number" inputMode="decimal" {...p} value={value === null || Number.isNaN(value) ? '' : value} onChange={(e) => onChange(e.target.valueAsNumber)} />;
-export const DayField = ({ value, onChange, ...p }: { label: string; value: string | null; onChange: (d: string | null) => void; error?: string; hint?: string; max?: string; disabled?: boolean }) => <Field type="date" {...p} value={value ?? ''} onChange={(e) => onChange(e.target.value || null)} />;
 
-export const UnitOptions = ({ units, keep }: { units: UnitItem[] | undefined; keep?: number | null }) => <>{units?.filter((u) => u.active || u.id === keep).map((u) => <option key={u.id} value={u.id}>{'\u2003'.repeat(u.depth)}{u.name}</option>)}</>;
 /** Phòng của khoa đang chọn; chưa chọn khoa thì chỉ các nơi chung như kho. */
 export const PlaceOptions = ({ places, unitId, keep }: { places: AssetOptions['places'] | undefined; unitId: number | null; keep?: number | null }) => <>{places?.filter((p) => p.id === keep || p.unitId === null || p.unitId === unitId).map((p) => <option key={p.id} value={p.id}>{p.name}{p.unitId === null ? ' (dùng chung)' : ''}</option>)}</>;
 
-/** Chọn một người theo tên; chọn rồi thì hiện tên kèm nút bỏ. */
-export function HolderPick({ label, value, name, onChange, unitId, error }: { label: string; value: number | null; name?: string; onChange: (id: number | null) => void; unitId?: number | null; error?: string }) {
-  const { data } = useQuery(namesQuery), one = data?.find((x) => x.id === value);
-  if (value) return <div><p className="mb-1.5 font-medium">{label}</p><div className="flex h-11 items-center gap-2 rounded-md border border-vien-o pl-3"><span className="min-w-0 flex-1 truncate">{one?.name ?? name ?? 'Đang tải tên'}{one?.unit && <span className="text-mo">, {one.unit}</span>}</span><button type="button" aria-label={`Bỏ ${one?.name ?? 'người này'}`} onClick={() => onChange(null)} className="grid size-11 place-items-center rounded-md hover:bg-chim"><X size={17} aria-hidden /></button></div></div>;
-  const list = [...(data ?? [])].sort((a, b) => Number(b.unitId === unitId) - Number(a.unitId === unitId));
-  return <PersonPick label={label} error={error} items={list.map((x) => ({ id: x.id, name: x.name, note: [x.profession, x.unit].filter(Boolean).join(', ') }))} onPick={onChange} placeholder="Gõ tên, để trống nếu chưa giao riêng ai" />;
-}
 /** Nút lập chứng từ: chỉ bật loại hợp với tình trạng của mọi tài sản đang chọn. */
 export function VoucherMenu({ list, books, onPick, children, className, kind = 'plain', align = 'start' }: { list: { status: AssetStatus; bookId: number }[]; books: AssetOptions['books']; onPick: (k: VoucherKind) => void; children?: ReactNode; className?: string; kind?: 'plain' | 'primary' | 'dock'; align?: 'start' | 'end' }) {
   const ok = new Set(kindsFor(list, books));
@@ -61,10 +53,4 @@ export function LabelSheet({ ids, onClose }: { ids: number[]; onClose: () => voi
       <div className="grid grid-cols-2 gap-4"><NumField label="Số bản mỗi tài sản" min={1} max={10} value={copies} onChange={setCopies} />{p.layout === 'A4' && <NumField label="Bỏ qua số ô đã dùng" min={0} max={200} value={skip} onChange={setSkip} hint="Để dùng tiếp tờ decal in dở" />}</div>
       <p className="text-mo">Tem gồm mã QR, mã tài sản, tên, khoa, tên máy và số máy. Mã QR không đổi khi chuyển khoa nên không cần in lại.</p>
     </div></Sheet>;
-}
-/** Chọn nhiều mục theo tên: mục đã chọn nằm thành hàng phía dưới ô gõ. */
-export function ManyPick({ label, items, value, onChange, empty, hint, error }: { label: string; items: { id: number; name: string; note?: ReactNode }[]; value: number[]; onChange: (ids: number[]) => void; empty: string; hint?: string; error?: string }) {
-  const name = new Map(items.map((i) => [i.id, i.name]));
-  return <div><PersonPick label={label} items={items.filter((i) => !value.includes(i.id))} onPick={(id) => onChange([...value, id])} placeholder={value.length ? 'Thêm nữa' : empty} error={error} />{hint && <p className="mt-1.5 text-sm text-mo">{hint}</p>}
-    {value.length > 0 && <ul className="mt-2 flex flex-wrap gap-1.5">{value.map((id) => <li key={id} className="flex items-center rounded-md bg-chim pl-2.5"><span>{name.get(id) ?? 'Mục đã ngừng dùng'}</span><button type="button" aria-label={`Bỏ ${name.get(id) ?? ''}`} onClick={() => onChange(value.filter((x) => x !== id))} className="grid size-11 place-items-center rounded-md hover:text-gap lg:size-8"><X size={15} aria-hidden /></button></li>)}</ul>}</div>;
 }

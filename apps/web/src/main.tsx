@@ -2,7 +2,7 @@ import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { Outlet, RouterProvider, createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect, useRouterState } from '@tanstack/react-router';
 import { StrictMode, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ActivityQuery, AssetQuery, CatalogName, ClaimQuery, Day, IcdQuery, Month, PeopleQuery, VoucherQuery } from '@qlbs/contracts';
+import { ActivityQuery, AssetQuery, CatalogName, ClaimQuery, Day, IcdQuery, Month, PeopleQuery, RecordQuery, VoucherQuery } from '@qlbs/contracts';
 import { Shell } from './components/shell.tsx';
 import { Failed, Loading } from './components/ui.tsx';
 import { brandingQuery, meQuery, queryClient } from './lib/api.ts';
@@ -40,6 +40,9 @@ const TagPage = lazyRouteComponent(() => import('./pages/asset/tag.tsx'), 'TagPa
 const ClaimsPage = lazyRouteComponent(() => import('./pages/claim/list.tsx'), 'ClaimsPage');
 const BatchesPage = lazyRouteComponent(() => import('./pages/claim/batches.tsx'), 'BatchesPage');
 const IcdPage = lazyRouteComponent(() => import('./pages/claim/icd.tsx'), 'IcdPage');
+const RecordsPage = lazyRouteComponent(() => import('./pages/record/list.tsx'), 'RecordsPage');
+const FlowsPage = lazyRouteComponent(() => import('./pages/record/flows.tsx'), 'FlowsPage');
+const DocTemplatesPage = lazyRouteComponent(() => import('./pages/doc-templates.tsx'), 'DocTemplatesPage');
 /** Hồ sơ đang mở trong khung bên, nằm trên địa chỉ để gửi cho người khác được. */
 const opened = (s: Record<string, unknown>): { mo?: number } => { const n = Number(s.mo); return Number.isInteger(n) && n > 0 ? { mo: n } : {}; };
 /** Vào thẳng địa chỉ mà chưa có quyền thì hiện lời giải thích thay vì trang lỗi. */
@@ -76,6 +79,9 @@ const routes = root.addChildren([login, shell.addChildren([
   createRoute({ getParentRoute: () => shell, path: '/bhyt', component: guard(ClaimsPage), validateSearch: (s: Record<string, unknown>): ClaimQuery & { mo?: number } => ({ ...ClaimQuery.catch(ClaimQuery.parse({})).parse(s), ...opened(s) }) }),
   createRoute({ getParentRoute: () => shell, path: '/bhyt/dot', component: guard(BatchesPage) }),
   createRoute({ getParentRoute: () => shell, path: '/bhyt/icd', component: guard(IcdPage), validateSearch: (s: Record<string, unknown>): IcdQuery & { mo?: number } => ({ ...IcdQuery.catch(IcdQuery.parse({})).parse(s), ...opened(s) }) }),
+  createRoute({ getParentRoute: () => shell, path: '/benh-an', component: guard(RecordsPage), validateSearch: (s: Record<string, unknown>): RecordQuery & { mo?: number } => ({ ...RecordQuery.catch(RecordQuery.parse({})).parse(s), ...opened(s) }) }),
+  createRoute({ getParentRoute: () => shell, path: '/benh-an/quy-trinh', component: guard(FlowsPage) }),
+  createRoute({ getParentRoute: () => shell, path: '/quan-tri/mau-in', component: guard(DocTemplatesPage), validateSearch: (s: Record<string, unknown>): { loai?: string } => (typeof s.loai === 'string' ? { loai: s.loai } : {}) }),
   createRoute({ getParentRoute: () => shell, path: '/tai-san/kiem-ke', component: TakesPage }),
   createRoute({ getParentRoute: () => shell, path: '/tai-san/kiem-ke/$id', component: TakePage }),
   createRoute({ getParentRoute: () => shell, path: '/tai-san/kiem-ke/$id/quet', component: ScanPage }),

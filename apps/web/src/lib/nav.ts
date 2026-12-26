@@ -30,8 +30,8 @@ export const NAV: NavModule[] = [
     { to: '/bhyt/dot', label: 'Đợt giám định', need: ['claim.run'], ready: true },
     { to: '/bhyt/icd', label: 'Mã bệnh ICD-10', need: ['claim.fix', 'icd.edit'], ready: true }] },
   { id: 'benh-an', label: 'Bệnh án', icon: FileHeart, about: 'Phiếu đề nghị sửa hồ sơ và các bước ký', items: [
-    { to: '/benh-an', label: 'Phiếu sửa hồ sơ' },
-    { to: '/benh-an/quy-trinh', label: 'Quy trình ký', need: ['record.setup'], setup: true }] },
+    { to: '/benh-an', label: 'Phiếu sửa hồ sơ', ready: true },
+    { to: '/benh-an/quy-trinh', label: 'Quy trình ký', need: ['record.setup'], ready: true, setup: true }] },
   { id: 'cong-viec', label: 'Công việc', icon: ListTodo, about: 'Việc được giao và việc mình giao', items: [{ to: '/cong-viec', label: 'Công việc' }] },
   { id: 'bao-cao', label: 'Báo cáo', icon: BarChart3, about: 'Báo cáo tuần của khoa và quân số hằng ngày', items: [
     { to: '/bao-cao', label: 'Báo cáo tuần', need: ['report.view', 'report.enter'] },
@@ -42,7 +42,7 @@ export const NAV: NavModule[] = [
     { to: '/quan-tri/don-vi', label: 'Đơn vị', need: ['org.edit', 'people.view'], ready: true },
     { to: '/quan-tri/vai-tro', label: 'Vai trò', need: ['role.edit', 'people.grant'], ready: true },
     { to: '/quan-tri/nhat-ky', label: 'Nhật ký', need: ['audit.view'], ready: true },
-    { to: '/quan-tri/mau-in', label: 'Mẫu in', need: ['print.setup'], setup: true },
+    { to: '/quan-tri/mau-in', label: 'Mẫu in', need: ['print.setup'], ready: true, setup: true },
     { to: '/quan-tri/danh-muc', label: 'Danh mục', need: ['org.edit'], ready: true, setup: true },
     { to: '/quan-tri/cau-hinh', label: 'Cấu hình', need: ['settings.edit'], ready: true, setup: true },
     { to: '/quan-tri/sao-luu', label: 'Sao lưu', need: ['backup.run', 'backup.restore'], ready: true, setup: true }] },

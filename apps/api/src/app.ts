@@ -28,6 +28,7 @@ import { registerDutySetup } from './duty/setup.ts';
 import { registerDutyWeeks } from './duty/weeks.ts';
 import { AppError } from './lib/errors.ts';
 import { registerNotices } from './lib/notices.ts';
+import { registerTalk } from './lib/talk.ts';
 import { registerCatalogs } from './org/catalogs.ts';
 import { registerRoles, seedRoles } from './org/roles.ts';
 import { registerUnits } from './org/units.ts';
@@ -35,6 +36,9 @@ import { registerAccounts } from './people/account.ts';
 import { registerFaces } from './people/faces.ts';
 import { registerPeople } from './people/routes.ts';
 import { FaceVault } from './people/vault.ts';
+import { registerDocTemplates } from './print/templates.ts';
+import { registerRecordFlows } from './record/flows.ts';
+import { recordTalk, registerRecords } from './record/requests.ts';
 import { registerSettings } from './settings/routes.ts';
 import { Settings } from './settings/service.ts';
 import { registerTimeMarks } from './time/marks.ts';
@@ -73,6 +77,7 @@ export async function buildApp(db: Db, cfg: Config, opt: { logger?: boolean; res
   registerDutySetup(app, db); registerDutyWeeks(app, db, conf); registerDutyChanges(app, db, conf); registerAway(app, db, conf); registerDutyPrint(app, db, conf);
   registerTimeMonths(app, db, conf); registerTimeMarks(app, db, conf); registerTimeSetup(app, db); registerTimePrint(app, db, conf);
   registerClaims(app, db, conf); registerClaimImport(app, db); registerIcd(app, db);
+  registerDocTemplates(app, db, conf); registerRecordFlows(app, db); registerRecords(app, db, conf); registerTalk(app, db, { record: recordTalk });
   registerAssetSetup(app, db); registerAssetReports(app, db, conf); registerAssets(app, db); registerVouchers(app, db, conf); registerStocktakes(app, db, conf); registerWear(app, db); registerAssetPrint(app, db, conf);
 
   const web = existsSync(cfg.webDist);
