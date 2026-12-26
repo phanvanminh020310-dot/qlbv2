@@ -42,8 +42,8 @@ export function registerWear(app: FastifyInstance, db: Db) {
 
   app.get('/api/wear', run, async (req): Promise<WearPreview> => {
     const q = parse(WearQuery, req.query); if (q.year > Number(today().slice(0, 4))) throw new AppError(400, 'Chưa đến năm này nên chưa tính được');
-    const [r, names, past] = await Promise.all([compute(db, q.year, q.bookId ?? null), unitNames(db), runs(db)]), by = new Map<string, { count: number; amount: number }>(); const name = (id: number | null) => id ? names.get(id) ?? '' : 'Trong kho';
-    for (const l of r.lines) { const k = name(l.unitId), x = by.get(k) ?? { count: 0, amount: 0 }; x.count++; x.amount += l.amount; by.set(k, x); }
+    const [r, names, past] = await Promise.all([compute(db, q.year, q.bookId ?? null), unitNames(db), runs(db)]), by = new Map<string, { count: number; amount: number; catchUp: number }>(); const name = (id: number | null) => id ? names.get(id) ?? '' : 'Trong kho';
+    for (const l of r.lines) { const k = name(l.unitId), x = by.get(k) ?? { count: 0, amount: 0, catchUp: 0 }; x.count++; x.amount += l.amount; x.catchUp += l.catchUp; by.set(k, x); }
     return { year: q.year, lines: r.lines.map(({ unitId, groupId: _g, beforeYear: _b, ...l }) => ({ ...l, unit: name(unitId) })), total: r.total, catchUp: r.catchUp, units: [...by].map(([n, x]) => ({ name: n, ...x })).sort((x, y) => y.amount - x.amount), policy: r.policies.map((x) => x.name).join(', '), skipped: r.skipped, runs: past };
   });
   app.get('/api/wear/runs/:id', run, async (req): Promise<{ run: WearRunItem; lines: WearLine[] }> => {

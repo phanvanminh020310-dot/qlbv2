@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { and, asc, count, desc, eq, exists, gt, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
-import { NewPersonInput, PeopleQuery, PersonInput, type AccountState, type Me, type PeoplePage, type PersonDetail } from '@qlbs/contracts';
+import { NewPersonInput, PeopleQuery, PersonInput, type AccountState, type Me, type PeoplePage, type PersonDetail, type PersonName } from '@qlbs/contracts';
 import { PERMISSIONS, outranks, type Permission } from '@qlbs/rules';
 import { diff, record } from '../activity/log.ts';
 import { need, sessionOf } from '../auth/plugin.ts';
@@ -64,6 +64,8 @@ export function registerPeople(app: FastifyInstance, db: Db, auth: AuthService) 
       hasFace: r.hasFace, active: r.active, lastSignInAt: r.last?.toISOString() ?? null, roles: own.filter((o) => o.id === r.id).map((o) => o.n), positions: pos.filter((o) => o.id === r.id).map((o) => o.n) })) };
   });
 
+  /** Tên, chức danh, đơn vị của người đang làm việc, để chọn trong biểu mẫu. */
+  app.get('/api/people/names', async (): Promise<PersonName[]> => (await db.select({ id: t.people.id, name: t.people.fullName, unitId: t.people.unitId, unit: t.units.name, profession: t.catalogItems.name }).from(t.people).leftJoin(t.units, eq(t.units.id, t.people.unitId)).leftJoin(t.catalogItems, eq(t.catalogItems.id, t.people.professionId)).where(and(eq(t.people.active, true), isNull(t.people.deletedAt))).orderBy(asc(t.people.fullName))).map((r) => ({ ...r, unit: r.unit ?? '', profession: r.profession ?? '' })));
   app.get('/api/people/:id', { preHandler: need('people.view') }, async (req): Promise<PersonDetail> => {
     const { me } = sessionOf(req), id = idOf(req);
     const [r] = await db.select({ p, a, unitName: units.name, face: { enrolledAt: faces.enrolledAt, updatedAt: faces.updatedAt } }).from(p).leftJoin(a, eq(a.personId, p.id)).leftJoin(units, eq(units.id, p.unitId)).leftJoin(faces, eq(faces.personId, p.id)).where(and(eq(p.id, id), within(me.access['people.view'], p.unitId, { col: p.id, id: me.id }))).limit(1);

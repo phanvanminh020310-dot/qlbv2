@@ -71,7 +71,7 @@ type Key = keyof typeof FIELDS;
 const KEYS = Object.keys(FIELDS) as Key[], F = FIELDS as Record<Key, Field>, tidy = (x: string) => plain(x).replace(/\s+/g, ' ').trim();
 const cellText = (v: ExcelJS.CellValue): string => { if (v == null) return ''; if (v instanceof Date) return v.toISOString().slice(0, 10); if (typeof v === 'object') return 'richText' in v ? v.richText.map((r) => r.text).join('') : 'result' in v ? cellText(v.result as ExcelJS.CellValue) : 'text' in v ? String(v.text) : ''; return String(v).trim(); };
 const asDay = (x: string) => { const l = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(x), day = l ? `${l[3]}-${l[2]!.padStart(2, '0')}-${l[1]!.padStart(2, '0')}` : /^\d{4}$/.test(x) ? `${x}-01-01` : x.slice(0, 10); if (!/^\d{4}-\d\d-\d\d$/.test(day) || Number.isNaN(Date.parse(day))) throw new AppError(400, `"${x}" không phải ngày`); return day; };
-const asNumber = (x: string, whole: boolean) => { const y = x.replace(/[\s₫đ%]/gi, ''), n = Number(whole ? y.replace(/[.,](?=\d{3}(\D|$))/g, '') : y.replace(',', '.')); if (!Number.isFinite(n)) throw new AppError(400, `"${x}" không phải số`); return whole ? Math.round(n) : n; };
+const asNumber = (x: string, whole: boolean) => { const y = x.replace(/[\s₫đ%]/gi, ''), n = Number((whole ? y.replace(/[.,](?=\d{3}(\D|$))/g, '') : y).replace(',', '.')); if (!Number.isFinite(n)) throw new AppError(400, `"${x}" không phải số`); return whole ? Math.round(n * 100) / 100 : n; };
 class Undo extends Error {}
 
 export function registerAssetReports(app: FastifyInstance, db: Db, conf: Settings) {

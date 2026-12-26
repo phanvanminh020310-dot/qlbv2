@@ -74,6 +74,8 @@ export const AssetDetail = AssetInput.safeExtend({
   counting: z.string(), can: z.object({ edit: z.boolean(), voucher: z.boolean(), remove: z.boolean(), /** Đã tính hao mòn thì nguyên giá chỉ đổi bằng chứng từ. */ lockCost: z.boolean() }),
 });
 export type AssetDetail = z.infer<typeof AssetDetail>;
+export const AssetEvent = z.object({ id: z.number(), at: z.string(), who: z.string(), summary: z.string(), changes: z.array(z.object({ field: z.string(), before: z.string(), after: z.string() })) });
+export type AssetEvent = z.infer<typeof AssetEvent>;
 export const AssetOptions = z.object({
   books: z.array(z.object({ id: z.number(), name: z.string(), shortName: z.string(), fields: z.array(AssetField), vouchers: z.array(VoucherKind) })), groups: z.array(z.object({ id: z.number(), bookId: z.number(), parentId: z.number().nullable(), name: z.string(), depth: z.number(), nature: z.string(), lifeMonths: z.number(), rate: z.number(), careMonths: z.number(), calibrateMonths: z.number() })),
   models: z.array(z.object({ id: z.number(), bookId: z.number(), groupId: z.number().nullable(), code: z.string(), name: z.string(), unitName: z.string(), price: z.number() })), places: z.array(z.object({ id: z.number(), unitId: z.number().nullable(), name: z.string() })), funds: z.array(z.object({ id: z.number(), name: z.string() })), suppliers: z.array(z.object({ id: z.number(), name: z.string() })),
@@ -159,7 +161,7 @@ export const WearLine = z.object({ assetId: z.number(), code: z.string(), name: 
 export type WearLine = z.infer<typeof WearLine>;
 export const WearRunItem = z.object({ id: z.number(), year: z.number(), book: z.string(), state: z.enum(['DONE', 'CANCELLED']), count: z.number(), total: z.number(), catchUp: z.number(), note: z.string(), by: z.string(), byId: z.number().nullable(), at: z.string(), policy: z.string() });
 export type WearRunItem = z.infer<typeof WearRunItem>;
-export const WearPreview = z.object({ year: z.number(), lines: z.array(WearLine), total: z.number(), catchUp: z.number(), units: z.array(z.object({ name: z.string(), count: z.number(), amount: z.number() })), policy: z.string(), skipped: z.object({ noCost: z.number(), noDate: z.number(), later: z.number(), done: z.number(), small: z.number(), full: z.number() }), runs: z.array(WearRunItem) });
+export const WearPreview = z.object({ year: z.number(), lines: z.array(WearLine), total: z.number(), catchUp: z.number(), units: z.array(z.object({ name: z.string(), count: z.number(), amount: z.number(), catchUp: z.number() })), policy: z.string(), skipped: z.object({ noCost: z.number(), noDate: z.number(), later: z.number(), done: z.number(), small: z.number(), full: z.number() }), runs: z.array(WearRunItem) });
 export type WearPreview = z.infer<typeof WearPreview>;
 export const WearRunInput = z.object({ year: z.number().int().min(1950).max(2100), bookId: pick, note: text(500).default(''), /** Tổng đang thấy trên màn hình; khác đi thì sổ vừa đổi. */ total: z.number() });
 

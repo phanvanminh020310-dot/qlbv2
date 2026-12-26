@@ -1,9 +1,11 @@
 /** Danh sách và hồ sơ tài sản, việc đến hạn. */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
-import { AssetInput, AssetQuery, DueQuery, NewAssetInput, type AssetDetail, type AssetItem, type AssetOptions, type AssetPage, type DueInput, type DueItem, type Me } from '@qlbs/contracts';
+import { AssetInput, AssetQuery, DueQuery, NewAssetInput, type AssetDetail, type AssetEvent, type AssetItem, type AssetOptions, type AssetPage, type DueInput, type DueItem, type Me } from '@qlbs/contracts';
 import { STATUSES, TRACKED, addDays, codeInTag, daysBetween, plusMonths, today } from '@qlbs/rules';
 import { diff, record } from '../activity/log.ts';
+import { readable } from '../activity/names.ts';
+import { changes } from '../activity/routes.ts';
 import { need, sessionOf } from '../auth/plugin.ts';
 import type { Db } from '../db/client.ts';
 import * as t from '../db/schema/index.ts';
@@ -25,7 +27,7 @@ export async function assetWhere(db: Reader, me: Me, q: AssetQuery): Promise<SQL
     q.unitId === undefined ? undefined : q.unitId ? eq(a.unitId, q.unitId) : isNull(a.unitId), q.placeId ? eq(a.placeId, q.placeId) : undefined, q.modelId ? eq(a.modelId, q.modelId) : undefined,
     q.show === 'FLAW' ? or(eq(a.cost, 0), and(eq(a.status, 'USED'), isNull(a.unitId)), sql`(${a.usedOn} is null and ${a.status} = 'USED')`, sql`exists (select 1 from places x where x.id = ${a.placeId} and x.unit_id <> ${a.unitId})`) : undefined, text ? or(has(a.search, text), sql`exists (select 1 from people x where x.id = ${a.holderId} and ${has(sql`x.search` as never, text)})`) : undefined);
 }
-export const assetOrder = (q: Pick<AssetQuery, 'sort'>) => ({ PLACE: [sql`${units.sortOrder} nulls first`, asc(units.name), asc(pl.name), asc(g.sortOrder), asc(a.code)], CODE: [asc(a.code)], NAME: [asc(a.name), asc(a.code)], NEW: [desc(a.id)], COST: [desc(a.cost), asc(a.code)] })[q.sort];
+export const assetOrder = (q: Pick<AssetQuery, 'sort'>) => ({ PLACE: [sql`${units.sortOrder} nulls last`, asc(units.name), asc(pl.name), asc(g.sortOrder), asc(a.code)], CODE: [asc(a.code)], NAME: [asc(a.name), asc(a.code)], NEW: [desc(a.id)], COST: [desc(a.cost), asc(a.code)] })[q.sort];
 
 /** Kiểm tra các mục chọn; mục đang dùng từ trước được giữ dù danh mục đã ngừng. */
 async function check(tx: Tx, x: AssetInput, unitId: number | null, old: AssetRow | null) {
@@ -113,6 +115,12 @@ export function registerAssets(app: FastifyInstance, db: Db) {
       vouchers: vs.map((y) => ({ id: y.v.id, code: y.v.code, kind: y.v.kind, state: y.v.state, day: y.v.day, amount: money ? y.l.amount : 0, note: y.l.note })), wear: money ? wear.map((y) => ({ year: y.year, amount: y.amount + y.catchUp, after: y.after })) : [], next: use ? w!.book.wear(use, thisYear + 60).map((y) => ({ year: y.year, amount: y.amount, left: y.left })) : [],
       wearRule: rule ? small ? `Dưới ${rule.policy!.threshold.toLocaleString('vi-VN')} đồng, không tính hao mòn` : rule.ruleName : '', counting: takes[0]?.name ?? '', can: { edit: mine, voucher: mine && x.status !== 'RETIRED', remove: mine, lockCost: wear.length > 0 },
     };
+  });
+
+  app.get('/api/assets/:id/history', view, async (req): Promise<AssetEvent[]> => {
+    const id = idOf(req), { me } = sessionOf(req), [x] = await db.select({ code: a.code, unitId: a.unitId, holderId: a.holderId }).from(a).where(eq(a.id, id)); if (!x) throw new AppError(404, 'Không tìm thấy tài sản này'); mustIn(me, 'asset.view', x);
+    const rows = await readable(db, await db.select().from(t.activities).where(and(eq(t.activities.entity, 'asset'), eq(t.activities.entityId, String(id)))).orderBy(desc(t.activities.at), desc(t.activities.id)).limit(100)), hide = seesMoney(me) ? [] : ['cost', 'worn', 'openWorn', 'amount'];
+    return rows.map((r) => ({ id: r.id, at: r.at.toISOString(), who: r.actorName, summary: r.summary, changes: r.action === 'CREATE' ? [] : changes(r.before, r.after).filter((y) => !hide.includes(y.field)) }));
   });
 
   app.post('/api/assets', edit, async (req, reply) => {

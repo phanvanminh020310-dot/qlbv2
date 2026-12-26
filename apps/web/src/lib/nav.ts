@@ -3,7 +3,7 @@ import type { Me } from '@qlbs/contracts';
 import type { Permission } from '@qlbs/rules';
 
 /** `need`: có một trong các quyền là thấy; không khai thì ai cũng thấy. `ready`: đã làm xong. `setup`: mục thiết lập, xếp sau vạch ngăn. */
-export interface NavItem { to: string; label: string; need?: Permission[]; ready?: boolean; setup?: boolean }
+export interface NavItem { to: string; label: string; need?: Permission[]; /** Được giao việc cụ thể thì thấy dù không có quyền. */ also?: (me: Me) => boolean; ready?: boolean; setup?: boolean }
 export interface NavModule { id: string; label: string; icon: LucideIcon; about: string; items: NavItem[] }
 
 export const NAV: NavModule[] = [
@@ -18,12 +18,13 @@ export const NAV: NavModule[] = [
     { to: '/cham-cong/cua-toi', label: 'Công của tôi', ready: true },
     { to: '/cham-cong/thiet-lap', label: 'Ký hiệu, cột, ngày lễ', need: ['time.setup'], ready: true, setup: true }] },
   { id: 'tai-san', label: 'Tài sản', icon: Boxes, about: 'Sổ tài sản, chứng từ, kiểm kê, bảo dưỡng', items: [
-    { to: '/tai-san', label: 'Danh sách', need: ['asset.view'] },
-    { to: '/tai-san/chung-tu', label: 'Chứng từ', need: ['asset.view'] },
-    { to: '/tai-san/kiem-ke', label: 'Kiểm kê', need: ['asset.view', 'asset.count'] },
-    { to: '/tai-san/bao-duong', label: 'Bảo dưỡng', need: ['asset.view'] },
-    { to: '/tai-san/hao-mon', label: 'Hao mòn', need: ['asset.finance'] },
-    { to: '/tai-san/thiet-lap', label: 'Sổ, nhóm, vị trí', need: ['asset.setup'], setup: true }] },
+    { to: '/tai-san', label: 'Danh sách', need: ['asset.view'], ready: true },
+    { to: '/tai-san/chung-tu', label: 'Chứng từ', need: ['asset.view'], ready: true },
+    { to: '/tai-san/kiem-ke', label: 'Kiểm kê', need: ['asset.view', 'asset.count'], also: (me) => me.counting, ready: true },
+    { to: '/tai-san/bao-duong', label: 'Bảo dưỡng', need: ['asset.view'], ready: true },
+    { to: '/tai-san/hao-mon', label: 'Hao mòn', need: ['asset.finance'], ready: true },
+    { to: '/tai-san/bao-cao', label: 'Báo cáo', need: ['asset.edit', 'asset.approve', 'asset.finance'], ready: true },
+    { to: '/tai-san/thiet-lap', label: 'Sổ, nhóm, vị trí', need: ['asset.setup'], ready: true, setup: true }] },
   { id: 'bhyt', label: 'BHYT', icon: ShieldPlus, about: 'Lỗi giám định được giao và đối chiếu', items: [
     { to: '/bhyt', label: 'Lỗi cần sửa', need: ['claim.fix'] },
     { to: '/bhyt/dot', label: 'Đợt giám định', need: ['claim.run'] },
@@ -47,10 +48,11 @@ export const NAV: NavModule[] = [
     { to: '/quan-tri/sao-luu', label: 'Sao lưu', need: ['backup.run', 'backup.restore'], ready: true, setup: true }] },
 ];
 export const can = (me: Me, p: Permission) => me.access[p] !== undefined;
-export const canSee = (me: Me, i: NavItem) => !i.need || i.need.some((p) => can(me, p));
+export const canSee = (me: Me, i: NavItem) => !i.need || i.need.some((p) => can(me, p)) || !!i.also?.(me);
 export const navFor = (me: Me) => NAV.map((m) => ({ ...m, items: m.items.filter((i) => canSee(me, i)) })).filter((m) => m.items.length);
+/** Trang con như /tai-san/kiem-ke/12 thuộc mục của trang cha. */
 export function locate(path: string) {
-  const p = path.replace(/\/+$/, '') || '/';
+  const p = path.replace(/\/+$/, '').replace(/\/\d+(\/.*)?$/, '') || '/';
   for (const module of NAV) for (const item of module.items) if (item.to === p) return { module, item };
   return null;
 }

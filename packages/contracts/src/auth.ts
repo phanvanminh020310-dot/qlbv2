@@ -14,7 +14,7 @@ export const Branding = z.object({ hospitalName: z.string(), shortName: z.string
 export type Branding = z.infer<typeof Branding>;
 export const Me = z.object({
   id: z.number(), username: z.string(), fullName: z.string(), profession: z.string(), isDoctor: z.boolean(), unitId: z.number().nullable(), unitName: z.string(),
-  roles: z.array(z.string()), access: z.record(z.string(), Reach).transform((v) => v as Access), isSuperAdmin: z.boolean(), mustChangePassword: z.boolean(), hasFace: z.boolean(),
+  roles: z.array(z.string()), access: z.record(z.string(), Reach).transform((v) => v as Access), isSuperAdmin: z.boolean(), mustChangePassword: z.boolean(), hasFace: z.boolean(), /** Đang ở trong tổ của một đợt kiểm kê đang chạy. */ counting: z.boolean(),
 });
 export type Me = z.infer<typeof Me>;
 export const SessionItem = z.object({ id: z.number(), current: z.boolean(), ip: z.string(), device: z.string(), createdAt: z.string(), seenAt: z.string() });

@@ -2,7 +2,7 @@ import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { Outlet, RouterProvider, createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect, useRouterState } from '@tanstack/react-router';
 import { StrictMode, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ActivityQuery, CatalogName, Day, Month, PeopleQuery } from '@qlbs/contracts';
+import { ActivityQuery, AssetQuery, CatalogName, Day, Month, PeopleQuery, VoucherQuery } from '@qlbs/contracts';
 import { Shell } from './components/shell.tsx';
 import { Failed, Loading } from './components/ui.tsx';
 import { brandingQuery, meQuery, queryClient } from './lib/api.ts';
@@ -27,6 +27,18 @@ const DutySetupPage = lazyRouteComponent(() => import('./pages/duty/setup.tsx'),
 const TimePage = lazyRouteComponent(() => import('./pages/time/index.tsx'), 'TimePage');
 const MyTimePage = lazyRouteComponent(() => import('./pages/time/mine.tsx'), 'MyTimePage');
 const TimeSetupPage = lazyRouteComponent(() => import('./pages/time/setup.tsx'), 'TimeSetupPage');
+const AssetsPage = lazyRouteComponent(() => import('./pages/asset/list.tsx'), 'AssetsPage');
+const VouchersPage = lazyRouteComponent(() => import('./pages/asset/vouchers.tsx'), 'VouchersPage');
+const TakesPage = lazyRouteComponent(() => import('./pages/asset/takes.tsx'), 'TakesPage');
+const TakePage = lazyRouteComponent(() => import('./pages/asset/take.tsx'), 'TakePage');
+const ScanPage = lazyRouteComponent(() => import('./pages/asset/scan.tsx'), 'ScanPage');
+const DuesPage = lazyRouteComponent(() => import('./pages/asset/dues.tsx'), 'DuesPage');
+const WearPage = lazyRouteComponent(() => import('./pages/asset/wear.tsx'), 'WearPage');
+const AssetReportsPage = lazyRouteComponent(() => import('./pages/asset/reports.tsx'), 'AssetReportsPage');
+const AssetSetupPage = lazyRouteComponent(() => import('./pages/asset/setup.tsx'), 'AssetSetupPage');
+const TagPage = lazyRouteComponent(() => import('./pages/asset/tag.tsx'), 'TagPage');
+/** Hồ sơ đang mở trong khung bên, nằm trên địa chỉ để gửi cho người khác được. */
+const opened = (s: Record<string, unknown>): { mo?: number } => { const n = Number(s.mo); return Number.isInteger(n) && n > 0 ? { mo: n } : {}; };
 /** Vào thẳng địa chỉ mà chưa có quyền thì hiện lời giải thích thay vì trang lỗi. */
 const guard = (Page: ComponentType) => function Guarded() { const { data: me } = useQuery(meQuery), here = locate(useRouterState({ select: (x) => x.location.pathname })); return !me ? null : here && !canSee(me, here.item) ? <PendingPage /> : <Page />; };
 
@@ -55,6 +67,17 @@ const routes = root.addChildren([login, shell.addChildren([
   createRoute({ getParentRoute: () => shell, path: '/cham-cong', component: guard(TimePage), validateSearch: (s: Record<string, unknown>): { thang?: string; donvi?: number } => { const m = Month.safeParse(s.thang), u = Number(s.donvi); return { ...(m.success ? { thang: m.data } : {}), ...(Number.isInteger(u) && u > 0 ? { donvi: u } : {}) }; } }),
   createRoute({ getParentRoute: () => shell, path: '/cham-cong/cua-toi', component: MyTimePage }),
   createRoute({ getParentRoute: () => shell, path: '/cham-cong/thiet-lap', component: guard(TimeSetupPage) }),
+  createRoute({ getParentRoute: () => shell, path: '/tai-san', component: guard(AssetsPage), validateSearch: (s: Record<string, unknown>): AssetQuery & { mo?: number } => ({ ...AssetQuery.catch(AssetQuery.parse({})).parse(s), ...opened(s) }) }),
+  createRoute({ getParentRoute: () => shell, path: '/tai-san/chung-tu', component: guard(VouchersPage), validateSearch: (s: Record<string, unknown>): VoucherQuery & { mo?: number } => ({ ...VoucherQuery.catch(VoucherQuery.parse({})).parse(s), ...opened(s) }) }),
+  // Người trong tổ kiểm kê không cần quyền tài sản; máy chủ tự lọc đợt nào thấy được.
+  createRoute({ getParentRoute: () => shell, path: '/tai-san/kiem-ke', component: TakesPage }),
+  createRoute({ getParentRoute: () => shell, path: '/tai-san/kiem-ke/$id', component: TakePage }),
+  createRoute({ getParentRoute: () => shell, path: '/tai-san/kiem-ke/$id/quet', component: ScanPage }),
+  createRoute({ getParentRoute: () => shell, path: '/tai-san/bao-duong', component: guard(DuesPage) }),
+  createRoute({ getParentRoute: () => shell, path: '/tai-san/hao-mon', component: guard(WearPage) }),
+  createRoute({ getParentRoute: () => shell, path: '/tai-san/bao-cao', component: guard(AssetReportsPage) }),
+  createRoute({ getParentRoute: () => shell, path: '/tai-san/thiet-lap', component: guard(AssetSetupPage) }),
+  createRoute({ getParentRoute: () => shell, path: '/ts/$code', component: TagPage }),
   createRoute({ getParentRoute: () => shell, path: '/quan-tri/nhan-su', component: guard(PeoplePage), validateSearch: (s: Record<string, unknown>): PeopleQuery & { nguoi?: number } => ({ ...PeopleQuery.catch(PeopleQuery.parse({})).parse(s), ...(Number.isInteger(s.nguoi) && Number(s.nguoi) > 0 ? { nguoi: Number(s.nguoi) } : {}) }) }),
   createRoute({ getParentRoute: () => shell, path: '/quan-tri/don-vi', component: guard(UnitsPage) }),
   createRoute({ getParentRoute: () => shell, path: '/quan-tri/vai-tro', component: guard(RolesPage) }),

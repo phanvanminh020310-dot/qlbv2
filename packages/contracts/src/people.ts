@@ -52,3 +52,5 @@ export const GrantInput = z.object({
   if (v.permission && v.reason.length < 5) c.addIssue({ code: 'custom', path: ['reason'], message: 'Quyền lẻ cần ghi lý do, ít nhất 5 ký tự' });
 });
 export type GrantInput = z.infer<typeof GrantInput>;
+export const PersonName = z.object({ id: z.number(), name: z.string(), unitId: z.number().nullable(), unit: z.string(), profession: z.string() });
+export type PersonName = z.infer<typeof PersonName>;

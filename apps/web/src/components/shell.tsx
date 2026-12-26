@@ -62,7 +62,7 @@ function Finder({ mods, open, onOpenChange }: { mods: Mod[]; open: boolean; onOp
 
 /** Toàn bộ menu cho điện thoại và máy tính bảng. */
 function MobileMenu({ mods, me, b, path, open, onOpenChange }: { mods: Mod[]; me: Me; b: Branding; path: string; open: boolean; onOpenChange: (v: boolean) => void }) {
-  const current = locate(path)?.module.id;
+  const current = locate(path)?.module.id, at = locate(path)?.item.to;
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -77,7 +77,7 @@ function MobileMenu({ mods, me, b, path, open, onOpenChange }: { mods: Mod[]; me
                 <details key={m.id} name="menu" open={m.id === current} className="group">
                   <summary className="flex min-h-12 list-none items-center gap-3 rounded-md px-3 font-medium hover:bg-mat2 [&::-webkit-details-marker]:hidden"><m.icon size={20} aria-hidden /><span className="flex-1">{m.label}</span><ChevronDown size={18} className="text-mo group-open:rotate-180" aria-hidden /></summary>
                   <div className="mb-1.5 ml-[1.35rem] border-l border-vien pl-3">
-                    {m.items.map((i) => <Link key={i.to} to={i.to} onClick={() => onOpenChange(false)} aria-current={i.to === path ? 'page' : undefined} className={cx('flex min-h-11 items-center rounded-md px-3', i.to === path ? 'bg-chinh-nhat font-semibold text-chinh-chu' : 'hover:bg-mat2')}>{i.label}</Link>)}
+                    {m.items.map((i) => <Link key={i.to} to={i.to} onClick={() => onOpenChange(false)} aria-current={i.to === path ? 'page' : i.to === at ? 'true' : undefined} className={cx('flex min-h-11 items-center rounded-md px-3', i.to === at ? 'bg-chinh-nhat font-semibold text-chinh-chu' : 'hover:bg-mat2')}>{i.label}</Link>)}
                   </div>
                 </details>))}
           </nav>
@@ -114,11 +114,13 @@ export function Shell() {
   const { data: me } = useQuery(meQuery);
   const path = useRouterState({ select: (s) => s.location.pathname.replace(/\/+$/, '') || '/' });
   const [menu, setMenu] = useState(false), [finder, setFinder] = useState(false);
-  const main = useRef<HTMLElement>(null), first = useRef(true);
+  const main = useRef<HTMLElement>(null), tabsRef = useRef<HTMLElement>(null), first = useRef(true);
   const go = useNavigate();
-  const here = locate(path);
+  const here = locate(path), at = here?.item.to;
 
   useEffect(() => { document.title = `${here?.item.label ?? (path === '/tai-khoan' ? 'Tài khoản' : 'Không tìm thấy')} | ${b.shortName}`; if (first.current) first.current = false; else main.current?.focus({ preventScroll: true }); }, [path, b.shortName, here]);
+  // Trên điện thoại hàng mục dài hơn màn hình: mục đang mở luôn nằm trong tầm nhìn.
+  useEffect(() => { const n = tabsRef.current, on = n?.querySelector<HTMLElement>('[aria-current]'); if (n && on) n.scrollLeft = on.offsetLeft - n.offsetLeft - (n.clientWidth - on.offsetWidth) / 2; }, [at]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setFinder(true); } };
     addEventListener('keydown', k); return () => removeEventListener('keydown', k);
@@ -147,11 +149,11 @@ export function Shell() {
           </div>
         </div>
         {mod && mod.items.length > 1 && (
-          <nav aria-label={mod.label} className="le-trang cuon-an flex h-12 items-center gap-0.5 overflow-x-auto border-t border-vien lg:h-11">
+          <nav ref={tabsRef} aria-label={mod.label} className="le-trang cuon-an flex h-12 items-center gap-0.5 overflow-x-auto border-t border-vien lg:h-11">
             {mod.items.map((i, n) => (
               <span key={i.to} className="contents">
                 {i.setup && n > 0 && !mod.items[n - 1]!.setup && <span aria-hidden className="mx-2 h-4 w-px shrink-0 bg-vien" />}
-                <Link to={i.to} aria-current={i.to === path ? 'page' : undefined} className={cx('flex min-h-10 items-center rounded-md px-3 whitespace-nowrap lg:min-h-8', i.to === path ? 'bg-chinh-nhat font-semibold text-chinh-chu' : 'hover:bg-mat2')}>{i.label}</Link>
+                <Link to={i.to} aria-current={i.to === path ? 'page' : i.to === at ? 'true' : undefined} className={cx('flex min-h-10 items-center rounded-md px-3 whitespace-nowrap lg:min-h-8', i.to === at ? 'bg-chinh-nhat font-semibold text-chinh-chu' : 'hover:bg-mat2')}>{i.label}</Link>
               </span>))}
           </nav>)}
       </header>

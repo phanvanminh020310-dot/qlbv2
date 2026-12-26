@@ -24,7 +24,7 @@ export function Sheet({ title, note, open, onClose, children, foot, wide }: { ti
 export interface FormState<T> { v: T; set: (p: Partial<T>) => void; err: Record<string, string> }
 /** Biểu mẫu thêm, sửa: kiểm tra bằng đúng quy tắc của máy chủ, báo lỗi tại ô, hỏi lại khi đóng mà chưa lưu. */
 export function FormSheet<T extends object>({ title, note, initial, schema, path, method, save = 'Lưu', onClose, onSaved, children, wide, readOnly, saveClean }: {
-  title: string; note?: ReactNode; initial: T; schema: z.ZodType; path: string; method: 'POST' | 'PUT'; save?: string; onClose: () => void; onSaved: (r: { message: string; id?: number; temporaryPassword?: string }) => void | Promise<unknown>; children: (f: FormState<T>) => ReactNode; wide?: boolean; readOnly?: string; /** Cho lưu cả khi chưa sửa gì. */ saveClean?: boolean;
+  title: string; note?: ReactNode; initial: T; schema: z.ZodType; path: string; method: 'POST' | 'PUT'; save?: string | ((v: T) => string); onClose: () => void; onSaved: (r: { message: string; id?: number; temporaryPassword?: string }) => void | Promise<unknown>; children: (f: FormState<T>) => ReactNode; wide?: boolean; readOnly?: string; /** Cho lưu cả khi chưa sửa gì. */ saveClean?: boolean;
 }) {
   const [base] = useState(initial), [v, setV] = useState(initial), [err, setErr] = useState<Record<string, string>>({}), [leave, setLeave] = useState(false), form = useRef<HTMLFormElement>(null);
   const dirty = JSON.stringify(v) !== JSON.stringify(base);
@@ -50,7 +50,7 @@ export function FormSheet<T extends object>({ title, note, initial, schema, path
         <div className="flex flex-col gap-2.5 border-t border-vien px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">
           {send.error && <Alert>{send.error.message}</Alert>}
           {!send.error && Object.keys(err).length > 0 && <Alert>Còn ô chưa đúng, xem phần chữ đỏ phía trên.</Alert>}
-          <div className="flex justify-end gap-2"><Button onClick={close}>Đóng</Button>{!readOnly && <Button type="submit" kind="primary" busy={send.isPending} disabled={method === 'PUT' && !dirty && !saveClean}>{save}</Button>}</div>
+          <div className="flex justify-end gap-2"><Button onClick={close}>Đóng</Button>{!readOnly && <Button type="submit" kind="primary" busy={send.isPending} disabled={method === 'PUT' && !dirty && !saveClean}>{typeof save === 'function' ? save(v) : save}</Button>}</div>
         </div>
       </form>
       <Confirm open={leave} onOpenChange={setLeave} title="Đóng mà không lưu?" text={<p>Những gì vừa sửa trong biểu mẫu này sẽ mất.</p>} action="Bỏ phần vừa sửa" danger onConfirm={onClose} />

@@ -67,13 +67,14 @@ export class AuthService {
     const [r] = await this.db.select({
       sid: s.id, seen: s.seenAt, id: p.id, username: a.username, fullName: p.fullName, unitId: p.unitId, unitName: u.name, profession: c.name, flags: c.flags, passwordChange: a.passwordChange,
       hasFace: sql<boolean>`exists(select 1 from faces f where f.person_id = ${p.id})`,
+      counting: sql<boolean>`exists(select 1 from stocktakes k where k.state = 'COUNTING' and (${p.id} = any(k.member_ids) or k.committee @> jsonb_build_array(jsonb_build_object('personId', ${p.id}))))`,
     }).from(s).innerJoin(a, and(eq(a.personId, s.personId), eq(a.active, true))).innerJoin(p, and(eq(p.id, a.personId), eq(p.active, true), isNull(p.deletedAt)))
       .leftJoin(u, eq(u.id, p.unitId)).leftJoin(c, eq(c.id, p.professionId)).where(and(eq(s.tokenHash, hash(token)), gt(s.expiresAt, new Date()))).limit(1);
     if (!r) return null;
     const h = await this.holder(r.id);
     if (Date.now() - r.seen.getTime() > 60_000) await this.db.update(s).set({ seenAt: new Date() }).where(eq(s.id, r.sid));
     return { id: r.sid, me: {
-      id: r.id, username: r.username, fullName: r.fullName, profession: r.profession ?? '', isDoctor: !!r.flags?.doctor, unitId: r.unitId, unitName: r.unitName ?? '', roles: h.roles, access: h.access, isSuperAdmin: h.isSuperAdmin, hasFace: r.hasFace,
+      id: r.id, username: r.username, fullName: r.fullName, profession: r.profession ?? '', isDoctor: !!r.flags?.doctor, unitId: r.unitId, unitName: r.unitName ?? '', roles: h.roles, access: h.access, isSuperAdmin: h.isSuperAdmin, hasFace: r.hasFace, counting: r.counting,
       mustChangePassword: r.passwordChange === 'REQUIRED' || (r.passwordChange === 'ADVISED' && await this.conf.get<boolean>('system.forcePasswordChange')),
     } };
   }

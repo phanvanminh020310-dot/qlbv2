@@ -8,6 +8,7 @@ import type { Db } from '../db/client.ts';
 import { activities as a, people, signIns as s } from '../db/schema/index.ts';
 import { parse } from '../lib/errors.ts';
 import { dayStart, has, plain } from '../lib/text.ts';
+import { readable } from './names.ts';
 
 const SIZE = 50;
 const SECRET = /password|secret|token|pin$|hash|cipher|vector|embedding|template|signature|image|logo|avatar|photo/i;
@@ -35,6 +36,6 @@ export function registerActivity(app: FastifyInstance, db: Db) {
     }
     const where = and(scope(reach, me.id, a.actorId), ...range(a.at, q.from, q.to), q.area ? eq(a.area, q.area) : undefined, q.q ? has(a.search, q.q) : undefined);
     const [[n], rows, areas] = await Promise.all([db.select({ n: count() }).from(a).where(where), db.select().from(a).where(where).orderBy(desc(a.at), desc(a.id)).limit(SIZE).offset(offset), db.selectDistinct({ m: a.area }).from(a).orderBy(a.area)]);
-    return { total: n?.n ?? 0, page: q.page, pageSize: SIZE, areas: areas.map((m) => m.m), items: rows.map((r) => ({ id: r.id, at: r.at.toISOString(), who: r.actorName, area: r.area, action: r.action, summary: r.summary, ip: r.ip, device: r.device, ok: !/FAIL|DENIED/.test(r.action), changes: changes(r.before, r.after) })) };
+    return { total: n?.n ?? 0, page: q.page, pageSize: SIZE, areas: areas.map((m) => m.m), items: (await readable(db, rows)).map((r) => ({ id: r.id, at: r.at.toISOString(), who: r.actorName, area: r.area, action: r.action, summary: r.summary, ip: r.ip, device: r.device, ok: !/FAIL|DENIED/.test(r.action), changes: changes(r.before, r.after) })) };
   });
 }

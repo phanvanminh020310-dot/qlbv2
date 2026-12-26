@@ -99,6 +99,17 @@ describe('kiểm kê', () => {
     expect((await x.call(judge, 'POST', `/stocktakes/${id}/complete`, {})).code).toBe(200); expect((await row(a2!)).condition).toBe('POOR'); expect((await row(a1!)).countedAt).not.toBeNull(); expect((await row(a3!)).countedAt).toBeNull();
   });
   it('mở lại thì dòng máy tự ghi thiếu trở về chưa kiểm', async () => { const [a1] = await make(), id = await take(); await x.call(keeper, 'POST', `/stocktakes/${id}/finish`, {}); expect((await x.call(keeper, 'POST', `/stocktakes/${id}/reopen`)).code).toBe(200); expect(await lineOf(id, a1!)).toMatchObject({ state: 'WAIT', result: '' }); await end(id); });
+  it('người trong tổ kiểm kê không có quyền tài sản vẫn vào quét được, hết đợt thì thôi', async () => {
+    const me = async () => (await x.call(plainUser, 'GET', '/auth/me')).body, who = await me(), [a1] = await make({ unitId: 2 }); expect(who.counting).toBe(false);
+    const id = await take({ memberIds: [who.id] }), code = (await row(a1!)).code; expect((await me()).counting).toBe(true);
+    for (const u of ['/assets/options', '/stocktakes', `/stocktakes/${id}`, `/stocktakes/${id}/pack`]) expect([u, (await x.call(plainUser, 'GET', u)).code]).toEqual([u, 200]);
+    expect((await scan(id, code, {}, plainUser)).body.results[0].outcome).toBe('FOUND'); await end(id); expect([(await me()).counting, (await x.call(plainUser, 'GET', '/assets/options')).code]).toEqual([false, 403]);
+  });
+  it('nhật ký hồ sơ đọc được bằng chữ, không hiện mã số nội bộ', async () => {
+    const [id] = await make(); await done('TRANSFER', [id!], { toUnitId: 2, toPlaceId: 2 }); const h = await x.call(keeper, 'GET', `/assets/${id}/history`); expect(h.code).toBe(200);
+    expect(JSON.stringify(h.body)).toContain('Phòng cấp phát'); expect((await x.call(head, 'GET', `/assets/${id}/history`)).code).toBe(403);
+    const names = await x.call(plainUser, 'GET', '/people/names'); expect(names.body.some((n: { name: string }) => n.name === 'Phạm Thu Kho')).toBe(true); expect((await x.call(undefined as never, 'GET', '/people/names')).code).toBe(401);
+  });
   it('kiểm mù: người quét không thấy số theo sổ', async () => {
     const id = await take({ blind: true, memberIds: [3] }), d = (await x.call(plainUser, 'GET', `/stocktakes/${id}`)).body; expect([d.expected, d.can.seeBook, d.can.count]).toEqual([0, false, true]); expect((await x.call(plainUser, 'GET', `/stocktakes/${id}/lines?show=WAIT`)).body.total).toBe(0); expect((await x.call(keeper, 'GET', `/stocktakes/${id}`)).body.expected).toBeGreaterThan(0); await end(id);
   });
