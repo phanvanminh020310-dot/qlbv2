@@ -1,13 +1,11 @@
-import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, FilePlus2, X } from 'lucide-react';
+import { ChevronDown, FilePlus2 } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { useId, useState, type ReactNode } from 'react';
-import type { AssetOptions, UnitItem, VoucherKind } from '@qlbs/contracts';
+import type { AssetOptions, VoucherKind } from '@qlbs/contracts';
 import { VOUCHERS, type AssetStatus } from '@qlbs/rules';
-import { PersonPick } from '../../components/person-pick.tsx';
 import { Sheet } from '../../components/sheet.tsx';
-import { Alert, Button, Field, Segment, Tag, buttonClass, cx, menuBox, menuRow } from '../../components/ui.tsx';
-import { STATUS_TONE, VOUCHER_KINDS, kindsFor, namesQuery, status, vnd } from '../../lib/asset.ts';
+import { Alert, Button, Segment, Tag, buttonClass, cx, menuBox, menuRow } from '../../components/ui.tsx';
+import { STATUS_TONE, VOUCHER_KINDS, kindsFor, status, vnd } from '../../lib/asset.ts';
 import { DayField, HolderPick, ManyPick, NumField, UnitOptions } from '../../components/picks.tsx';
 export { DayField, HolderPick, ManyPick, NumField, UnitOptions };
 

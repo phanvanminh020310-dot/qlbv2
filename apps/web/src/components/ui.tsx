@@ -76,6 +76,8 @@ export function Secret({ value }: { value: string }) {
   return <div className="flex flex-wrap items-center gap-2 rounded-md bg-chim px-3 py-2"><code className="flex-1 text-lg font-semibold tracking-wide select-all">{value}</code>{copy && <Button onClick={copy}>{ok ? 'Đã chép' : 'Chép'}</Button>}</div>;
 }
 export const Done = ({ children }: { children: ReactNode }) => <p role="status" className="rounded-md bg-tot-nhat px-3.5 py-2.5 font-medium text-tot">{children}</p>;
+/** Còn dùng thì chỉ ghi nhạt, ngừng dùng mới cần chú ý. */
+export const InUse = ({ on }: { on: boolean }) => on ? <span className="text-mo">Đang dùng</span> : <Tag>Ngừng dùng</Tag>;
 export const Tag = ({ tone = 'mo', children }: { tone?: 'tot' | 'gap' | 'canh' | 'mo'; children: ReactNode }) => <span className={cx('rounded px-2 py-0.5 text-sm font-medium whitespace-nowrap', { tot: 'bg-tot-nhat text-tot', gap: 'bg-gap-nhat text-gap', canh: 'bg-canh-nhat text-canh', mo: 'bg-chim text-mo' }[tone])}>{children}</span>;
 export const table = 'w-full border-separate border-spacing-0 text-left [&_td]:border-b [&_td]:border-vien [&_td]:px-3 [&_td]:h-10 [&_td]:py-1.5 [&_th]:border-b [&_th]:border-vien [&_th]:px-3 [&_th]:h-9 [&_th]:text-sm [&_th]:font-medium [&_th]:whitespace-nowrap [&_th]:text-mo [&_tr:last-child_td]:border-b-0';
 export const bytes = (n: number) => n >= 1e9 ? `${(n / 1e9).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} GB` : n >= 1e6 ? `${(n / 1e6).toLocaleString('vi-VN', { maximumFractionDigits: 1 })} MB` : `${Math.max(1, Math.round(n / 1e3)).toLocaleString('vi-VN')} KB`;

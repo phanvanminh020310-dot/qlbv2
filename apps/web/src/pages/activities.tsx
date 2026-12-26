@@ -1,41 +1,39 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
-import { useEffect, useState } from 'react';
-import type { ActivityQuery } from '@qlbs/contracts';
-import { Failed, Loading, PageHeader, Pager, SearchBox, Tag, box, cx, when } from '../components/ui.tsx';
+import { useEffect, useMemo, useState } from 'react';
+import { ActivityQuery, type ActivityItem } from '@qlbs/contracts';
+import { ACTIVITY_COLUMNS, SIGNIN_COLUMNS } from '@qlbs/rules';
+import { ServerGrid } from '../components/grid/server.tsx';
+import { Facts, Part, Split } from '../components/side.tsx';
+import { PageHeader, SearchBox, Segment, Tag, box, cx, when } from '../components/ui.tsx';
 import { activitiesQuery } from '../lib/api.ts';
-import { areaName, fieldName } from '../lib/labels.ts';
+import { ACTIONS, areaName, areasOf, fieldName } from '../lib/labels.ts';
 
+const Detail = ({ i, log }: { i: ActivityItem; log: boolean }) => <>
+  <Part title="Việc đã làm"><Facts rows={[['Nội dung', i.summary || i.action], ['Kết quả', !i.ok && <Tag tone="gap">Không thành công</Tag>], ['Phân hệ', log && areaName(i.area)], ['Thao tác', log && (ACTIONS[i.action] ?? i.action)]]} /></Part>
+  {i.changes.length > 0 && <Part title={`${i.changes.length} mục thay đổi`}><dl className="flex flex-col gap-3">{i.changes.map((c) => <div key={c.field}><dt className="text-sm text-mo">{fieldName(c.field, i.area)}</dt><dd className="break-words">{c.before && <><del className="text-mo">{c.before}</del> thành </>}<span className="font-medium">{c.after || 'trống'}</span></dd></div>)}</dl></Part>}
+  <Part title="Từ đâu"><Facts rows={[['Người làm', i.who || 'Phần mềm tự làm'], ['Lúc', when(i.at)], ['Địa chỉ mạng', i.ip && <span className="font-hep">{i.ip}</span>], ['Thiết bị', i.device]]} /></Part>
+</>;
 export function ActivitiesPage() {
-  const search = useSearch({ from: '/khung/quan-tri/nhat-ky' }), go = useNavigate({ from: '/quan-tri/nhat-ky' }), { data: d, error, isPending, isPlaceholderData, refetch } = useQuery(activitiesQuery(search)), [text, setText] = useState(search.q);
-  const set = (v: Partial<ActivityQuery>) => void go({ search: { ...search, page: 1, ...v }, replace: true });
+  const search = useSearch({ from: '/khung/quan-tri/nhat-ky' }), go = useNavigate({ from: '/quan-tri/nhat-ky' }), list = useQuery(activitiesQuery(search)), d = list.data, [text, setText] = useState(search.q), [one, setOne] = useState<ActivityItem | null>(null), log = search.kind === 'thao-tac';
+  const set = (v: Partial<ActivityQuery>) => { setOne(null); void go({ search: { ...search, page: 1, ...v }, replace: true }); };
   useEffect(() => { if (text.trim() === search.q) return; const t = setTimeout(() => set({ q: text.trim() }), 300); return () => clearTimeout(t); });
-  const pages = d ? Math.max(1, Math.ceil(d.total / d.pageSize)) : 1;
+  const defs = useMemo(() => log ? ACTIVITY_COLUMNS.map((c) => c.key === 'area' ? { ...c, labels: areasOf() } : c.key === 'action' ? { ...c, labels: ACTIONS } : c) : SIGNIN_COLUMNS, [log]);
   return (
     <>
-      <PageHeader title="Nhật ký" note={d && `${d.total.toLocaleString('vi-VN')} dòng`} />
+      <PageHeader title="Nhật ký" note={d && `${d.total.toLocaleString('vi-VN')} dòng`}><Segment label="Loại nhật ký" value={search.kind} options={[{ id: 'thao-tac', label: 'Thao tác' }, { id: 'dang-nhap', label: 'Đăng nhập' }]} onChange={(kind) => set({ kind, area: '', filter: undefined, order: undefined })} /></PageHeader>
       <div className="grid grid-cols-2 gap-2 lg:flex">
-        <select aria-label="Loại nhật ký" className={cx(box, 'min-w-0')} value={search.kind} onChange={(e) => set({ kind: e.target.value as ActivityQuery['kind'], area: '' })}><option value="thao-tac">Thao tác</option><option value="dang-nhap">Đăng nhập</option></select>
-        {search.kind === 'thao-tac' ? <select aria-label="Khu vực" className={cx(box, 'min-w-0')} value={search.area} onChange={(e) => set({ area: e.target.value })}><option value="">Mọi khu vực</option>{d?.areas.map((m) => <option key={m} value={m}>{areaName(m)}</option>)}</select> : <span className="lg:hidden" />}
-        <SearchBox className="col-span-2 lg:w-80" value={text} onChange={(e) => setText(e.target.value)} aria-label="Tìm trong nhật ký" placeholder={search.kind === 'thao-tac' ? 'Nội dung, người làm' : 'Người đăng nhập, địa chỉ máy'} />
+        <SearchBox className="col-span-2 lg:w-80" value={text} onChange={(e) => setText(e.target.value)} aria-label="Tìm trong nhật ký" placeholder={log ? 'Nội dung, người làm' : 'Người đăng nhập, địa chỉ máy'} />
+        {log && <select aria-label="Phân hệ" className={cx(box, 'col-span-2 min-w-0', !search.area && 'max-lg:hidden')} value={search.area} onChange={(e) => set({ area: e.target.value })}><option value="">Mọi phân hệ</option>{d?.areas.map((m) => <option key={m} value={m}>{areaName(m)}</option>)}</select>}
         <label className="flex items-center gap-2 max-lg:flex-col max-lg:items-stretch max-lg:gap-1"><span className="text-mo">Từ ngày</span><input type="date" className={cx(box, 'min-w-0')} value={search.from ?? ''} max={search.to} onChange={(e) => set({ from: e.target.value || undefined })} /></label>
         <label className="flex items-center gap-2 max-lg:flex-col max-lg:items-stretch max-lg:gap-1"><span className="text-mo">đến ngày</span><input type="date" className={cx(box, 'min-w-0')} value={search.to ?? ''} min={search.from} onChange={(e) => set({ to: e.target.value || undefined })} /></label>
       </div>
-      <div className={cx('khoi', isPlaceholderData && 'opacity-60')}>
-        {isPending ? <Loading label="Đang tải nhật ký" /> : error ? <Failed error={error} retry={() => void refetch()} /> : !d.items.length ? <p className="p-6">Không có dòng nào khớp. Hãy đổi từ khoá hoặc khoảng ngày.</p> : (
-          <>
-            <ul>{d.items.map((i) => (
-              <li key={i.id} className="border-b border-vien px-3.5 py-2.5 last:border-0 lg:grid lg:grid-cols-[9.5rem_14rem_minmax(0,1fr)] lg:gap-4">
-                <p className="text-mo">{when(i.at)}</p>
-                <p className="min-w-0"><span className="font-medium">{i.who || 'Hệ thống'}</span><span className="block text-sm text-mo">{i.ip}</span></p>
-                <div className="min-w-0">
-                  <p className="break-words">{search.kind === 'thao-tac' && <span className="mr-2 text-mo">{areaName(i.area)}</span>}{i.summary || i.action}{!i.ok && <span className="ml-2"><Tag tone="gap">Không thành công</Tag></span>}</p>
-                  {i.changes.length > 0 && <details className="mt-0.5"><summary className="inline-flex min-h-8 items-center text-sm text-chinh-chu lg:min-h-0">{i.changes.length} mục thay đổi</summary><dl className="mt-1 flex flex-col gap-1 text-sm">{i.changes.map((c) => <div key={c.field} className="sm:grid sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-3"><dt className="text-mo">{fieldName(c.field, i.area)}</dt><dd className="break-words">{c.before && <><del className="text-mo">{c.before}</del> thành </>}<span className="font-medium">{c.after || 'trống'}</span></dd></div>)}</dl></details>}
-                </div>
-              </li>))}</ul>
-            <Pager page={search.page} pages={pages} back="Mới hơn" next="Cũ hơn" onPage={(page) => set({ page })} />
-          </>)}
-      </div>
+      <Split title={one ? when(one.at) : 'Chi tiết'} note={one?.who || undefined} onClose={() => setOne(null)} side={one ? <Detail i={one} log={log} /> : null}>
+        <ServerGrid key={search.kind} name={log ? 'nhat-ky' : 'nhat-ky-dang-nhap'} label="Nhật ký" list={list} loading="Đang tải nhật ký" path="/activities" query={search} set={set} defs={defs} id={(i) => i.id} openId={one?.id} onOpen={setOne} empty={<p>Chưa có dòng nào.</p>}
+          narrowed={!!(search.q || search.area || search.from || search.to)} onWiden={() => { setText(''); setOne(null); void go({ search: { ...ActivityQuery.parse({}), kind: search.kind, pageSize: search.pageSize }, replace: true }); }}
+          draw={{ who: (i) => i.who ? <span className="font-medium">{i.who}</span> : <span className="text-mo">Phần mềm tự làm</span>, summary: (i) => <span className="line-clamp-2" title={i.summary}>{i.summary || i.action}{log && !i.ok && <span className="ml-2"><Tag tone="gap">Không thành công</Tag></span>}{i.changes.length > 0 && <span className="text-mo"> ({i.changes.length} mục đổi)</span>}</span>, ok: (i) => i.ok ? 'Thành công' : <Tag tone="gap">Không vào được</Tag>, ip: (i) => <span className="font-hep">{i.ip}</span>, device: (i) => <span className="line-clamp-1 text-mo" title={i.device}>{i.device}</span> }}
+          card={(i) => <span className="block"><span className="flex items-baseline justify-between gap-3"><span className="font-semibold">{i.who || 'Phần mềm tự làm'}</span><span className="shrink-0 text-sm text-mo">{when(i.at)}</span></span><span className="line-clamp-2">{log && <span className="text-mo">{areaName(i.area)}. </span>}{i.summary || i.action}</span>{!i.ok && <Tag tone="gap">Không thành công</Tag>}</span>} />
+      </Split>
     </>
   );
 }

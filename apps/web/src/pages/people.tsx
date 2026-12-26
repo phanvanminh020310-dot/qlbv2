@@ -2,10 +2,12 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { UserPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { NewPersonInput, PersonInput, type PeopleQuery, type PersonDetail, type PersonItem } from '@qlbs/contracts';
+import { NewPersonInput, PeopleQuery, PersonInput, type PersonDetail, type PersonItem } from '@qlbs/contracts';
+import { PEOPLE_COLUMNS } from '@qlbs/rules';
+import { ServerGrid } from '../components/grid/server.tsx';
 import { FormSheet, Sheet } from '../components/sheet.tsx';
 import { Split } from '../components/side.tsx';
-import { Button, Check, Done, Failed, Field, Loading, PageHeader, Pager, Pick, SearchBox, Secret, Segment, Tag, box, cx, table, when } from '../components/ui.tsx';
+import { Button, Check, Done, Failed, Field, Loading, PageHeader, Pick, SearchBox, Secret, Segment, Tag, box, cx } from '../components/ui.tsx';
 import { catalogQuery, meQuery, peopleQuery, refresh, rolesQuery, unitsQuery } from '../lib/api.ts';
 import { can } from '../lib/nav.ts';
 import { PersonPanel } from './person-panel.tsx';
@@ -47,6 +49,7 @@ function PersonForm({ person, onClose, onSaved }: { person: PersonDetail | null;
   );
 }
 
+const PRESETS = [{ label: 'Thường dùng', cols: PEOPLE_COLUMNS.filter((c) => !c.off).map((c) => c.key) }, { label: 'Danh bạ', cols: ['fullName', 'profession', 'positions', 'unitName', 'phone', 'email'] }, { label: 'Tài khoản', cols: ['fullName', 'unitName', 'username', 'account', 'roles', 'lastSignInAt', 'hasFace'] }];
 export function PeoplePage() {
   const search = useSearch({ from: '/khung/quan-tri/nhan-su' }), go = useNavigate({ from: '/quan-tri/nhan-su' }), me = useSuspenseQuery(meQuery).data!;
   const { nguoi, ...query } = search, people = useQuery(peopleQuery(query)), units = useQuery(unitsQuery), roles = useQuery(rolesQuery), d = people.data;
@@ -61,26 +64,16 @@ export function PeoplePage() {
       <PageHeader title="Nhân sự" note={d && `${d.total.toLocaleString('vi-VN')} người`}>{can(me, 'people.edit') && <Button kind="primary" onClick={() => { setDone(null); setForm('new'); }}><UserPlus size={17} aria-hidden />Thêm người</Button>}</PageHeader>
       <div className="grid grid-cols-2 gap-2 lg:flex lg:flex-wrap">
         <SearchBox className="col-span-2 lg:w-72" value={text} onChange={(e) => setText(e.target.value)} aria-label="Tìm người" placeholder="Tên, mã, chức danh, điện thoại" />
-        <select aria-label="Đơn vị" className={cx(box, 'min-w-0 lg:max-w-60')} value={search.unitId ?? ''} onChange={(e) => set({ unitId: Number(e.target.value) || undefined })}><option value="">Mọi đơn vị</option>{units.data?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-        <select aria-label="Vai trò" className={cx(box, 'min-w-0 lg:max-w-52')} value={search.roleId ?? ''} onChange={(e) => set({ roleId: Number(e.target.value) || undefined })}><option value="">Mọi vai trò</option>{roles.data?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+        <select aria-label="Đơn vị" className={cx(box, 'min-w-0 lg:max-w-60', !search.unitId && 'max-lg:hidden')} value={search.unitId ?? ''} onChange={(e) => set({ unitId: Number(e.target.value) || undefined })}><option value="">Mọi đơn vị</option>{units.data?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+        <select aria-label="Vai trò" className={cx(box, 'min-w-0 lg:max-w-52', !search.roleId && 'max-lg:hidden')} value={search.roleId ?? ''} onChange={(e) => set({ roleId: Number(e.target.value) || undefined })}><option value="">Mọi vai trò</option>{roles.data?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
         <Segment className="col-span-2 max-w-full lg:ml-auto" label="Tình trạng" value={search.show} options={SHOW} onChange={(show) => set({ show })} />
       </div>
       {done && !done.password && <Done>{done.message}</Done>}
       <Split title={one?.fullName ?? 'Hồ sơ'} note={sub} onClose={() => pick()} side={nguoi ? <PersonPanel key={nguoi} id={nguoi} onEdit={setForm} onDone={(r, gone) => { if (gone) pick(); told(r); }} /> : null}>
-        <div className={cx('khoi', people.isPlaceholderData && 'opacity-60')} aria-busy={people.isFetching}>
-          {people.isPending ? <Loading label="Đang tải nhân sự" /> : people.error ? <Failed error={people.error} retry={() => void people.refetch()} /> : !d?.items.length ? <p className="p-6">Không có người nào khớp. Hãy đổi từ khoá hoặc bộ lọc.</p> : (
-            <>
-              <ul className="@3xl:hidden">{d.items.map((p) => <li key={p.id} className="border-b border-vien last:border-0"><button type="button" aria-pressed={nguoi === p.id} onClick={() => pick(p.id)} className={cx('flex min-h-13 w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left', nguoi === p.id && 'bg-chinh-nhat')}><span className="min-w-0"><span className="block font-semibold">{p.fullName}</span><span className="block text-mo">{[p.profession, p.unitName].filter(Boolean).join(', ')}</span></span><State p={p} /></button></li>)}</ul>
-              <table className={cx(table, 'hidden @3xl:table')}>
-                <thead><tr><th scope="col">Họ tên</th><th scope="col">Chức danh, chức vụ</th><th scope="col">Đơn vị</th><th scope="col" className="hidden @5xl:table-cell">Vai trò</th><th scope="col" className="hidden @6xl:table-cell">Đăng nhập gần nhất</th><th scope="col"><span className="sr-only">Tình trạng</span></th></tr></thead>
-                <tbody>{d.items.map((p) => (
-                  <tr key={p.id} onClick={() => pick(p.id)} className={cx('cursor-pointer', nguoi === p.id ? 'bg-chinh-nhat' : 'hover:bg-mat2')}>
-                    <td><button type="button" aria-pressed={nguoi === p.id} className="text-left font-semibold">{p.fullName}</button><span className="ml-2 font-hep text-sm text-mo">{p.staffCode}</span></td><td>{p.profession}{p.positions.length > 0 && <span className="text-mo">{p.profession && ', '}{p.positions.join(', ')}</span>}</td><td>{p.unitName}</td><td className="hidden @5xl:table-cell">{p.roles.join(', ') || <span className="text-mo">Nhân viên</span>}</td><td className="hidden text-mo @6xl:table-cell">{p.account === 'NONE' ? '' : when(p.lastSignInAt)}</td><td className="text-right"><State p={p} /></td>
-                  </tr>))}</tbody>
-              </table>
-              <Pager page={d.page} pages={Math.ceil(d.total / d.pageSize)} onPage={(page) => set({ page })} />
-            </>)}
-        </div>
+        <ServerGrid name="nhan-su" label="Danh sách nhân sự" list={people} loading="Đang tải nhân sự" path="/people" query={query} set={set} defs={PEOPLE_COLUMNS} id={(p) => p.id} openId={nguoi} onOpen={(p) => pick(p.id)} presets={PRESETS}
+          narrowed={!!(search.q || search.unitId || search.roleId || search.show !== 'working')} onWiden={() => { setText(''); void go({ search: { ...PeopleQuery.parse({}), pageSize: search.pageSize, order: search.order }, replace: true }); }} empty={<p>Chưa có ai trong danh sách này.</p>}
+          draw={{ staffCode: (p) => <span className="font-hep">{p.staffCode}</span>, fullName: (p) => <span className="font-semibold">{p.fullName}{!p.active && <span className="ml-2"><Tag>Đã nghỉ</Tag></span>}</span>, username: (p) => <span className="font-hep">{p.username}</span>, roles: (p) => p.roles.length ? <span className="line-clamp-2" title={p.roles.join(', ')}>{p.roles.join(', ')}</span> : p.username && <span className="text-mo">Nhân viên</span>, account: (p) => p.account === 'LOCKED' ? <Tag tone="gap">Đã khoá</Tag> : p.account === 'PAUSED' ? <Tag tone="canh">Tạm khoá</Tag> : p.account === 'NONE' ? <span className="text-mo">Chưa có</span> : 'Đang mở' }}
+          card={(p) => <span className="flex items-center justify-between gap-3"><span className="min-w-0"><span className="block font-semibold">{p.fullName}</span><span className="block text-mo">{[p.profession, p.unitName].filter(Boolean).join(', ')}</span></span><State p={p} /></span>} />
       </Split>
       {form && <PersonForm key={form === 'new' ? 0 : form.id} person={form === 'new' ? null : form} onClose={() => setForm(null)} onSaved={(r) => { const isNew = form === 'new'; setForm(null); if (isNew && r.id) pick(r.id); told(r); return refresh('people', 'units', 'me'); }} />}
       {done?.password && <Sheet title="Mật khẩu tạm" note={done.message} open onClose={() => setDone(null)}><div className="flex flex-col gap-3 p-4 sm:p-5"><Secret value={done.password} /><p>Hãy gửi riêng cho đúng người. Mật khẩu này chỉ hiện một lần, đóng lại là không xem được nữa. Người nhận phải đặt mật khẩu mới ở lần đăng nhập đầu.</p><Button kind="primary" onClick={() => setDone(null)}>Đã ghi lại, đóng</Button></div></Sheet>}

@@ -3,10 +3,11 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Check as Tick, ChevronDown, FilePlus2, FileText, MoreHorizontal, Pencil, Printer, Send, Trash2, Undo2 } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
 import { useEffect, useState } from 'react';
-import type { VoucherDetail, VoucherKind, VoucherQuery, VoucherState } from '@qlbs/contracts';
-import { VOUCHERS } from '@qlbs/rules';
+import { VoucherQuery, type VoucherDetail, type VoucherKind, type VoucherState } from '@qlbs/contracts';
+import { VOUCHERS, VOUCHER_COLUMNS } from '@qlbs/rules';
+import { ServerGrid } from '../../components/grid/server.tsx';
 import { Facts, Part, Split } from '../../components/side.tsx';
-import { Area, Button, Confirm, Failed, Loading, PageHeader, Pager, SearchBox, Segment, Tag, Toast, box, buttonClass, cx, menuBox, menuRow, table, when } from '../../components/ui.tsx';
+import { Area, Button, Confirm, Failed, Loading, PageHeader, SearchBox, Segment, Tag, Toast, box, buttonClass, cx, menuBox, menuRow, when } from '../../components/ui.tsx';
 import { api, meQuery, refresh } from '../../lib/api.ts';
 import { VOUCHER_KINDS, VSTATE, condition, count, optionsQuery, vnd, voucherQuery, vouchersQuery } from '../../lib/asset.ts';
 import { dmy } from '../../lib/labels.ts';
@@ -15,6 +16,7 @@ import { VoucherMenu } from './parts.tsx';
 import { VoucherForm } from './voucher-form.tsx';
 
 const State = ({ s }: { s: VoucherState }) => <Tag tone={VSTATE[s].tone}>{VSTATE[s].label}</Tag>;
+const NO_MONEY = VOUCHER_COLUMNS.filter((c) => c.key !== 'amount');
 type Ask = 'no' | 'undo' | 'remove' | 'yes';
 const ASK: Record<Ask, { title: (c: string) => string; text: string; go: string; why?: string }> = {
   yes: { title: (c) => `Duyệt ${c}?`, text: 'Hồ sơ các tài sản trong chứng từ sẽ đổi ngay theo nội dung này.', go: 'Duyệt' }, no: { title: (c) => `Không duyệt ${c}`, text: 'Người lập nhận thông báo kèm lý do, sửa rồi gửi lại được.', go: 'Trả lại', why: 'Lý do không duyệt' },
@@ -47,13 +49,13 @@ export function VouchersPage() {
   return <>
     <PageHeader title="Chứng từ tài sản" note={d && `${count(d.total)} chứng từ`}>{can(me, 'asset.edit') && opt.data && <VoucherMenu kind="primary" align="end" list={[]} books={opt.data.books} onPick={(kind) => setForm({ kind })}><FilePlus2 size={17} aria-hidden />Lập chứng từ</VoucherMenu>}</PageHeader>
     <div className="grid grid-cols-2 gap-2 lg:flex lg:flex-wrap"><SearchBox className="lg:w-72" value={text} onChange={(e) => setText(e.target.value)} aria-label="Tìm chứng từ" placeholder="Số, lý do, mã tài sản" />
-      <select aria-label="Loại chứng từ" className={cx(box, 'min-w-0')} value={search.kind ?? ''} onChange={(e) => set({ kind: (e.target.value || undefined) as VoucherQuery['kind'] })}><option value="">Mọi loại</option>{VOUCHER_KINDS.map((k) => <option key={k} value={k}>{VOUCHERS[k].label}</option>)}</select>
+      <select aria-label="Loại chứng từ" className={cx(box, 'min-w-0', !search.kind && 'max-lg:hidden')} value={search.kind ?? ''} onChange={(e) => set({ kind: (e.target.value || undefined) as VoucherQuery['kind'] })}><option value="">Mọi loại</option>{VOUCHER_KINDS.map((k) => <option key={k} value={k}>{VOUCHERS[k].label}</option>)}</select>
       <Segment className="col-span-2 max-w-full lg:ml-auto" label="Trạng thái" value={search.state ?? 'ALL'} options={SHOW} onChange={(s) => set({ state: s === 'ALL' ? undefined : s })} /></div>
     <Split title={one ? `${VOUCHERS[one.kind].label} ${one.code}` : 'Chứng từ'} note={one?.toUnit} onClose={() => open()} side={mo ? <VoucherPanel key={mo} id={mo} onEdit={(voucher) => setForm({ kind: voucher.kind, voucher })} onDone={(m, gone) => { if (gone) open(); setToast(m); }} /> : null}>
-      <div className={cx('khoi', list.isPlaceholderData && 'opacity-60')} aria-busy={list.isFetching}>{list.isPending ? <Loading label="Đang tải chứng từ" /> : list.error ? <Failed error={list.error} retry={() => void list.refetch()} /> : !d?.items.length ? <p className="p-6">{search.q || search.kind || search.state ? 'Không có chứng từ nào khớp.' : 'Chưa có chứng từ nào. Mọi thay đổi khoa, trạng thái của tài sản đều đi qua chứng từ.'}</p> : <>
-        <ul className="@3xl:hidden">{d.items.map((v) => <li key={v.id} className="border-b border-vien last:border-0"><button type="button" onClick={() => open(v.id)} className={cx('flex min-h-13 w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left', mo === v.id && 'bg-chinh-nhat')}><span className="min-w-0"><span className="block font-semibold">{VOUCHERS[v.kind].label}{v.toUnit && ` cho ${v.toUnit}`}</span><span className="block truncate text-mo">{v.first}{v.count > 1 && ` và ${v.count - 1} tài sản khác`}</span><span className="block text-sm text-mo"><span className="font-hep">{v.code}</span>, {dmy(v.day)}</span></span><State s={v.state} /></button></li>)}</ul>
-        <table className={cx(table, 'hidden @3xl:table')}><thead><tr><th>Số</th><th>Ngày</th><th>Loại</th><th>Tài sản</th><th>Nơi nhận</th><th className="hidden text-right! @5xl:table-cell">Số tiền</th><th className="hidden @6xl:table-cell">Người lập</th><th><span className="sr-only">Trạng thái</span></th></tr></thead><tbody>{d.items.map((v) => <tr key={v.id} onClick={() => open(v.id)} className={cx('cursor-pointer', mo === v.id ? 'bg-chinh-nhat' : 'hover:bg-mat2')}><td className="font-hep whitespace-nowrap"><button type="button">{v.code}</button></td><td className="whitespace-nowrap">{dmy(v.day)}</td><td className="font-semibold whitespace-nowrap">{VOUCHERS[v.kind].label}</td><td>{v.first}{v.count > 1 && <span className="text-mo"> và {v.count - 1} tài sản khác</span>}</td><td>{v.toUnit}</td><td className="hidden text-right @5xl:table-cell">{v.amount > 0 && vnd(v.amount)}</td><td className="hidden @6xl:table-cell">{v.createdBy}</td><td className="text-right"><State s={v.state} /></td></tr>)}</tbody></table>
-        <Pager page={d.page} pages={Math.ceil(d.total / d.pageSize)} onPage={(page) => set({ page })} /></>}</div>
+      <ServerGrid name="chung-tu" label="Danh sách chứng từ" list={list} loading="Đang tải chứng từ" path="/vouchers" query={query} set={set} defs={can(me, 'asset.edit') || can(me, 'asset.approve') || can(me, 'asset.finance') ? VOUCHER_COLUMNS : NO_MONEY} id={(v) => v.id} openId={mo} onOpen={(v) => open(v.id)}
+        narrowed={!!(search.q || search.kind || search.state)} onWiden={() => { setText(''); void go({ search: { ...VoucherQuery.parse({}), pageSize: search.pageSize, order: search.order }, replace: true }); }} empty={<p>Chưa có chứng từ nào. Mọi thay đổi khoa, trạng thái của tài sản đều đi qua chứng từ.</p>}
+        draw={{ code: (v) => <span className="font-hep whitespace-nowrap">{v.code}</span>, kind: (v) => <span className="font-semibold">{VOUCHERS[v.kind].label}</span>, first: (v) => <span className="line-clamp-2">{v.first}{v.count > 1 && <span className="text-mo"> và {v.count - 1} tài sản khác</span>}</span>, state: (v) => <State s={v.state} /> }}
+        card={(v) => <span className="flex items-start justify-between gap-3"><span className="min-w-0"><span className="block font-semibold">{VOUCHERS[v.kind].label}{v.toUnit && ` cho ${v.toUnit}`}</span><span className="block truncate text-mo">{v.first}{v.count > 1 && ` và ${v.count - 1} tài sản khác`}</span><span className="block text-sm text-mo"><span className="font-hep">{v.code}</span>, {dmy(v.day)}</span></span><State s={v.state} /></span>} />
     </Split>
     {form && <VoucherForm key={form.voucher?.id ?? form.kind} kind={form.kind} voucher={form.voucher} chosen={form.voucher?.lines.map((l) => ({ id: l.assetId, code: l.code, name: l.name, unit: l.fromUnit, place: l.fromPlace, status: l.status, bookId: form.voucher!.bookId })) ?? []} onClose={() => setForm(null)} onSaved={async (r) => { setForm(null); setToast(r.message); if (r.id) open(r.id); await refresh('asset', 'notices'); }} />}
     {toast && <Toast onClose={() => setToast('')}>{toast}</Toast>}

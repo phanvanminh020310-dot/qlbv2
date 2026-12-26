@@ -2,12 +2,16 @@ import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { Loader2, Upload } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { MomentInput, RESTORE_WORD, RestoreInput, type BackupItem, type BackupStatus } from '@qlbs/contracts';
-import { Alert, Button, Confirm, Dock, Done, Failed, Field, Loading, PageHeader, Tag, bytes, buttonClass, cx, table, when } from '../components/ui.tsx';
+import { Alert, Button, Confirm, Dock, Done, Failed, Field, Loading, PageHeader, Tag, bytes, buttonClass, cx, when } from '../components/ui.tsx';
+import type { ColumnDef } from '@qlbs/rules';
+import { LocalGrid } from '../components/grid/local.tsx';
 import { HttpError, api, backupQuery, meQuery, refresh } from '../lib/api.ts';
 import { can } from '../lib/nav.ts';
 
 const KIND = { 'tu-dong': 'Tự động', 'thu-cong': 'Làm tay', 'truoc-phuc-hoi': 'Trước phục hồi', 'tai-len': 'Tải lên', 'thoi-diem': 'Lấy lại theo giờ' };
 const State = ({ b }: { b: BackupItem }) => b.problem ? <Tag tone="gap">Bị hỏng</Tag> : b.testedAt ? <Tag tone="tot">Đã phục hồi thử</Tag> : <Tag tone="canh">Chưa phục hồi thử</Tag>;
+const COLUMNS: ColumnDef[] = [{ key: 'dataAt', label: 'Dữ liệu lúc', type: 'time', width: 150 }, { key: 'kind', label: 'Loại', type: 'pick', width: 140, labels: KIND }, { key: 'by', label: 'Người tạo', type: 'text', width: 170 }, { key: 'note', label: 'Ghi chú', type: 'text', width: 220 }, { key: 'rows', label: 'Số dòng dữ liệu', type: 'number', width: 130 }, { key: 'added', label: 'Tốn thêm đĩa (MB)', type: 'number', width: 132 }, { key: 'check', label: 'Kiểm tra', type: 'pick', width: 156, labels: { BAD: 'Bị hỏng', OK: 'Đã phục hồi thử', NO: 'Chưa phục hồi thử' } }, { key: 'testedAt', label: 'Phục hồi thử lúc', type: 'time', width: 150, off: true }];
+const valueOf = (b: BackupItem, k: string): string | number | null => k === 'check' ? (b.problem ? 'BAD' : b.testedAt ? 'OK' : 'NO') : k === 'added' ? Math.round((b.added / 1_048_576) * 10) / 10 : b[k as 'by'];
 const boot = () => fetch('/api/health').then(async (r) => r.ok ? ((await r.json()) as { startedAt: string }).startedAt : null).catch(() => null);
 
 /** Giá trị cho ô ngày giờ, theo giờ của máy đang dùng. */
@@ -86,10 +90,8 @@ export function BackupsPage() {
       {d.job ? <p role="status" className="flex items-center gap-2.5 rounded-md bg-chinh-nhat px-3.5 py-2.5 font-medium text-chinh-chu"><Loader2 size={18} className="animate-spin" aria-hidden />{d.job.step}</p> : d.last && (d.last.ok ? <Done>{d.last.message} ({when(d.last.at)})</Done> : <Alert>{d.last.message} ({when(d.last.at)})</Alert>)}
       <dl className="grid grid-cols-2 khoi lg:grid-cols-4">{facts.map(([k, x]) => <div key={k} className="border-vien px-3.5 py-3 max-lg:odd:border-r max-lg:nth-[n+3]:border-t lg:not-last:border-r"><dt className="text-sm text-mo">{k}</dt><dd className="font-semibold">{x}</dd></div>)}</dl>
       {d.live && <LivePanel live={d.live} busy={busy} canRun={can(me, 'backup.run')} />}
-      <div className="khoi"><h2 className="border-b border-vien px-3.5 py-2.5 font-semibold">Các bản sao lưu</h2>{!d.items.length ? <p className="p-6">Chưa có bản sao lưu nào.</p> : (
-        <><ul className="lg:hidden">{d.items.map((b) => <li key={b.name} className="border-b border-vien last:border-0"><button type="button" aria-pressed={name === b.name} onClick={() => setName(name === b.name ? null : b.name)} className={cx('flex w-full items-start justify-between gap-3 px-3.5 py-3 text-left', name === b.name && 'bg-chinh-nhat')}><span><span className="block font-semibold">{when(b.dataAt)}</span><span className="block text-mo">{KIND[b.kind]}, tốn thêm {bytes(b.added)}</span></span><State b={b} /></button></li>)}</ul>
-          <div className="overflow-x-auto max-lg:hidden"><table className={table}><thead><tr><th scope="col">Dữ liệu lúc</th><th scope="col">Loại</th><th scope="col">Người tạo</th><th scope="col">Ghi chú</th><th scope="col" className="text-right">Số dòng dữ liệu</th><th scope="col" className="text-right">Tốn thêm đĩa</th><th scope="col">Kiểm tra</th></tr></thead><tbody>{d.items.map((b) => <tr key={b.name} onClick={() => setName(b.name)} className={cx('cursor-pointer', name === b.name ? 'bg-chinh-nhat' : 'hover:bg-mat2')}><td><button type="button" aria-pressed={name === b.name} className="font-semibold">{when(b.dataAt)}</button></td><td>{KIND[b.kind]}</td><td>{b.by}</td><td className="text-mo">{b.note}</td><td className="text-right">{b.rows.toLocaleString('vi-VN')}</td><td className="text-right">{bytes(b.added)}</td><td><State b={b} /></td></tr>)}</tbody></table></div></>)}
-      </div>
+      <section className="flex flex-col gap-2"><h2 className="font-semibold">Các bản sao lưu</h2><LocalGrid name="sao-luu" label="Các bản sao lưu" rows={d.items} defs={COLUMNS} value={valueOf} size={25} id={(b) => b.name} openId={name ?? undefined} onOpen={(b) => setName(name === b.name ? null : b.name)} empty={<p>Chưa có bản sao lưu nào.</p>}
+        draw={{ dataAt: (b) => <span className="font-semibold">{when(b.dataAt)}</span>, added: (b) => bytes(b.added), check: (b) => <State b={b} /> }} card={(b) => <span className="flex items-start justify-between gap-3"><span><span className="block font-semibold">{when(b.dataAt)}</span><span className="block text-mo">{KIND[b.kind]}, tốn thêm {bytes(b.added)}</span></span><State b={b} /></span>} /></section>
       <p className="text-mo">{d.sealed ? 'Các bản được mã hoá, phần giống nhau chỉ lưu một lần. ' : ''}Tất cả nằm trên chính máy chủ này: hãy định kỳ tải một bản về cất ở máy khác, phòng khi hỏng cả máy chủ. Bản tải về không mã hoá và có dữ liệu nhân viên nên cần giữ kín.</p>
       <SpacePanel d={d} busy={busy} canRun={can(me, 'backup.run')} onClean={() => go.mutate({ path: '/backups/clean', body: {} })} />
       {pick && <Dock onClose={() => setName(null)} title={`Dữ liệu lúc ${when(pick.dataAt)}`} note={pick.problem || (pick.testedAt ? `Phục hồi thử đạt lúc ${when(pick.testedAt)}` : 'Chưa phục hồi thử')}>

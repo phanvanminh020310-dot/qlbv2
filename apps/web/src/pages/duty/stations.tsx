@@ -3,9 +3,12 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { Download, KeyRound, LockOpen, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { KioskBoard, KioskPinInput, KioskReleaseInput, KioskTerminalInput, VisitPage, type KioskRoom, type KioskTerminal } from '@qlbs/contracts';
+import { VISIT_COLUMNS } from '@qlbs/rules';
+import type { GridState } from '../../components/grid/grid.tsx';
+import { ServerGrid } from '../../components/grid/server.tsx';
 import { FormSheet } from '../../components/sheet.tsx';
 import { Facts } from '../../components/side.tsx';
-import { Alert, Button, Check, Confirm, Failed, Field, Loading, PageHeader, Pager, SearchBox, Segment, Tag, Toast, box, buttonClass, cx, table, when } from '../../components/ui.tsx';
+import { Alert, Button, Check, Confirm, Failed, Field, Loading, PageHeader, SearchBox, Segment, Tag, Toast, box, buttonClass, cx, table, when } from '../../components/ui.tsx';
 import { api, refresh } from '../../lib/api.ts';
 import { params } from '../../lib/asset.ts';
 
@@ -59,7 +62,7 @@ function TerminalForm({ t, r, onClose, onSaved }: { t: KioskTerminal; r: KioskRo
     <Button kind="warn" className="self-start" onClick={() => setGone(true)}><Trash2 size={16} aria-hidden />Xoá khỏi danh sách</Button>
     <Confirm open={gone} onOpenChange={setGone} title={`Xoá ${nameOf(t)}?`} text="Dùng khi đã bỏ hoặc thay máy. Nếu máy vẫn đang chạy, nó sẽ tự hiện lại sau vài giây." action="Xoá" danger busy={del.isPending} error={del.error?.message} onConfirm={() => del.mutate()} /></>}</FormSheet>;
 }
-type Q = { xem?: 'LUOT'; from?: string; to?: string; q?: string; roomId?: number; page?: number };
+type Q = { xem?: 'LUOT'; from?: string; to?: string; q?: string; roomId?: number; page?: number; pageSize?: number } & GridState;
 function Visits({ tabs, q, set }: { tabs: React.ReactNode; q: Q; set: (v: Q) => void }) {
   const { xem: _, ...f } = q, { data: d, error, refetch, isPlaceholderData } = useQuery({ queryKey: ['kiosk', 'visits', f], queryFn: () => api(VisitPage, `/kiosk/visits?${params(f)}`), placeholderData: keepPreviousData }), [text, setText] = useState(q.q ?? '');
   const day = (iso: string) => new Date(iso).toLocaleDateString('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit' });
@@ -67,10 +70,11 @@ function Visits({ tabs, q, set }: { tabs: React.ReactNode; q: Q; set: (v: Q) => 
     <PageHeader title="Máy phòng khám" note={d && `${d.total.toLocaleString('vi-VN')} lượt của ${d.people} bác sĩ, ${d.byFace.toLocaleString('vi-VN')} lượt bằng khuôn mặt`}>{tabs}<a className={buttonClass()} href={`/api/kiosk/visits?${params({ ...f, page: undefined, as: 'xlsx' })}`}><Download size={17} aria-hidden />Tải Excel</a></PageHeader>
     <div className="flex flex-wrap items-end gap-2">
       <form className="w-full sm:w-64" onSubmit={(e) => { e.preventDefault(); set({ q: text.trim() || undefined }); }}><SearchBox aria-label="Tìm bác sĩ" placeholder="Tìm bác sĩ" value={text} onChange={(e) => { setText(e.target.value); if (!e.target.value) set({ q: undefined }); }} /></form>
-      <select aria-label="Phòng" className={cx(box, "max-sm:w-full")} value={q.roomId ?? ''} onChange={(e) => set({ roomId: Number(e.target.value) || undefined })}><option value="">Mọi phòng</option>{d?.rooms.map((r) => <option key={r.id} value={r.id}>{r.code}, {r.name}</option>)}</select>
+      <select aria-label="Phòng" className={cx(box, !q.roomId && 'max-lg:hidden', 'max-sm:w-full')} value={q.roomId ?? ''} onChange={(e) => set({ roomId: Number(e.target.value) || undefined })}><option value="">Mọi phòng</option>{d?.rooms.map((r) => <option key={r.id} value={r.id}>{r.code}, {r.name}</option>)}</select>
       <div className="flex items-center gap-2 max-sm:w-full"><input type="date" aria-label="Từ ngày" className={cx(box, "min-w-0 max-sm:flex-1 max-sm:px-2")} value={q.from ?? d?.from ?? ''} onChange={(e) => set({ from: e.target.value || undefined })} /><span className="text-mo">đến</span><input type="date" aria-label="Đến ngày" className={cx(box, "min-w-0 max-sm:flex-1 max-sm:px-2")} value={q.to ?? d?.to ?? ''} onChange={(e) => set({ to: e.target.value || undefined })} /></div>
     </div>
-    {error && !isPlaceholderData ? <Failed error={error} retry={() => void refetch()} /> : !d ? <Loading label="Đang tải lượt nhận phòng" /> : !d.rows.length ? <p className="khoi p-8 text-center text-mo">Không có lượt nhận phòng nào trong khoảng này.</p> : <div className={cx('khoi overflow-x-auto', isPlaceholderData && 'opacity-60')}><table className={table}><thead><tr><th>Giờ nhận</th><th>Bác sĩ</th><th className="max-sm:hidden">Khoa</th><th>Phòng</th><th className="max-sm:hidden">Ca</th><th className="max-md:hidden">Cách mở máy</th></tr></thead><tbody>{d.rows.map((v) => <tr key={v.id}><td className="whitespace-nowrap tabular-nums"><strong className="font-semibold">{clock(v.at)}</strong> <span className="text-mo">{day(v.at)}</span></td><td className="font-medium">{v.name}</td><td className="max-sm:hidden">{v.unit}</td><td className="font-hep font-semibold" title={v.roomName}>{v.room}</td><td className="max-sm:hidden">{v.shift}{v.start && <span className="text-mo">, vào ca {v.start}</span>}</td><td className="max-md:hidden">{v.method === 'FACE' ? 'Khuôn mặt' : <Tag tone="canh">Mã mở máy</Tag>}</td></tr>)}</tbody></table></div>}
-    {d && d.pages > 1 && <Pager page={d.page} pages={d.pages} onPage={(page) => set({ page })} />}
+    <ServerGrid name="nhan-phong" label="Lượt nhận phòng" list={{ data: d && { items: d.rows, page: d.page, pageSize: d.pageSize, total: d.total }, error, refetch, isPlaceholderData }} loading="Đang tải lượt nhận phòng" path="/kiosk/visits" query={f} set={set} defs={VISIT_COLUMNS} id={(v) => v.id} empty={<p>Không có lượt nhận phòng nào trong khoảng ngày này.</p>} narrowed={!!(q.q || q.roomId)} onWiden={() => { setText(''); set({ q: undefined, roomId: undefined, filter: undefined }); }}
+      draw={{ at: (v) => <span className="tabular-nums"><strong className="font-semibold">{clock(v.at)}</strong> <span className="text-mo">{day(v.at)}</span></span>, name: (v) => <span className="font-medium">{v.name}</span>, room: (v) => <span className="font-hep font-semibold" title={v.roomName}>{v.room}</span>, method: (v) => v.method === 'FACE' ? 'Khuôn mặt' : <Tag tone="canh">Mã mở máy</Tag> }}
+      card={(v) => <span className="flex items-start justify-between gap-3"><span className="min-w-0"><span className="block font-semibold">{v.name}</span><span className="block truncate text-mo">{[v.unit, v.shift].filter(Boolean).join(', ')}</span>{v.method === 'PIN' && <Tag tone="canh">Mã mở máy</Tag>}</span><span className="shrink-0 text-right"><span className="block font-hep font-semibold">{v.room}</span><span className="block text-sm text-mo">{clock(v.at)}, {day(v.at)}</span></span></span>} />
   </>;
 }

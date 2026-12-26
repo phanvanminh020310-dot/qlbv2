@@ -2,11 +2,12 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronUp, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { CalendarInput, TimeCheckInput, TimeCodeInput, TimeColumnInput, type TimeCheckItem, type TimeCodeItem, type TimeColumnItem, type TimeSetup } from '@qlbs/contracts';
-import { METRICS, planHolidays, pathOf, today, weekday, type HolidayPlan, type PlannedDay } from '@qlbs/rules';
+import { METRICS, planHolidays, pathOf, today, weekday, type HolidayPlan, type PlannedDay, type ColumnDef } from '@qlbs/rules';
+import { LocalGrid } from '../../components/grid/local.tsx';
+import { IN_USE } from '../../lib/labels.ts';
 import { FormSheet, Sheet } from '../../components/sheet.tsx';
-import { Alert, Area, Button, Check, Confirm, Failed, Field, Loading, PageHeader, Pick, Segment, Tag, cx, table } from '../../components/ui.tsx';
+import { Alert, Area, Button, Check, Confirm, Failed, Field, InUse, Loading, PageHeader, Pick, Segment, Tag, cx, table } from '../../components/ui.tsx';
 import { api, refresh } from '../../lib/api.ts';
-import { groupBy } from '../../lib/labels.ts';
 import { D2, calendarQuery, codeTint, dayName, num, timeSetupQuery } from '../../lib/time.ts';
 
 const ROLE = { NONE: 'Không', DUTY: 'Ca trực', EXTRA: 'Tăng cường', REST: 'Nghỉ bù trực' }, AWAY = { LEAVE: 'Nghỉ phép', SICK: 'Nghỉ ốm', STUDY: 'Đi học', TRIP: 'Công tác', OTHER: 'Lý do khác' }, KINDS = { FORMULA: 'Tự tính theo công thức', NUMBER: 'Nhập số bằng tay', TEXT: 'Nhập chữ bằng tay', GROUP: 'Nhóm tiêu đề' };
@@ -27,8 +28,12 @@ export function TimeSetupPage() {
     </>
   );
 }
+const CODES: ColumnDef[] = [{ key: 'code', label: 'Ký hiệu', type: 'text', width: 100 }, { key: 'name', label: 'Tên', type: 'text', width: 260 }, { key: 'groupName', label: 'Nhóm', type: 'text', width: 160, off: true }, { key: 'value', label: 'Tính là', type: 'number', width: 92 }, { key: 'role', label: 'Vai trò trong cách tính', type: 'pick', width: 190, labels: ROLE }, { key: 'cutsWorkday', label: 'Trừ ngày công', type: 'pick', width: 130, labels: { true: 'Có', false: 'Không' } }, { key: 'away', label: 'Nghĩa là vắng', type: 'pick', width: 140, labels: AWAY }, { key: 'used', label: 'Đã chấm', type: 'number', width: 100 }, { key: 'note', label: 'Ghi chú', type: 'text', width: 200, off: true }, { key: 'active', label: 'Tình trạng', type: 'pick', width: 118, labels: IN_USE }];
+const Mark = ({ c }: { c: TimeCodeItem }) => <span className="inline-grid min-h-7 min-w-10 place-items-center rounded px-1.5 font-hep font-semibold" style={codeTint(c, 28)}>{c.code}</span>;
 function Codes({ s, onPick }: { s: TimeSetup; onPick: (c: TimeCodeItem) => void }) {
-  return <div className="khoi overflow-x-auto"><table className={table}><thead><tr><th className="w-20">Ký hiệu</th><th>Tên</th><th className="text-right!">Tính là</th><th>Vai trò</th><th className="max-md:hidden">Trừ ngày công</th><th className="max-lg:hidden">Nghĩa là vắng</th><th className="text-right! max-sm:hidden">Đã chấm</th><th /></tr></thead>{groupBy(s.codes, (c) => c.groupName).map(([g, l]) => <tbody key={g}>{g && <tr><th colSpan={8} scope="rowgroup" className="bg-mat2 text-chu!">{g}</th></tr>}{l.map((c) => <tr key={c.id} onClick={() => onPick(c)} className={cx('cursor-pointer hover:bg-mat2', !c.active && 'text-mo')}><td><button type="button" className="grid min-h-7 min-w-10 max-md:min-h-11 place-items-center rounded px-1.5 font-hep font-semibold" style={codeTint(c, 28)}>{c.code}</button></td><td>{c.name}</td><td className="text-right">{num(c.value) || 0}</td><td>{c.role === 'NONE' ? '' : ROLE[c.role]}</td><td className="max-md:hidden">{c.cutsWorkday ? 'Có' : ''}</td><td className="max-lg:hidden">{c.away ? AWAY[c.away] : ''}</td><td className="text-right text-mo max-sm:hidden">{c.used ? c.used.toLocaleString('vi-VN') : ''}</td><td className="text-right">{!c.active && <Tag>Ngừng dùng</Tag>}</td></tr>)}</tbody>)}</table>{!s.codes.length && <p className="p-8 text-center text-mo">Chưa có ký hiệu nào. Thêm ký hiệu đầu tiên, ví dụ T là trực, P là nghỉ phép.</p>}</div>;
+  return <LocalGrid name="ky-hieu-cong" label="Ký hiệu chấm công" rows={s.codes} defs={CODES} size={100} id={(c) => c.id} onOpen={onPick} section={(c) => c.groupName} empty={<p>Chưa có ký hiệu nào. Thêm ký hiệu đầu tiên, ví dụ T là trực, P là nghỉ phép.</p>}
+    draw={{ code: (c) => <Mark c={c} />, name: (c) => <span className={cx('font-medium', !c.active && 'text-mo')}>{c.name}</span>, value: (c) => num(c.value) || 0, role: (c) => c.role !== 'NONE' && ROLE[c.role], cutsWorkday: (c) => c.cutsWorkday && 'Có', used: (c) => (c.used ?? 0) > 0 && <span className="text-mo">{(c.used ?? 0).toLocaleString('vi-VN')}</span>, active: (c) => <InUse on={c.active} /> }}
+    card={(c) => <span className="flex items-center gap-3"><Mark c={c} /><span className="min-w-0 flex-1"><span className="block font-medium">{c.name}</span><span className="block text-sm text-mo">{[`tính là ${num(c.value) || 0}`, c.role !== 'NONE' && ROLE[c.role].toLowerCase(), c.cutsWorkday && 'trừ ngày công'].filter(Boolean).join(', ')}</span></span>{!c.active && <Tag>Ngừng dùng</Tag>}</span>} />;
 }
 function CodeForm({ s, c, onClose, onSaved, onDelete }: { s: TimeSetup; c?: TimeCodeItem; onClose: () => void; onSaved: () => Promise<void>; onDelete: (c: TimeCodeItem) => void }) {
   const init: TimeCodeInput = c ? { code: c.code, name: c.name, groupName: c.groupName, color: c.color, value: c.value, role: c.role, cutsWorkday: c.cutsWorkday, away: c.away, note: c.note, sortOrder: c.sortOrder, active: c.active, updatedAt: c.updatedAt, anyway: false } : { code: '', name: '', groupName: '', color: '#2747c7', value: 1, role: 'NONE', cutsWorkday: false, away: null, note: '', sortOrder: Math.max(0, ...s.codes.map((x) => x.sortOrder)) + 10, active: true };

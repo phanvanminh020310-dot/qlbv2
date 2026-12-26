@@ -3,9 +3,10 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import { ArrowLeft, ChevronLeft, ChevronRight, Lock } from 'lucide-react';
 import { useState } from 'react';
 import type { Me, TimeSheet } from '@qlbs/contracts';
-import { addMonths, monthOf, today } from '@qlbs/rules';
+import { addMonths, monthOf, today, type ColumnDef } from '@qlbs/rules';
+import { LocalGrid } from '../../components/grid/local.tsx';
 import { useWide } from '../../components/side.tsx';
-import { Button, Dock, Failed, Loading, PageHeader, SearchBox, Segment, cx, table, when } from '../../components/ui.tsx';
+import { Button, Dock, Failed, Loading, PageHeader, SearchBox, Segment, cx, when } from '../../components/ui.tsx';
 import { meQuery } from '../../lib/api.ts';
 import { matches } from '../../lib/nav.ts';
 import { monthTitle, needsLook, num, sheetQuery, summary, timeUnitsQuery } from '../../lib/time.ts';
@@ -26,14 +27,16 @@ export function TimePage() {
   if (error && !units) return <><PageHeader title="Chấm công" /><Failed error={error} retry={() => void refetch()} /></>;
   return <><PageHeader title={`Chấm công ${monthTitle(month).toLowerCase()}`}><MonthStep month={month} onMonth={(m) => to({ thang: m })} /></PageHeader>{!units ? <Loading label="Đang tải tình hình chấm công" /> : <div className={cx('flex min-h-0 flex-1 flex-col gap-3', isPlaceholderData && 'opacity-60')}><Overview key={month} units={units} month={month} me={me} onUnit={(u) => to({ thang: month, donvi: u })} /></div>}</>;
 }
+const COLUMNS: ColumnDef[] = [{ key: 'name', label: 'Đơn vị', type: 'text', width: 280 }, { key: 'state', label: 'Trạng thái', type: 'pick', width: 124, labels: { OPEN: 'Đang chấm', SENT: 'Đã nộp', LOCKED: 'Đã khoá' } }, { key: 'marked', label: 'Người có ký hiệu', type: 'number', width: 150, sum: true }, { key: 'people', label: 'Số người', type: 'number', width: 100, sum: true }, { key: 'marks', label: 'Số ô đã chấm', type: 'number', width: 120, sum: true, off: true }, { key: 'lastAt', label: 'Chấm gần nhất', type: 'time', width: 150 }, { key: 'lastBy', label: 'Người chấm', type: 'text', width: 180 }];
 function Overview({ units, month, me, onUnit }: { units: import('@qlbs/contracts').TimeUnit[]; month: string; me: Me; onUnit: (id: number) => void }) {
   const [q, setQ] = useState(''), [show, setShow] = useState<'all' | 'OPEN' | 'SENT' | 'LOCKED'>('all'), [pick, setPick] = useState<Set<number>>(new Set()), setup = me.access['time.setup'] !== undefined, { start, ui } = useMonthAction(month, [...pick]);
-  const list = units.filter((u) => (show === 'all' || u.state === show) && (!q.trim() || matches(u.name, q))), n = (s: string) => units.filter((u) => u.state === s).length, all = list.length > 0 && list.every((u) => pick.has(u.id)), flip = (id: number) => setPick((o) => { const s = new Set(o); if (!s.delete(id)) s.add(id); return s; });
+  const list = units.filter((u) => (show === 'all' || u.state === show) && (!q.trim() || matches(u.name, q))), n = (s: string) => units.filter((u) => u.state === s).length;
   if (!units.length) return <p className="khoi p-8 text-center text-mo">Bạn chưa được giao xem bảng công của đơn vị nào.</p>;
   return <>
     <div className="flex flex-wrap items-center gap-2"><Segment label="Trạng thái" value={show} onChange={setShow} options={[{ id: 'all', label: `Tất cả ${units.length}` }, { id: 'OPEN', label: `Đang chấm ${n('OPEN')}` }, { id: 'SENT', label: `Đã nộp ${n('SENT')}` }, { id: 'LOCKED', label: `Đã khoá ${n('LOCKED')}` }]} /><SearchBox value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm đơn vị" aria-label="Tìm đơn vị" className="w-full sm:w-64" /></div>
-    <div className="khoi"><table className={table}><thead><tr><th className="w-10 pr-0! max-sm:hidden"><input type="checkbox" aria-label="Chọn tất cả" checked={all} onChange={() => setPick(all ? new Set() : new Set(list.map((u) => u.id)))} className="size-[1.125rem] align-middle accent-chinh" /></th><th>Đơn vị</th><th className="text-right!">Người có ký hiệu</th><th className="max-md:hidden">Lần chấm gần nhất</th><th className="w-32">Trạng thái</th></tr></thead>
-      <tbody>{list.map((u) => <tr key={u.id} onClick={() => onUnit(u.id)} className={cx('cursor-pointer hover:bg-mat2', pick.has(u.id) && 'bg-chinh-nhat hover:bg-chinh-nhat')}><td className="pr-0! max-sm:hidden" onClick={(e) => e.stopPropagation()}><input type="checkbox" aria-label={`Chọn ${u.name}`} checked={pick.has(u.id)} onChange={() => flip(u.id)} className="size-[1.125rem] align-middle accent-chinh" /></td><td><button type="button" className="min-h-9 text-left font-medium lg:min-h-0">{u.name}</button></td><td className={cx('text-right whitespace-nowrap', !u.marked && u.people > 0 && 'text-canh')}>{u.marked ? `${u.marked} trên ${u.people}` : u.people ? `chưa chấm, ${u.people} người` : ''}</td><td className="text-mo max-md:hidden">{u.lastAt ? `${when(u.lastAt)}${u.lastBy ? `, ${u.lastBy}` : ''}` : ''}</td><td><MonthTag state={u.state} /></td></tr>)}</tbody></table>{!list.length && <p className="p-8 text-center text-mo">Không có đơn vị nào khớp.</p>}</div>
+    <LocalGrid name="cham-cong-khoa" label="Chấm công theo khoa" rows={list} defs={COLUMNS} size={100} id={(u) => u.id} onOpen={(u) => onUnit(u.id)} picked={pick as Set<never>} onPick={(l, on) => setPick((o) => { const s = new Set(o); for (const u of l) if (on) s.add(u.id); else s.delete(u.id); return s; })} narrowed={list.length < units.length} onWiden={() => { setQ(''); setShow('all'); }} empty={<p>Chưa có đơn vị nào.</p>}
+      draw={{ name: (u) => <span className="font-medium">{u.name}</span>, marked: (u) => <span className={cx(!u.marked && u.people > 0 && 'text-canh')}>{u.marked ? `${u.marked} trên ${u.people}` : u.people ? 'chưa chấm' : ''}</span>, state: (u) => <MonthTag state={u.state} /> }}
+      card={(u) => <span className="flex items-center justify-between gap-3"><span className="min-w-0"><span className="block font-medium">{u.name}</span><span className={cx('block text-sm', !u.marked && u.people > 0 ? 'text-canh' : 'text-mo')}>{u.marked ? `${u.marked} trên ${u.people} người có ký hiệu` : u.people ? `Chưa chấm, ${u.people} người` : ''}</span></span><MonthTag state={u.state} /></span>} />
     {pick.size > 0 && <Dock title={`${pick.size} đơn vị`} note={monthTitle(month)} onClose={() => setPick(new Set())}><div className="text-chu"><ExportMenu month={month} unitIds={[...pick]} me={me} /></div>{setup && <Button kind="dock" onClick={() => start('lock')}><Lock size={17} aria-hidden />Khoá các bảng này</Button>}</Dock>}{ui}
   </>;
 }
