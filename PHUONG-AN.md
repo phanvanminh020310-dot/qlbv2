@@ -57,7 +57,8 @@ SQL Console, sơ đồ quan hệ CSDL, báo cáo tuỳ biến dạng thiết k�
 - [x] Nền: đăng nhập, nhân sự, vai trò, đơn vị, danh mục, nhật ký, cấu hình, sao lưu và phục hồi, triển khai.
 - [x] Lịch khám, vắng mặt và lịch học, đổi lịch, nhận phòng khám bằng khuôn mặt.
 - [x] Chấm công, tài sản, kiểm kê, hao mòn, BHYT, sửa hồ sơ bệnh án, công việc, báo cáo, quân số.
-- [ ] Đo tốc độ, soát giao diện, dùng thử trên dexx, rồi mới bàn chuyển máy qlbv.
+- [x] Đo tốc độ với dữ liệu gấp 20 lần; soát mọi trang ở bốn cỡ màn hình, nền sáng và tối.
+- [ ] Người dùng thử trên dexx, mở HTTPS cho camera điện thoại, thử với máy phòng khám thật, rồi mới bàn chuyển máy qlbv.
 
 ## Nguyên tắc đã chốt trong phần nền
 - Không ai cấp được quyền, phạm vi, vai trò mà chính mình không có; không tự sửa quyền hoặc khoa của mình; luôn còn ít nhất một Quản trị tối cao dùng được.

@@ -146,6 +146,8 @@ Hai mẫu giữ nguyên được dựng lại từ định nghĩa cũ và so t�
 ## 9. Kiểm chứng
 - Đếm và so tổng sau mỗi lần chuyển; số công từng người từng tháng và hao mòn từng tài sản phải bằng bản cũ.
 - Đo với dữ liệu gấp 20 lần: danh sách dưới 200 ms, lưới tháng một khoa dưới 300 ms.
+  Đo ngày 26/12/2026 trên dexx (1 CPU; 8.400 người, 740 đơn vị, 19.660 tài sản, 557.500 dòng nhật ký, 140.400 ô công): nhân sự 81 ms, nhật ký 37 ms (trước khi sửa 460), lịch tuần 164 ms, bảng công một khoa 306 ms (trước 1.000), tài sản 66 ms, BHYT 118 ms, còn lại dưới 60 ms. Chậm hơn mục tiêu: danh sách công của 740 đơn vị 0,4 giây, vắng mặt cả tháng 0,5 giây, hao mòn năm 0,8 giây, sổ tài sản cả năm 1,2 giây. Chưa đo bản cũ nên không có số so sánh.
+- Phông chữ phải thử với "Đỗ số tấm Khẩn": hai dấu chồng nhau lệch là không dùng.
 - Đếm số lần bấm cho việc thường làm, so với bản cũ. Không nêu con số chưa đo.
 
 ## 10. Không làm lại

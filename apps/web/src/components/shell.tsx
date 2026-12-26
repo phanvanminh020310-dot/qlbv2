@@ -139,7 +139,7 @@ export function Shell() {
           <button type="button" className={cx(icon, '-ml-2 lg:hidden')} aria-label="Mở menu" onClick={() => setMenu(true)}><Menu size={22} /></button>
           <Link to="/" aria-label={`${b.hospitalName}, về trang Hôm nay`} className="min-w-0 max-lg:flex-1 lg:shrink-0"><Brand b={b} /></Link>
           <nav aria-label="Phân hệ" className="cuon-an hidden min-w-0 flex-1 self-stretch overflow-x-auto lg:flex">
-            {mods.map((m) => <Link key={m.id} to={m.items[0]!.to} aria-current={m.id === mod?.id ? 'true' : undefined} className={cx('flex items-center border-b-[3px] px-2 pt-[3px] text-sm whitespace-nowrap xl:px-3 xl:text-base', m.id === mod?.id ? 'border-chinh font-semibold' : 'border-transparent text-mo hover:bg-mat2 hover:text-chu')}>{m.label}</Link>)}
+            {mods.map((m) => <Link key={m.id} to={m.items[0]!.to} aria-current={m.id === mod?.id ? 'true' : undefined} className={cx('flex items-center border-b-[3px] px-1.5 pt-[3px] text-sm whitespace-nowrap min-[1100px]:px-2 xl:px-3 xl:text-base', m.id === mod?.id ? 'border-chinh font-semibold' : 'border-transparent text-mo hover:bg-mat2 hover:text-chu')}>{m.label}</Link>)}
           </nav>
           <button type="button" className={icon} aria-label="Tìm chức năng" title="Tìm chức năng (Ctrl K)" onClick={() => setFinder(true)}><Search size={20} /></button>
           <NoticeBell />

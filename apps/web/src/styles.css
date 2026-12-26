@@ -1,9 +1,5 @@
 @import 'tailwindcss';
-@import '@fontsource/ibm-plex-sans/400.css';
-@import '@fontsource/ibm-plex-sans/500.css';
-@import '@fontsource/ibm-plex-sans/600.css';
-@import '@fontsource/ibm-plex-sans-condensed/500.css';
-@import '@fontsource/ibm-plex-sans-condensed/600.css';
+@import '@fontsource-variable/noto-sans/wdth.css';
 
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -20,9 +16,9 @@
   color-scheme: dark;
 }
 @theme inline {
-  --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-sans: 'Noto Sans Variable', system-ui, sans-serif;
   --text-xs: 0.75rem; --text-sm: 0.8125rem; --text-base: 0.9375rem; --text-lg: 1.125rem; --text-xl: 1.375rem; --text-2xl: 1.75rem;
-  --font-hep: 'IBM Plex Sans Condensed', 'IBM Plex Sans', sans-serif;
+  --font-hep: 'Noto Sans Variable', system-ui, sans-serif; --font-hep--font-variation-settings: 'wdth' 80;
   --color-nen: var(--nen); --color-mat: var(--mat); --color-mat2: var(--mat2); --color-chim: var(--chim); --color-chu: var(--chu); --color-mo: var(--mo);
   --color-vien: var(--vien); --color-vien-o: var(--vien-o); --color-chinh: var(--chinh); --color-chinh-dam: var(--chinh-dam); --color-chinh-nhat: var(--chinh-nhat); --color-chinh-chu: var(--chinh-chu);
   --color-gap: var(--gap); --color-gap-nhat: var(--gap-nhat); --color-tot: var(--tot); --color-tot-nhat: var(--tot-nhat); --color-canh: var(--canh); --color-canh-nhat: var(--canh-nhat);
