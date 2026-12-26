@@ -157,10 +157,11 @@ export class Backups {
     const got = await withClient(withDb(this.url, target), counts), bad = [...new Set([...Object.keys(m.counts), ...Object.keys(got)])].filter((t) => got[t] !== m.counts[t]);
     if (bad.length) throw new Error(`Số dòng sau khi nạp không khớp ở bảng: ${bad.join(', ')}`);
   }
-  /** Nạp bản mới nhất vào chỗ riêng cho `use` thử (diễn tập cập nhật), xong thì bỏ. */
+  /** Nạp bản mới nhất vào chỗ riêng cho `use` thử (diễn tập cập nhật), xong thì bỏ.
+   *  Bảng phải ghi nhật ký như dữ liệu thật: nạp kiểu nhanh thì bước đổi dữ liệu có khoá ngoại sẽ báo lỗi oan. */
   async rehearse<T>(use: (url: string) => Promise<T>): Promise<T> {
     const target = `${dbName(this.url)}_tap`, newest = (await this.items()).find((i) => !i.problem && (i.kind === 'tu-dong' || i.kind === 'thu-cong')); if (!newest) throw new Error('Chưa có bản sao lưu nào để diễn tập');
-    try { await this.withData(newest.name, (m, file) => this.loadInto(file, m, target, true)); return await use(withDb(this.url, target)); } finally { await dropDb(this.url, target).catch(() => undefined); }
+    try { await this.withData(newest.name, (m, file) => this.loadInto(file, m, target, false)); return await use(withDb(this.url, target)); } finally { await dropDb(this.url, target).catch(() => undefined); }
   }
   async test(name: string): Promise<string> {
     const target = `${dbName(this.url)}_thu`; let problem = '';
