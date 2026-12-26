@@ -11,7 +11,9 @@ const FIELD: Record<string, string> = {
   unitId: 'Khoa, phòng', toUnitId: 'Khoa nhận', placeId: 'Vị trí', toPlaceId: 'Vị trí mới', holderId: 'Người giữ', toHolderId: 'Người nhận', groupId: 'Nhóm', modelId: 'Mẫu máy', supplierId: 'Nhà cung cấp', fundId: 'Nguồn vốn', status: 'Trạng thái', condition: 'Tình trạng', cost: 'Nguyên giá', worn: 'Hao mòn luỹ kế', gotOn: 'Ngày nhận', usedOn: 'Ngày sử dụng', wearFrom: 'Tính hao mòn từ', grade: 'Phân cấp chất lượng', specs: 'Cấu hình', modelName: 'Kiểu máy', serial: 'Số máy', hostname: 'Tên máy', maker: 'Hãng', madeIn: 'Nước sản xuất', madeYear: 'Năm sản xuất', extra: 'Thông tin riêng', unitName: 'Đơn vị tính', quantity: 'Số lượng', lifeMonths: 'Số tháng sử dụng', rate: 'Tỉ lệ hao mòn', papers: 'Hoá đơn, hợp đồng', openWorn: 'Hao mòn đầu kỳ', openYear: 'Năm đầu kỳ', dues: 'Lịch bảo dưỡng, kiểm định',
   departmentId: 'Khoa phòng (mã số)', roleIds: 'Vai trò (mã số)', positionIds: 'Chức vụ (mã số)', employeeTypeId: 'Loại nhân viên (mã số)',
 };
-export const fieldName = (f: string) => FIELD[f] ?? f;
+/** Cùng tên ô nhưng ở công việc mang nghĩa khác. */
+const TASK: Record<string, string> = { title: 'Tên việc', body: 'Nội dung', assigneeId: 'Người làm', reviewerId: 'Người duyệt', helpers: 'Phối hợp', followers: 'Theo dõi', startOn: 'Bắt đầu từ', dueAt: 'Hạn', level: 'Mức độ', labels: 'Nhãn', repeat: 'Lặp lại', state: 'Trạng thái' };
+export const fieldName = (f: string, area = '') => (area === 'task' ? TASK[f] : undefined) ?? FIELD[f] ?? f;
 /** Gom nhóm, giữ thứ tự gặp trước. Không dùng Map.groupBy vì trình duyệt đời cũ chưa có. */
 export function groupBy<T>(list: T[], key: (x: T) => string): [string, T[]][] {
   const m = new Map<string, T[]>();

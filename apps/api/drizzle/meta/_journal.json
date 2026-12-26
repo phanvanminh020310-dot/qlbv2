@@ -43,6 +43,13 @@
       "when": 1798260141227,
       "tag": "0005_benh_an",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798261393919,
+      "tag": "0006_cong_viec",
+      "breakpoints": true
     }
   ]
 }

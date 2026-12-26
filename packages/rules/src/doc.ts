@@ -24,7 +24,7 @@ export function parseDoc(body: string, data: Record<string, string>): DocLine[] 
   }
   return out;
 }
-export type DocKind = 'record';
+export type DocKind = 'record' | 'task';
 /** Ô dữ liệu và khối dùng được trong từng loại văn bản, kèm mẫu có sẵn. */
 export const DOC_KINDS: Record<DocKind, { label: string; fields: Record<string, string>; blocks: Record<string, string>; body: string }> = {
   record: { label: 'Giấy đề nghị sửa hồ sơ bệnh án', blocks: { ky_so: 'Bảng những người đã ký trên phần mềm' },
@@ -51,6 +51,27 @@ Khoa, phòng: {khoa}
 **Lý do sai:** {lyDo}
 **Nội dung đề nghị sửa:** {noiDung}
 ?**Số tiền đề nghị huỷ thanh toán:** {soTien} đồng
+---
+@ky` },
+  task: { label: 'Phiếu giao việc', blocks: { cac_buoc: 'Bảng các bước cần làm' },
+    fields: { soPhieu: 'Mã việc', tenViec: 'Tên việc', noiDung: 'Nội dung', nguoiGiao: 'Người giao', nguoiLam: 'Người làm', khoa: 'Khoa, phòng', phoiHop: 'Người phối hợp', nguoiDuyet: 'Người duyệt', mucDo: 'Mức độ', ngayGiao: 'Ngày giao', batDau: 'Ngày bắt đầu', han: 'Hạn xong', trangThai: 'Trạng thái', ketQua: 'Kết quả', ngayXong: 'Ngày xong' },
+    body: `@dau
+---
+# PHIẾU GIAO VIỆC
+= Số: {soPhieu}
+---
+Tên việc: **{tenViec}**
+Người giao: **{nguoiGiao}**
+Người thực hiện: **{nguoiLam}**
+?Khoa, phòng: {khoa}
+?Người phối hợp: {phoiHop}
+?Mức độ: {mucDo}
+Ngày giao: {ngayGiao}
+?Hạn hoàn thành: **{han}**
+?**Nội dung:** {noiDung}
+@khoi cac_buoc
+?**Kết quả:** {ketQua}
+?Ngày xong: {ngayXong}
 ---
 @ky` },
 };

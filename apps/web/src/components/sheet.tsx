@@ -13,7 +13,7 @@ export function Sheet({ title, note, open, onClose, children, foot, wide }: { ti
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/45" />
         <Dialog.Content aria-describedby={undefined} onInteractOutside={(e) => e.preventDefault()} className={`fixed inset-y-0 right-0 z-40 flex w-full flex-col bg-mat shadow-2xl outline-none ${wide ? 'sm:max-w-[56rem]' : 'sm:max-w-[36rem]'}`}>
-          <div className="flex items-start gap-3 border-b border-vien px-4 py-3 sm:px-5"><div className="min-w-0 flex-1"><Dialog.Title className="text-lg leading-snug font-semibold">{title}</Dialog.Title>{note && <p className="text-mo">{note}</p>}</div><Dialog.Close aria-label="Đóng" className="-mr-2 flex size-11 items-center justify-center rounded-md hover:bg-chim"><X size={20} /></Dialog.Close></div>
+          <div className={`flex gap-3 border-b border-vien px-4 py-3 sm:px-5 ${note ? 'items-start' : 'items-center'}`}><div className="min-w-0 flex-1"><Dialog.Title className="text-lg leading-snug font-semibold">{title}</Dialog.Title>{note && <p className="text-mo">{note}</p>}</div><Dialog.Close aria-label="Đóng" className="-mr-2 flex size-11 items-center justify-center rounded-md hover:bg-chim"><X size={20} /></Dialog.Close></div>
           {children}{foot}
         </Dialog.Content>
       </Dialog.Portal>

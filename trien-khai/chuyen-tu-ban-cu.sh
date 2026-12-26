@@ -9,16 +9,18 @@ bang=$(docker compose run --rm --no-deps -T -v "$PWD/tools:/app/tools:ro" app no
 [ -n "$bang" ] || loi "Không đọc được danh sách bảng"
 pg() { docker compose exec -T csdl psql -U qlbs -d postgres -v ON_ERROR_STOP=1 -qAt -c "$1"; }
 don() { pg 'drop database if exists qlbs_cu with (force)' || true; }
-trap don EXIT
+tep=$(mktemp -d); trap 'don; rm -rf "$tep"' EXIT
 don; pg 'create database qlbs_cu template template0'
 bao "Chép các bảng cần dùng từ $CU (chỉ đọc)"
 t=(); for b in $bang; do t+=(-t "public.$b"); done
 docker exec "$CU" sh -c 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc --no-owner --no-privileges --section=pre-data --section=data "$@"' sh "${t[@]}" \
   | docker compose exec -T csdl pg_restore -U qlbs -d qlbs_cu --no-owner --no-privileges --exit-on-error
+bao "Chép tệp đính kèm của công việc (chỉ đọc)"
+docker exec "$CU_APP" sh -c 'cd "${STORAGE_DIR:-/app/uploads}" && { [ -d tasks ] && tar -cf - tasks || tar -cf - -T /dev/null; }' | tar -xf - -C "$tep"; chmod -R a+rX "$tep"
 bao "Chuyển và đối chiếu từng bảng"
 KHOA_KHUON_MAT_CU=$(docker exec "$CU_APP" sh -c 'printenv BIOMETRIC_SECRET || grep -rhoE "qlbs_biometric_salt[A-Za-z0-9_]+" dist | head -n 1'); export KHOA_KHUON_MAT_CU
 [ -n "$KHOA_KHUON_MAT_CU" ] || loi "Không đọc được khoá khuôn mặt của bản cũ"
-docker compose run --rm -T -v "$PWD/tools:/app/tools:ro" -e KHOA_KHUON_MAT_CU app sh -c 'OLD_DATABASE_URL="${DATABASE_URL%/*}/qlbs_cu" exec node tools/chuyen-du-lieu/chay.ts "$@"' sh "${CACH[@]}" --bao-cao /du-lieu/so-quyen.json
+docker compose run --rm -T -v "$PWD/tools:/app/tools:ro" -v "$tep:/tep-cu:ro" -e TEP_CU=/tep-cu -e KHOA_KHUON_MAT_CU app sh -c 'OLD_DATABASE_URL="${DATABASE_URL%/*}/qlbs_cu" exec node tools/chuyen-du-lieu/chay.ts "$@"' sh "${CACH[@]}" --bao-cao /du-lieu/so-quyen.json
 docker compose restart app; doi_khoe || loi "Phần mềm chưa chạy lại được"
 bao "Sao lưu dữ liệu vừa chép"; docker compose exec -T app node apps/api/scripts/sao-luu.ts "Sau khi chép từ phần mềm cũ" || loi "Dữ liệu đã chép xong nhưng sao lưu chưa đạt"
 bao "Xong"

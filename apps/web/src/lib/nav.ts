@@ -32,7 +32,9 @@ export const NAV: NavModule[] = [
   { id: 'benh-an', label: 'Bệnh án', icon: FileHeart, about: 'Phiếu đề nghị sửa hồ sơ và các bước ký', items: [
     { to: '/benh-an', label: 'Phiếu sửa hồ sơ', ready: true },
     { to: '/benh-an/quy-trinh', label: 'Quy trình ký', need: ['record.setup'], ready: true, setup: true }] },
-  { id: 'cong-viec', label: 'Công việc', icon: ListTodo, about: 'Việc được giao và việc mình giao', items: [{ to: '/cong-viec', label: 'Công việc' }] },
+  { id: 'cong-viec', label: 'Công việc', icon: ListTodo, about: 'Việc được giao và việc mình giao', items: [
+    { to: '/cong-viec', label: 'Việc cần làm', ready: true },
+    { to: '/cong-viec/bao-cao', label: 'Báo cáo thực hiện', need: ['task.assign'], ready: true }] },
   { id: 'bao-cao', label: 'Báo cáo', icon: BarChart3, about: 'Báo cáo tuần của khoa và quân số hằng ngày', items: [
     { to: '/bao-cao', label: 'Báo cáo tuần', need: ['report.view', 'report.enter'] },
     { to: '/bao-cao/quan-so', label: 'Quân số', need: ['headcount.enter', 'headcount.close'] },

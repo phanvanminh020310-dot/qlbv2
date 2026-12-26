@@ -9,3 +9,4 @@ export * from './time.ts';
 export * from './asset.ts';
 export * from './claim.ts';
 export * from './record.ts';
+export * from './task.ts';

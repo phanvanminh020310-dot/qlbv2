@@ -38,7 +38,7 @@ export const CommentInput = z.object({ body: need('nội dung', 4000) });
 export const TimelineItem = z.object({ id: z.number(), at: z.string(), by: z.string(), action: z.string(), text: z.string() });
 export type TimelineItem = z.infer<typeof TimelineItem>;
 
-export const DocKind = z.enum(['record']);
+export const DocKind = z.enum(['record', 'task']);
 export const DocTemplateInput = z.object({ kind: DocKind, name: need('tên mẫu', 150), body: need('nội dung mẫu', 30_000), landscape: z.boolean().default(false), fontSize: z.number().min(9).max(16).default(13), isDefault: z.boolean().default(true), active: z.boolean().default(true), updatedAt: seen });
 export type DocTemplateInput = z.infer<typeof DocTemplateInput>;
 export const DocTemplate = z.object({ id: z.number(), kind: DocKind, name: z.string(), body: z.string(), landscape: z.boolean(), fontSize: z.number(), isDefault: z.boolean(), active: z.boolean(), updatedAt: z.string(), by: z.string() });

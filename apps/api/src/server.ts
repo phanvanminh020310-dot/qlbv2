@@ -4,6 +4,7 @@ import { buildApp } from './app.ts';
 import { loadConfig } from './config.ts';
 import { openDb } from './db/client.ts';
 import { Settings } from './settings/service.ts';
+import { remindTasks } from './task/tasks.ts';
 
 const cfg = loadConfig();
 const log = { info: (m: string) => console.log(m), error: (e: unknown, m: string) => console.error(m, e) };
@@ -23,4 +24,7 @@ await app.backups.boot();
 // Nhắc hạn bảo dưỡng, kiểm định: xem lại mỗi giờ, từ 7 giờ sáng; mỗi hạn chỉ nhắc khi tới lúc.
 const conf = new Settings(db), remind = async () => { if (new Date(Date.now() + 7 * 3_600_000).getUTCHours() >= 7) await remindDues(db, await conf.get<number>('asset.remindDays')).catch((e: unknown) => log.error(e, 'Nhắc hạn tài sản gặp lỗi')); };
 setInterval(() => void remind(), 3_600_000).unref(); setTimeout(() => void remind(), 60_000).unref();
+// Nhắc việc sắp đến hạn, quá hạn: xem lại mỗi 10 phút.
+const due = async () => { await remindTasks(db, await conf.get<number>('task.remindHours'), await conf.get<boolean>('task.lateNotice')).catch((e: unknown) => log.error(e, 'Nhắc hạn công việc gặp lỗi')); };
+setInterval(() => void due(), 600_000).unref(); setTimeout(() => void due(), 90_000).unref();
 for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, () => void stop(0));

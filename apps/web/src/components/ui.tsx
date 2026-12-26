@@ -23,7 +23,7 @@ export function Field({ label, error, hint, ...p }: ComponentProps<'input'> & { 
     <div>
       <label htmlFor={id} className="mb-1.5 block font-medium">{label}</label>
       <input id={id} aria-invalid={!!error} aria-describedby={error || hint ? `${id}-n` : undefined}
-        className={cx('h-11 w-full rounded-md border bg-mat px-3', error ? 'border-gap' : 'border-vien-o')} {...p} />
+        className={cx('h-11 w-full lg:h-9 rounded-md border bg-mat px-3', error ? 'border-gap' : 'border-vien-o')} {...p} />
       {(error || hint) && <p id={`${id}-n`} className={cx('mt-1.5 text-sm', error ? 'text-gap' : 'text-mo')}>{error ?? hint}</p>}
     </div>
   );
@@ -34,7 +34,7 @@ export function Pick({ label, error, hint, children, ...p }: ComponentProps<'sel
   return (
     <div>
       <label htmlFor={id} className="mb-1.5 block font-medium">{label}</label>
-      <select id={id} aria-invalid={!!error} aria-describedby={error || hint ? `${id}-n` : undefined} className={cx('h-11 w-full rounded-md border bg-mat px-2.5', error ? 'border-gap' : 'border-vien-o')} {...p}>{children}</select>
+      <select id={id} aria-invalid={!!error} aria-describedby={error || hint ? `${id}-n` : undefined} className={cx('h-11 w-full lg:h-9 rounded-md border bg-mat px-2.5', error ? 'border-gap' : 'border-vien-o')} {...p}>{children}</select>
       {(error || hint) && <p id={`${id}-n`} className={cx('mt-1.5 text-sm', error ? 'text-gap' : 'text-mo')}>{error ?? hint}</p>}
     </div>
   );
