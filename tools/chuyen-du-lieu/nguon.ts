@@ -2,6 +2,7 @@
  * Mỗi bước lấy dữ liệu từ bản cũ bằng một câu truy vấn trả về đúng các cột của bảng mới.
  * Thêm phân hệ mới thì thêm bước vào đây; `cu` là các bảng bản cũ cần chép sang bản sao.
  */
+import { ICD_CHAPTERS } from '../../packages/rules/src/index.ts';
 /** `chan`: câu đếm những dòng bản mới không chứa được; khác 0 thì dừng, không tự bỏ dữ liệu. */
 export interface Buoc { bang: string; cu: string[]; lay: string; chan?: { lay: string; loi: string } }
 
@@ -33,6 +34,13 @@ const CAU_LICH = `case d.action when 'ASSIGN' then 'Xếp ' || coalesce(n.full_n
   when 'SLOTS_GENERATE' then 'Mở ' || coalesce(d.detail->>'created', '0') || ' ô khám' when 'SLOT_CREATE' then 'Mở ' || ${CA} when 'SLOT_DELETE' then 'Đóng ' || ${CA} when 'EXPORT' then 'Xuất lịch khám' when 'ABSENCE_REQUEST' then 'Xin vắng mặt' when 'ABSENCE_APPROVE' then 'Duyệt vắng mặt' when 'ABSENCE_REPLACE' then 'Xếp người thay khi vắng mặt' else d.action end`;
 const BUOI = `case when l.note ~* 'sáng' then 'MORNING' when l.note ~* 'chiều' then 'AFTERNOON' when l.note ~* 'tối' then 'EVENING' else 'DAY' end`;
 
+const LUOT = { DANG_XU_LY: 'OPEN', DA_XAC_NHAN_LOI: 'CONFIRMED', CHO_DOI_CHIEU: 'FIXED', DA_KET_THUC: 'CLOSED' };
+/** Bản cũ theo dõi từng dòng lỗi; bản mới gom theo lượt khám trong đợt. Mã lượt là mã dòng nhỏ nhất. */
+const MA_LUOT = `(select min(m.id) from bhyt_cases m where m.session_id = k.session_id and upper(btrim(m.ma_lk)) = upper(btrim(k.ma_lk)))`;
+const COT_CU = { maLk: 'code', maThuoc: 'drugCode', tenHoatChat: 'substance', tenThuoc: 'drugName', maBenhHis: 'dxHave', maBenhYeuCau: 'dxRule', maLoi: 'error', moTa: 'detail' };
+/** Bản cũ xếp cả chữ D vào "II/III" và H vào "VII/VIII": tính lại chương theo mã. */
+const chuong = (k: 'code' | 'name') => `case ${[...ICD_CHAPTERS].reverse().map((c) => `when left(code_normalized, 3) collate "C" >= '${c.from}' then '${c[k]}'`).join(' ')} end`;
+
 export const BUOC: Buoc[] = [
   { bang: 'units', cu: ['departments'], lay: 'select id, code, name, short_name, kind, parent_id, head_name, phone, email, note, sort_order, active, created_at, updated_at, deleted_at from departments' },
   { bang: 'catalog_items', cu: ['job_titles', 'management_positions', 'employee_types', 'users', 'asset_funding_sources'], lay: `
@@ -51,13 +59,15 @@ export const BUOC: Buoc[] = [
     select id as person_id, username, password_hash, case when must_change_password then 'ADVISED' else 'NONE' end as password_change, active, 0 as failed_count, null::timestamptz as locked_until, last_login_at as last_sign_in_at,
       telegram_chat_id, task_digest_enabled as task_digest, created_at, updated_at from users where deleted_at is null` },
   { bang: 'sign_ins', cu: ['login_logs'], lay: 'select id, created_at as at, user_id as person_id, username, success as ok, reason, ip, user_agent as device from login_logs' },
-  { bang: 'activities', cu: ['audit_logs', 'duty_logs', 'asset_events', 'assets', 'users'], lay: `
+  { bang: 'activities', cu: ['audit_logs', 'duty_logs', 'asset_events', 'assets', 'users', 'bhyt_case_events', 'bhyt_cases'], lay: `
     select a.id, a.created_at as at, a.user_id as actor_id, coalesce(nullif(a.full_name, ''), a.username) as actor_name, a.department_id as unit_id, ${KHU} as area, case a.entity when 'user' then 'person' when 'users' then 'person' when 'department' then 'unit' when 'ASSET' then 'asset' when 'asset_inventory' then 'stocktake' when 'asset_transaction' then 'voucher' else a.entity end as entity,
       a.entity_id, a.action, a.description as summary, a.before_data as before, a.after_data as after, a.ip, a.user_agent as device, 'audit_logs' as origin from audit_logs a
     union all select (select coalesce(max(id), 0) from audit_logs) + d.id, d.created_at, d.actor_id, coalesce(k.full_name, ''), k.department_id, 'duty', 'duty_week', coalesce(d.period_id::text, ''), d.action, ${CAU_LICH} || case when d.reason <> '' then '. Lý do: ' || d.reason else '' end, null::jsonb, d.detail, '', '', 'duty_logs'
       from duty_logs d left join users k on k.id = d.actor_id left join users n on n.id = d.user_id
     union all select (select coalesce(max(id), 0) from audit_logs) + (select coalesce(max(id), 0) from duty_logs) + e.id, e.created_at, e.user_id, e.user_name, a.department_id, 'asset', 'asset', e.asset_id::text, ${doi('e.event_type', { ...CT, CREATED: 'CREATE', UPDATED: 'UPDATE', DELETED: 'DELETE', INVENTORY: 'COUNTED', LABEL_PRINTED: 'PRINT' }, 'e.event_type')}, e.title,
-      ${oJson(`case when e.detail ? 'changes' then (select jsonb_object_agg(k, v->'from') from jsonb_each(e.detail->'changes') c(k, v)) else e.detail->'before' end`)}, coalesce(${oJson(`case when e.detail ? 'changes' then (select jsonb_object_agg(k, v->'to') from jsonb_each(e.detail->'changes') c(k, v)) else e.detail->'after' end`)}, nullif(e.detail, '{}')), '', '', 'asset_events' from asset_events e left join assets a on a.id = e.asset_id` },
+      ${oJson(`case when e.detail ? 'changes' then (select jsonb_object_agg(k, v->'from') from jsonb_each(e.detail->'changes') c(k, v)) else e.detail->'before' end`)}, coalesce(${oJson(`case when e.detail ? 'changes' then (select jsonb_object_agg(k, v->'to') from jsonb_each(e.detail->'changes') c(k, v)) else e.detail->'after' end`)}, nullif(e.detail, '{}')), '', '', 'asset_events' from asset_events e left join assets a on a.id = e.asset_id
+    union all select (select coalesce(max(id), 0) from audit_logs) + (select coalesce(max(id), 0) from duty_logs) + (select coalesce(max(id), 0) from asset_events) + v.id, v.created_at, v.actor_id, coalesce(nullif(v.actor_name, ''), n.full_name, ''), n.department_id, 'claim', 'claim', ${MA_LUOT}::text, ${doi('v.event_type', { STATUS: 'MOVE', REVERT: 'BACK' }, 'v.event_type')}, btrim(k.ma_lk) || ': ' || v.note,
+      case when v.from_status <> v.to_status then jsonb_build_object('state', ${doi('v.from_status', LUOT, 'v.from_status')}) end, case when v.from_status <> v.to_status then jsonb_build_object('state', ${doi('v.to_status', LUOT, 'v.to_status')}) end, '', '', 'bhyt_case_events' from bhyt_case_events v join bhyt_cases k on k.id = v.case_id left join users n on n.id = v.actor_id where v.event_type <> 'IMPORT'` },
   // Chỉ mang cấu hình bản mới có dùng; cấu hình khác chuyển cùng phân hệ dùng đến nó. Chấm công: mục chưa đặt thì ghi rõ mặc định của bản cũ, vì mặc định bản mới khác.
   { bang: 'settings', cu: ['settings', 'duty_attendance_sections'], lay: `
     select m.moi as key, case m.moi when 'time.order' then case when s.value = '"PROFESSIONAL"'::jsonb then '"PROFESSION"'::jsonb else '"POSITION"'::jsonb end else coalesce(s.value, m.mac_dinh) end as value, s.updated_by, coalesce(s.updated_at, timestamptz '2026-01-01 00:00+07') as updated_at
@@ -141,6 +151,14 @@ export const BUOC: Buoc[] = [
   { bang: 'wear_policies', cu: ['asset_depreciation_policies', 'asset_depreciation_rules'], lay: `select p.id, p.name, concat_ws('. ', nullif(p.legal_basis, ''), nullif(p.note, '')) as basis, p.effective_year as from_year, array(select x::int from jsonb_array_elements_text(p.book_ids) x) as book_ids, p.threshold_cost::${TIEN} as threshold, p.first_year_rule as first_year, p.use_asset_rate, p.spread_remaining as spread,
       coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'name', r.name, 'years', trim_scale(r.life_years), 'rate', trim_scale(r.annual_rate), 'keywords', r.keywords, 'groupIds', r.category_ids, 'noThreshold', r.no_threshold, 'useAssetLife', r.use_asset_life, 'isDefault', r.is_default) order by r.sort_order, r.id) from asset_depreciation_rules r where r.policy_id = p.id), '[]') as rules, p.active, p.created_at, p.updated_at from asset_depreciation_policies p`,
     chan: { lay: `select 1 from asset_depreciation_policies where first_year_rule not in ('FULL', 'MONTHLY')`, loi: 'quy định hao mòn có cách tính năm đầu lạ' } },
+  { bang: 'claim_batches', cu: ['bhyt_sessions'], lay: `select id, name, note, file_name, case when jsonb_array_length(sheet_names) > 0 then array(select jsonb_array_elements_text(sheet_names)) when sheet_name <> '' then array[sheet_name] else '{}'::text[] end as sheets, coalesce(imported_at, created_at) as imported_at, created_by, created_at, updated_at from bhyt_sessions` },
+  { bang: 'claims', cu: ['bhyt_cases'], lay: `select min(id) as id, session_id as batch_id, min(btrim(ma_lk)) as code, ${doi('min(status)', LUOT)} as state, max(assignee_id) as assignee_id, max(assigned_by) as assigned_by, max(assigned_at) as assigned_at, max(confirmed_error_by) as confirmed_by, max(confirmed_error_at) as confirmed_at, max(fixed_by) as fixed_by, max(fixed_at) as fixed_at, max(reconciled_by) as closed_by, max(reconciled_at) as closed_at,
+      coalesce(string_agg(distinct nullif(btrim(note), ''), E'\n'), '') as note, min(created_at) as created_at, max(updated_at) as updated_at from bhyt_cases group by session_id, upper(btrim(ma_lk))`,
+    chan: { lay: `select 1 from bhyt_cases group by session_id, upper(btrim(ma_lk)) having count(distinct status) > 1 or count(distinct coalesce(assignee_id, 0)) > 1 or bool_or(${la('status', LUOT)}) or min(btrim(ma_lk)) = ''`, loi: 'lượt BHYT có các dòng khác trạng thái hoặc khác người sửa' } },
+  { bang: 'claim_issues', cu: ['bhyt_cases'], lay: `select k.id, ${MA_LUOT} as claim_id, k.ma_loi as error, k.mo_ta as detail, k.ma_thuoc as drug_code, k.ten_hoat_chat as substance, k.ten_thuoc as drug_name, k.ma_benh_his as dx_have, k.ma_benh_yeu_cau as dx_rule, k.source_sheet as sheet from bhyt_cases k` },
+  { bang: 'claim_sheets', cu: ['bhyt_import_configs'], lay: `select distinct on (ten) ten as name, (select coalesce(jsonb_object_agg(${doi('key', COT_CU, 'key')}, value), '{}') from jsonb_each(o) where key in (${Object.keys(COT_CU).map((x) => `'${x}'`).join(', ')}) and value <> '""'::jsonb and value <> 'null'::jsonb) as map, nguoi as updated_by, luc as updated_at
+      from (select coalesce(nullif(x->>'sheetName', ''), nullif(x->>'name', ''), c.sheet_name) as ten, coalesce(x->'columnMapping', x->'mapping', c.column_mapping) as o, c.user_id as nguoi, c.updated_at as luc from bhyt_import_configs c left join lateral jsonb_array_elements(c.sheets) x on true) z where ten <> '' order by ten, luc desc` },
+  { bang: 'icd_codes', cu: ['icd10_codes'], lay: `select id, code, replace(code_normalized, '.', '') as key, name, ${chuong('code')} as chapter, ${chuong('name')} as chapter_name, left(code_normalized, 3) as block, replace(coalesce(parent_code, ''), '.', '') as parent, level, is_leaf as leaf, marker, active, created_at, updated_at from icd10_codes` },
 ];
 /** Bảng cũ cần chép sang bản sao: của các bước trên, của phần quyền và khuôn mặt. */
 export const BANG_CU = [...new Set([...BUOC.flatMap((b) => b.cu), 'roles', 'user_roles', 'permissions', 'role_permissions', 'user_department_scopes', 'user_permission_overrides', 'user_scope_overrides', 'user_biometrics'])];
@@ -150,6 +168,7 @@ export const BANG_CU = [...new Set([...BUOC.flatMap((b) => b.cu), 'roles', 'user
  */
 export const BO_SUNG: Record<string, { bang: string; loc?: string; boId?: boolean }[]> = {
   'tai-san': [{ bang: 'catalog_items', loc: `id > ${DOI.nguonVon}` }, ...['asset_books', 'asset_groups', 'asset_models', 'places', 'suppliers', 'assets', 'asset_dues', 'vouchers', 'voucher_lines', 'stocktakes', 'stocktake_lines', 'stocktake_scans', 'wear_policies'].map((bang) => ({ bang })), { bang: 'activities', loc: `origin = 'asset_events'`, boId: true }],
+  bhyt: [...['claim_batches', 'claims', 'claim_issues', 'claim_sheets', 'icd_codes'].map((bang) => ({ bang })), { bang: 'activities', loc: `origin = 'bhyt_case_events'`, boId: true }],
 };
 /** Đặt khoá này trong bảng settings của bản mới khi đã dùng thật: công cụ sẽ từ chối ghi đè. */
 export const KHOA_VAN_HANH = 'he_thong.da_van_hanh';

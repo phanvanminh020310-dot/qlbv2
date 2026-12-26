@@ -16,6 +16,9 @@ import { registerAuth } from './auth/plugin.ts';
 import { AuthService } from './auth/service.ts';
 import { registerBackup } from './backup/routes.ts';
 import { Backups } from './backup/service.ts';
+import { registerClaims } from './claim/claims.ts';
+import { registerIcd } from './claim/icd.ts';
+import { registerClaimImport } from './claim/import.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db/client.ts';
 import { registerAway } from './duty/away.ts';
@@ -48,6 +51,8 @@ export async function buildApp(db: Db, cfg: Config, opt: { logger?: boolean; res
     contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'"], imgSrc: ["'self'", 'data:', 'blob:'], upgradeInsecureRequests: cfg.secureCookie ? [] : null } },
     strictTransportSecurity: cfg.secureCookie,
   });
+  // Tệp Excel người dùng nhập vào, dùng chung cho mọi phân hệ.
+  app.addContentTypeParser('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', { parseAs: 'buffer', bodyLimit: 12 * 1_048_576 }, (_req, body, done) => done(null, body));
   app.setErrorHandler((err: unknown, req, reply) => {
     if (err instanceof AppError) return reply.status(err.status).send({ message: err.message, fields: err.fields });
     const status = (err as { statusCode?: number }).statusCode ?? 500;
@@ -67,6 +72,7 @@ export async function buildApp(db: Db, cfg: Config, opt: { logger?: boolean; res
   registerRoles(app, db); registerUnits(app, db); registerCatalogs(app, db); registerActivity(app, db); registerNotices(app, db);
   registerDutySetup(app, db); registerDutyWeeks(app, db, conf); registerDutyChanges(app, db, conf); registerAway(app, db, conf); registerDutyPrint(app, db, conf);
   registerTimeMonths(app, db, conf); registerTimeMarks(app, db, conf); registerTimeSetup(app, db); registerTimePrint(app, db, conf);
+  registerClaims(app, db, conf); registerClaimImport(app, db); registerIcd(app, db);
   registerAssetSetup(app, db); registerAssetReports(app, db, conf); registerAssets(app, db); registerVouchers(app, db, conf); registerStocktakes(app, db, conf); registerWear(app, db); registerAssetPrint(app, db, conf);
 
   const web = existsSync(cfg.webDist);

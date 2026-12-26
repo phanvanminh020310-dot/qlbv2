@@ -2,7 +2,7 @@ import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { Outlet, RouterProvider, createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect, useRouterState } from '@tanstack/react-router';
 import { StrictMode, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ActivityQuery, AssetQuery, CatalogName, Day, Month, PeopleQuery, VoucherQuery } from '@qlbs/contracts';
+import { ActivityQuery, AssetQuery, CatalogName, ClaimQuery, Day, IcdQuery, Month, PeopleQuery, VoucherQuery } from '@qlbs/contracts';
 import { Shell } from './components/shell.tsx';
 import { Failed, Loading } from './components/ui.tsx';
 import { brandingQuery, meQuery, queryClient } from './lib/api.ts';
@@ -37,6 +37,9 @@ const WearPage = lazyRouteComponent(() => import('./pages/asset/wear.tsx'), 'Wea
 const AssetReportsPage = lazyRouteComponent(() => import('./pages/asset/reports.tsx'), 'AssetReportsPage');
 const AssetSetupPage = lazyRouteComponent(() => import('./pages/asset/setup.tsx'), 'AssetSetupPage');
 const TagPage = lazyRouteComponent(() => import('./pages/asset/tag.tsx'), 'TagPage');
+const ClaimsPage = lazyRouteComponent(() => import('./pages/claim/list.tsx'), 'ClaimsPage');
+const BatchesPage = lazyRouteComponent(() => import('./pages/claim/batches.tsx'), 'BatchesPage');
+const IcdPage = lazyRouteComponent(() => import('./pages/claim/icd.tsx'), 'IcdPage');
 /** Hồ sơ đang mở trong khung bên, nằm trên địa chỉ để gửi cho người khác được. */
 const opened = (s: Record<string, unknown>): { mo?: number } => { const n = Number(s.mo); return Number.isInteger(n) && n > 0 ? { mo: n } : {}; };
 /** Vào thẳng địa chỉ mà chưa có quyền thì hiện lời giải thích thay vì trang lỗi. */
@@ -70,6 +73,9 @@ const routes = root.addChildren([login, shell.addChildren([
   createRoute({ getParentRoute: () => shell, path: '/tai-san', component: guard(AssetsPage), validateSearch: (s: Record<string, unknown>): AssetQuery & { mo?: number } => ({ ...AssetQuery.catch(AssetQuery.parse({})).parse(s), ...opened(s) }) }),
   createRoute({ getParentRoute: () => shell, path: '/tai-san/chung-tu', component: guard(VouchersPage), validateSearch: (s: Record<string, unknown>): VoucherQuery & { mo?: number } => ({ ...VoucherQuery.catch(VoucherQuery.parse({})).parse(s), ...opened(s) }) }),
   // Người trong tổ kiểm kê không cần quyền tài sản; máy chủ tự lọc đợt nào thấy được.
+  createRoute({ getParentRoute: () => shell, path: '/bhyt', component: guard(ClaimsPage), validateSearch: (s: Record<string, unknown>): ClaimQuery & { mo?: number } => ({ ...ClaimQuery.catch(ClaimQuery.parse({})).parse(s), ...opened(s) }) }),
+  createRoute({ getParentRoute: () => shell, path: '/bhyt/dot', component: guard(BatchesPage) }),
+  createRoute({ getParentRoute: () => shell, path: '/bhyt/icd', component: guard(IcdPage), validateSearch: (s: Record<string, unknown>): IcdQuery & { mo?: number } => ({ ...IcdQuery.catch(IcdQuery.parse({})).parse(s), ...opened(s) }) }),
   createRoute({ getParentRoute: () => shell, path: '/tai-san/kiem-ke', component: TakesPage }),
   createRoute({ getParentRoute: () => shell, path: '/tai-san/kiem-ke/$id', component: TakePage }),
   createRoute({ getParentRoute: () => shell, path: '/tai-san/kiem-ke/$id/quet', component: ScanPage }),

@@ -13,6 +13,7 @@ import type { Tx } from '../lib/db.ts';
 import { AppError, parse } from '../lib/errors.ts';
 import { holdersOf, notify } from '../lib/notices.ts';
 import { within } from '../lib/reach.ts';
+import { cellText } from '../lib/sheet.ts';
 import { plain } from '../lib/text.ts';
 import { sendFile, toPdf } from '../print/pdf.ts';
 import { headOf, tableDoc, tableXlsx, type Cell, type Column } from '../print/table.ts';
@@ -69,7 +70,6 @@ const FIELDS = {
 } satisfies Record<string, Field>;
 type Key = keyof typeof FIELDS;
 const KEYS = Object.keys(FIELDS) as Key[], F = FIELDS as Record<Key, Field>, tidy = (x: string) => plain(x).replace(/\s+/g, ' ').trim();
-const cellText = (v: ExcelJS.CellValue): string => { if (v == null) return ''; if (v instanceof Date) return v.toISOString().slice(0, 10); if (typeof v === 'object') return 'richText' in v ? v.richText.map((r) => r.text).join('') : 'result' in v ? cellText(v.result as ExcelJS.CellValue) : 'text' in v ? String(v.text) : ''; return String(v).trim(); };
 const asDay = (x: string) => { const l = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(x), day = l ? `${l[3]}-${l[2]!.padStart(2, '0')}-${l[1]!.padStart(2, '0')}` : /^\d{4}$/.test(x) ? `${x}-01-01` : x.slice(0, 10); if (!/^\d{4}-\d\d-\d\d$/.test(day) || Number.isNaN(Date.parse(day))) throw new AppError(400, `"${x}" không phải ngày`); return day; };
 const asNumber = (x: string, whole: boolean) => { const y = x.replace(/[\s₫đ%]/gi, ''), n = Number((whole ? y.replace(/[.,](?=\d{3}(\D|$))/g, '') : y).replace(',', '.')); if (!Number.isFinite(n)) throw new AppError(400, `"${x}" không phải số`); return whole ? Math.round(n * 100) / 100 : n; };
 class Undo extends Error {}
@@ -87,7 +87,6 @@ export function registerAssetReports(app: FastifyInstance, db: Db, conf: Setting
     return sendFile(reply, 'xlsx', `Tài sản ${viDay(today()).replaceAll('/', '-')}`, await tableXlsx({ title: 'Danh sách tài sản', note: `${rows.length.toLocaleString('vi-VN')} tài sản, ngày ${viDay(today())}`, rows, total: {}, columns: [...keys.map((k) => col(k, F[k].label, F[k].width, F[k].type)), col('status', 'Trạng thái', 14), ...(money ? [col('worn', 'Hao mòn luỹ kế', 16, 'money'), col('left', 'Giá trị còn lại', 16, 'money')] : []), ...fields.map((f) => col(`x.${f.key}`, f.label, 18))] }, headOf(await conf.all())));
   });
 
-  app.addContentTypeParser('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', { parseAs: 'buffer', bodyLimit: 12 * 1_048_576 }, (_req, body, done) => done(null, body));
   const ImportQuery = z.object({ bookId: z.coerce.number().int().positive(), save: z.enum(['0', '1']).default('0') });
   /** Nhập từ Excel. Xem thử chạy đúng các bước thật rồi huỷ, nên thấy gì là được vậy. */
   app.post('/api/assets/import', { preHandler: need('asset.edit'), bodyLimit: 12 * 1_048_576 }, async (req): Promise<ImportResult> => {

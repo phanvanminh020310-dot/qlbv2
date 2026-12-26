@@ -26,9 +26,9 @@ export const NAV: NavModule[] = [
     { to: '/tai-san/bao-cao', label: 'Báo cáo', need: ['asset.edit', 'asset.approve', 'asset.finance'], ready: true },
     { to: '/tai-san/thiet-lap', label: 'Sổ, nhóm, vị trí', need: ['asset.setup'], ready: true, setup: true }] },
   { id: 'bhyt', label: 'BHYT', icon: ShieldPlus, about: 'Lỗi giám định được giao và đối chiếu', items: [
-    { to: '/bhyt', label: 'Lỗi cần sửa', need: ['claim.fix'] },
-    { to: '/bhyt/dot', label: 'Đợt giám định', need: ['claim.run'] },
-    { to: '/bhyt/icd', label: 'Mã bệnh ICD-10', need: ['claim.fix', 'icd.edit'] }] },
+    { to: '/bhyt', label: 'Lỗi cần sửa', need: ['claim.fix', 'claim.run'], ready: true },
+    { to: '/bhyt/dot', label: 'Đợt giám định', need: ['claim.run'], ready: true },
+    { to: '/bhyt/icd', label: 'Mã bệnh ICD-10', need: ['claim.fix', 'icd.edit'], ready: true }] },
   { id: 'benh-an', label: 'Bệnh án', icon: FileHeart, about: 'Phiếu đề nghị sửa hồ sơ và các bước ký', items: [
     { to: '/benh-an', label: 'Phiếu sửa hồ sơ' },
     { to: '/benh-an/quy-trinh', label: 'Quy trình ký', need: ['record.setup'], setup: true }] },
