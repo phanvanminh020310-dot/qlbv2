@@ -21,6 +21,7 @@
 }
 @theme inline {
   --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --text-xs: 0.75rem; --text-sm: 0.8125rem; --text-base: 0.9375rem; --text-lg: 1.125rem; --text-xl: 1.375rem; --text-2xl: 1.75rem;
   --font-hep: 'IBM Plex Sans Condensed', 'IBM Plex Sans', sans-serif;
   --color-nen: var(--nen); --color-mat: var(--mat); --color-mat2: var(--mat2); --color-chim: var(--chim); --color-chu: var(--chu); --color-mo: var(--mo);
   --color-vien: var(--vien); --color-vien-o: var(--vien-o); --color-chinh: var(--chinh); --color-chinh-dam: var(--chinh-dam); --color-chinh-nhat: var(--chinh-nhat); --color-chinh-chu: var(--chinh-chu);
@@ -28,8 +29,9 @@
   --color-thanh: var(--thanh); --color-thanh-chu: var(--thanh-chu);
 }
 @layer base {
+  * { scrollbar-width: thin; scrollbar-color: var(--vien-o) transparent; }
   html { -webkit-text-size-adjust: 100%; }
-  body { @apply bg-nen text-chu font-sans text-[0.9375rem] leading-snug antialiased; font-variant-numeric: tabular-nums; }
+  body { @apply bg-nen text-chu font-sans text-base leading-snug antialiased; font-variant-numeric: tabular-nums; }
   button:not(:disabled), summary, select { cursor: pointer; }
   :focus-visible { outline: 2px solid var(--chinh); outline-offset: 2px; }
   /* Dưới 16px thì iPhone tự phóng to trang khi chạm vào ô nhập. */
@@ -38,3 +40,7 @@
 }
 @utility cuon-an { scrollbar-width: none; &::-webkit-scrollbar { display: none; } }
 @utility le-trang { padding-inline: max(0.75rem, env(safe-area-inset-left)); @variant lg { padding-inline: 1.5rem; } }
+
+@utility khoi { border: 1px solid var(--vien); border-radius: 0.625rem; background: var(--mat); overflow: clip; }
+@utility vao-nhe { animation: vao-nhe 160ms ease-out; }
+@keyframes vao-nhe { from { opacity: 0; transform: translateX(0.75rem); } }

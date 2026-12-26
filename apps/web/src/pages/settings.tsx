@@ -2,13 +2,12 @@ import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import type { SettingItem } from '@qlbs/contracts';
 import { Alert, Button, Check, Done, Failed, Field, Loading, PageHeader, buttonClass } from '../components/ui.tsx';
-import { HttpError, api, brandingQuery, meQuery, refresh, settingsQuery } from '../lib/api.ts';
+import { HttpError, api, brandingQuery, refresh, settingsQuery } from '../lib/api.ts';
 import { groupBy } from '../lib/labels.ts';
-import { can } from '../lib/nav.ts';
 
 export function SettingsPage() {
-  const me = useSuspenseQuery(meQuery).data!, brand = useSuspenseQuery(brandingQuery).data, { data, error, refetch } = useQuery(settingsQuery);
-  const [v, setV] = useState<Record<string, SettingItem['value']>>({}), [err, setErr] = useState<Record<string, string>>({}), edit = can(me, 'setting.update');
+  const brand = useSuspenseQuery(brandingQuery).data, { data, error, refetch } = useQuery(settingsQuery);
+  const [v, setV] = useState<Record<string, SettingItem['value']>>({}), [err, setErr] = useState<Record<string, string>>({});
   const changed = Object.fromEntries(Object.entries(v).filter(([k, x]) => data?.find((s) => s.key === k)?.value !== x)), n = Object.keys(changed).length;
   const save = useMutation({ mutationFn: () => api(null, '/settings', { values: changed }, 'PUT') as Promise<{ message: string }>, onError: (e) => { if (e instanceof HttpError) setErr(e.fields); }, onSuccess: async () => { setErr({}); await refresh('settings', 'branding'); setV({}); } });
   useEffect(() => { if (!n) return; const h = (e: BeforeUnloadEvent) => e.preventDefault(); addEventListener('beforeunload', h); return () => removeEventListener('beforeunload', h); }, [n]);
@@ -19,10 +18,9 @@ export function SettingsPage() {
   return (
     <form noValidate className="flex flex-1 flex-col gap-3.5" onSubmit={(e) => { e.preventDefault(); if (n) save.mutate(); }}>
       <PageHeader title="Cấu hình" />
-      {!edit && <p className="rounded-[5px] bg-chim px-3.5 py-2.5">Bạn chưa được cấp quyền sửa nên chỉ xem được cấu hình.</p>}
-      <fieldset disabled={!edit || save.isPending} className="flex flex-col gap-4">
+      <fieldset disabled={save.isPending} className="flex flex-col gap-4">
         {groupBy(data, (s) => s.group).map(([g, items]) => (
-          <section key={g} className="border border-vien bg-mat p-4 lg:grid lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-6 lg:p-5"><h2 className="mb-3 text-base font-semibold">{g}</h2>
+          <section key={g} className="khoi p-4 lg:grid lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-6 lg:p-5"><h2 className="mb-3 text-base font-semibold">{g}</h2>
             <div className="grid max-w-3xl items-start gap-4 sm:grid-cols-2">{items.map((s) => {
               const x = v[s.key] ?? s.value;
               if (s.type === 'boolean') return <div key={s.key} className="sm:col-span-2"><Check label={s.label} note={s.hint} checked={x === true} onChange={(e) => put(s.key, e.target.checked)} /></div>;
@@ -32,7 +30,7 @@ export function SettingsPage() {
           </section>))}
       </fieldset>
       {save.isSuccess && !n && <Done>{save.data.message}</Done>}
-      {n > 0 && <section aria-label="Thay đổi chưa lưu" className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-20 mt-auto flex flex-wrap items-center gap-3 rounded-lg bg-thanh px-4 py-2.5 text-white lg:bottom-3"><p role="status" className="font-semibold">{n} mục chưa lưu</p><div className="ml-auto flex gap-1.5"><Button kind="dock" onClick={() => { setV({}); setErr({}); save.reset(); }}>Bỏ thay đổi</Button><Button type="submit" kind="primary" busy={save.isPending}>Lưu cấu hình</Button></div>{save.error && <div className="w-full"><Alert>{save.error.message}</Alert></div>}</section>}
+      {n > 0 && <section aria-label="Thay đổi chưa lưu" className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-20 mt-auto flex flex-wrap items-center gap-3 rounded-[0.875rem] bg-thanh px-4 py-2.5 text-white lg:bottom-3"><p role="status" className="font-semibold">{n} mục chưa lưu</p><div className="ml-auto flex gap-1.5"><Button kind="dock" onClick={() => { setV({}); setErr({}); save.reset(); }}>Bỏ thay đổi</Button><Button type="submit" kind="primary" busy={save.isPending}>Lưu cấu hình</Button></div>{save.error && <div className="w-full"><Alert>{save.error.message}</Alert></div>}</section>}
     </form>
   );
 }

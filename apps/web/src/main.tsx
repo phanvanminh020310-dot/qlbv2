@@ -2,7 +2,7 @@ import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { Outlet, RouterProvider, createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect, useRouterState } from '@tanstack/react-router';
 import { StrictMode, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
-import { AuditQuery, CatalogName, UserQuery } from '@qlbs/contracts';
+import { ActivityQuery, CatalogName, PeopleQuery } from '@qlbs/contracts';
 import { Shell } from './components/shell.tsx';
 import { Failed, Loading } from './components/ui.tsx';
 import { brandingQuery, meQuery, queryClient } from './lib/api.ts';
@@ -13,11 +13,11 @@ import { PendingPage } from './pages/pending.tsx';
 import './styles.css';
 
 const AccountPage = lazyRouteComponent(() => import('./pages/account.tsx'), 'AccountPage');
-const UsersPage = lazyRouteComponent(() => import('./pages/users.tsx'), 'UsersPage');
-const DepartmentsPage = lazyRouteComponent(() => import('./pages/departments.tsx'), 'DepartmentsPage');
+const PeoplePage = lazyRouteComponent(() => import('./pages/people.tsx'), 'PeoplePage');
+const UnitsPage = lazyRouteComponent(() => import('./pages/units.tsx'), 'UnitsPage');
 const RolesPage = lazyRouteComponent(() => import('./pages/roles.tsx'), 'RolesPage');
 const CatalogsPage = lazyRouteComponent(() => import('./pages/catalogs.tsx'), 'CatalogsPage');
-const AuditPage = lazyRouteComponent(() => import('./pages/audit.tsx'), 'AuditPage');
+const ActivitiesPage = lazyRouteComponent(() => import('./pages/activities.tsx'), 'ActivitiesPage');
 const SettingsPage = lazyRouteComponent(() => import('./pages/settings.tsx'), 'SettingsPage');
 const BackupsPage = lazyRouteComponent(() => import('./pages/backups.tsx'), 'BackupsPage');
 /** Vào thẳng địa chỉ mà chưa có quyền thì hiện lời giải thích thay vì trang lỗi. */
@@ -41,11 +41,11 @@ const shell = createRoute({
 const routes = root.addChildren([login, shell.addChildren([
   createRoute({ getParentRoute: () => shell, path: '/', component: HomePage }),
   createRoute({ getParentRoute: () => shell, path: '/tai-khoan', component: AccountPage }),
-  createRoute({ getParentRoute: () => shell, path: '/quan-tri/nguoi-dung', component: guard(UsersPage), validateSearch: (s: Record<string, unknown>): UserQuery => UserQuery.catch(UserQuery.parse({})).parse(s) }),
-  createRoute({ getParentRoute: () => shell, path: '/quan-tri/khoa-phong', component: guard(DepartmentsPage) }),
+  createRoute({ getParentRoute: () => shell, path: '/quan-tri/nhan-su', component: guard(PeoplePage), validateSearch: (s: Record<string, unknown>): PeopleQuery & { nguoi?: number } => ({ ...PeopleQuery.catch(PeopleQuery.parse({})).parse(s), ...(Number.isInteger(s.nguoi) && Number(s.nguoi) > 0 ? { nguoi: Number(s.nguoi) } : {}) }) }),
+  createRoute({ getParentRoute: () => shell, path: '/quan-tri/don-vi', component: guard(UnitsPage) }),
   createRoute({ getParentRoute: () => shell, path: '/quan-tri/vai-tro', component: guard(RolesPage) }),
   createRoute({ getParentRoute: () => shell, path: '/quan-tri/danh-muc', component: guard(CatalogsPage), validateSearch: (s: Record<string, unknown>): { muc?: CatalogName } => { const m = CatalogName.safeParse(s.muc); return m.success ? { muc: m.data } : {}; } }),
-  createRoute({ getParentRoute: () => shell, path: '/quan-tri/nhat-ky', component: guard(AuditPage), validateSearch: (s: Record<string, unknown>): AuditQuery => AuditQuery.catch(AuditQuery.parse({})).parse(s) }),
+  createRoute({ getParentRoute: () => shell, path: '/quan-tri/nhat-ky', component: guard(ActivitiesPage), validateSearch: (s: Record<string, unknown>): ActivityQuery => ActivityQuery.catch(ActivityQuery.parse({})).parse(s) }),
   createRoute({ getParentRoute: () => shell, path: '/quan-tri/cau-hinh', component: guard(SettingsPage) }),
   createRoute({ getParentRoute: () => shell, path: '/quan-tri/sao-luu', component: guard(BackupsPage) }),
   createRoute({ getParentRoute: () => shell, path: '$', component: PendingPage }),

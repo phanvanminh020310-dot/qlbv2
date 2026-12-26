@@ -1,64 +1,53 @@
-import { BarChart3, Boxes, CalendarDays, ClipboardList, Clock, FileHeart, Home, ListTodo, Settings, ShieldPlus, type LucideIcon } from 'lucide-react';
+import { BarChart3, Boxes, CalendarDays, Clock, FileHeart, Home, ListTodo, Settings, ShieldPlus, type LucideIcon } from 'lucide-react';
 import type { Me } from '@qlbs/contracts';
+import type { Permission } from '@qlbs/rules';
 
-/** `need`: có một trong các quyền là thấy. `ready`: đã làm xong ở bản mới. `setup`: mục thiết lập, xếp sau vạch ngăn. */
-export interface NavItem { to: string; label: string; need?: string[]; ready?: boolean; setup?: boolean }
+/** `need`: có một trong các quyền là thấy; không khai thì ai cũng thấy. `ready`: đã làm xong. `setup`: mục thiết lập, xếp sau vạch ngăn. */
+export interface NavItem { to: string; label: string; need?: Permission[]; ready?: boolean; setup?: boolean }
 export interface NavModule { id: string; label: string; icon: LucideIcon; about: string; items: NavItem[] }
-const BHYT = ['bhyt.view', 'bhyt.manage', 'bhyt.doctor', 'bhyt.assign', 'bhyt.reconcile'];
 
 export const NAV: NavModule[] = [
-  { id: 'tong-quan', label: 'Tổng quan', icon: Home, about: '', items: [{ to: '/', label: 'Tổng quan', ready: true }] },
-  { id: 'lich-kham', label: 'Lịch khám', icon: CalendarDays, about: 'Xếp bác sĩ, đổi lịch, lịch học cán bộ', items: [
-    { to: '/lich-kham', label: 'Lịch bác sĩ khám', need: ['duty.view'] },
-    { to: '/lich-kham/cua-toi', label: 'Lịch khám của tôi', need: ['duty.view'] },
-    { to: '/lich-kham/lich-hoc', label: 'Lịch học cán bộ', need: ['staff-learning.view'] },
-    { to: '/lich-kham/theo-doi', label: 'Theo dõi ca khám', need: ['duty.manage', 'duty.manage-all'] },
-    { to: '/lich-kham/yeu-cau', label: 'Yêu cầu đổi lịch', need: ['duty.manage', 'duty.manage-all', 'duty.swap.approve'] },
-    { to: '/lich-kham/ky', label: 'Kỳ lịch khám', need: ['duty.period.manage'], setup: true },
-    { to: '/lich-kham/danh-muc', label: 'Danh mục', need: ['duty.catalog.manage'], setup: true }] },
-  { id: 'cham-cong', label: 'Chấm công', icon: Clock, about: 'Trực, nghỉ bù, phép và công tác theo tháng', items: [
-    { to: '/cham-cong', label: 'Bảng chấm công', need: ['duty-attendance.view'] },
-    { to: '/cham-cong/khai-bao', label: 'Khai báo, quy ước', need: ['duty-attendance.catalog.manage'], setup: true }] },
-  { id: 'tai-san', label: 'Tài sản', icon: Boxes, about: 'Danh sách, chứng từ, kiểm kê, hao mòn', items: [
+  { id: 'hom-nay', label: 'Hôm nay', icon: Home, about: '', items: [{ to: '/', label: 'Hôm nay', ready: true }] },
+  { id: 'lich-kham', label: 'Lịch khám', icon: CalendarDays, about: 'Bác sĩ ngồi phòng khám theo tuần, ai vắng, ai đi học', items: [
+    { to: '/lich-kham', label: 'Lịch tuần' },
+    { to: '/lich-kham/vang-mat', label: 'Vắng mặt, lịch học' },
+    { to: '/lich-kham/doi-lich', label: 'Đổi lịch' },
+    { to: '/lich-kham/phong-ca', label: 'Phòng và ca', need: ['duty.run'], setup: true }] },
+  { id: 'cham-cong', label: 'Chấm công', icon: Clock, about: 'Bảng công tháng, trực, nghỉ bù, phép', items: [
+    { to: '/cham-cong', label: 'Bảng công tháng', need: ['time.view', 'time.edit'] },
+    { to: '/cham-cong/cua-toi', label: 'Công của tôi' },
+    { to: '/cham-cong/thiet-lap', label: 'Ký hiệu, khoá tháng', need: ['time.setup'], setup: true }] },
+  { id: 'tai-san', label: 'Tài sản', icon: Boxes, about: 'Sổ tài sản, chứng từ, kiểm kê, bảo dưỡng', items: [
     { to: '/tai-san', label: 'Danh sách', need: ['asset.view'] },
-    { to: '/tai-san/quet-ma', label: 'Quét mã', need: ['asset.view'] },
-    { to: '/tai-san/chung-tu', label: 'Chứng từ', need: ['asset.transaction.view'] },
-    { to: '/tai-san/kiem-ke', label: 'Kiểm kê', need: ['asset.inventory.view'] },
-    { to: '/tai-san/bao-tri', label: 'Bảo trì, kiểm định', need: ['asset.view'] },
-    { to: '/tai-san/hao-mon', label: 'Hao mòn', need: ['asset.depreciation.view'] },
-    { to: '/tai-san/bao-cao', label: 'Báo cáo', need: ['asset.report.view'] },
-    { to: '/tai-san/in-tem', label: 'In tem', need: ['asset.label.print'] },
-    { to: '/tai-san/danh-muc', label: 'Danh mục', need: ['asset.catalog.view'], setup: true },
-    { to: '/tai-san/so', label: 'Sổ quản lý', need: ['asset.catalog.view'], setup: true }] },
-  { id: 'cong-viec', label: 'Công việc', icon: ListTodo, about: 'Giao việc, theo dõi hạn và tiến độ', items: [
-    { to: '/cong-viec', label: 'Danh sách' }, { to: '/cong-viec/kanban', label: 'Bảng Kanban' }, { to: '/cong-viec/lich', label: 'Lịch' }, { to: '/cong-viec/du-an', label: 'Dự án' },
-    { to: '/cong-viec/khoi-luong', label: 'Khối lượng', need: ['task.assign', 'task.manage', 'task.report'] },
-    { to: '/cong-viec/bao-cao', label: 'Hiệu suất', need: ['task.report'] },
-    { to: '/cong-viec/mau', label: 'Mẫu công việc', need: ['task.assign'], setup: true }] },
-  { id: 'benh-an', label: 'Bệnh án', icon: FileHeart, about: 'Phiếu đề nghị sửa hồ sơ và quy trình ký', items: [
-    { to: '/benh-an', label: 'Phiếu đề nghị sửa', need: ['hsba.request.view'] },
-    { to: '/benh-an/tao', label: 'Tạo phiếu', need: ['hsba.request.create'] },
-    { to: '/benh-an/quy-trinh', label: 'Quy trình ký', need: ['hsba.workflow.view'], setup: true }] },
-  { id: 'bhyt', label: 'BHYT', icon: ShieldPlus, about: 'Phiên kiểm tra và danh sách ca bảo hiểm', items: [
-    { to: '/bhyt', label: 'Phiên làm việc', need: BHYT }, { to: '/bhyt/ca', label: 'Danh sách ca', need: BHYT }] },
+    { to: '/tai-san/chung-tu', label: 'Chứng từ', need: ['asset.view'] },
+    { to: '/tai-san/kiem-ke', label: 'Kiểm kê', need: ['asset.view', 'asset.count'] },
+    { to: '/tai-san/bao-duong', label: 'Bảo dưỡng', need: ['asset.view'] },
+    { to: '/tai-san/hao-mon', label: 'Hao mòn', need: ['asset.finance'] },
+    { to: '/tai-san/thiet-lap', label: 'Sổ, nhóm, vị trí', need: ['asset.setup'], setup: true }] },
+  { id: 'bhyt', label: 'BHYT', icon: ShieldPlus, about: 'Lỗi giám định được giao và đối chiếu', items: [
+    { to: '/bhyt', label: 'Lỗi cần sửa', need: ['claim.fix'] },
+    { to: '/bhyt/dot', label: 'Đợt giám định', need: ['claim.run'] },
+    { to: '/bhyt/icd', label: 'Mã bệnh ICD-10', need: ['claim.fix', 'icd.edit'] }] },
+  { id: 'benh-an', label: 'Bệnh án', icon: FileHeart, about: 'Phiếu đề nghị sửa hồ sơ và các bước ký', items: [
+    { to: '/benh-an', label: 'Phiếu sửa hồ sơ' },
+    { to: '/benh-an/quy-trinh', label: 'Quy trình ký', need: ['record.setup'], setup: true }] },
+  { id: 'cong-viec', label: 'Công việc', icon: ListTodo, about: 'Việc được giao và việc mình giao', items: [{ to: '/cong-viec', label: 'Công việc' }] },
   { id: 'bao-cao', label: 'Báo cáo', icon: BarChart3, about: 'Báo cáo tuần của khoa và quân số hằng ngày', items: [
-    { to: '/bao-cao', label: 'Báo cáo tuần', need: ['report.view.view'] },
-    { to: '/bao-cao/nhap', label: 'Nhập số liệu', need: ['report.entry.view'] },
-    { to: '/bao-cao/tong-hop', label: 'Tổng hợp toàn viện', need: ['report.summary.view'] },
-    { to: '/bao-cao/quan-so', label: 'Quân số hằng ngày', need: ['daily-strength.entry.view', 'daily-strength.entry.edit', 'daily-strength.summary.view'] },
-    { to: '/bao-cao/mau', label: 'Mẫu báo cáo', need: ['report.template.view'], setup: true }] },
-  { id: 'quan-tri', label: 'Quản trị', icon: Settings, about: 'Người dùng, khoa phòng, quyền, sao lưu', items: [
-    { to: '/quan-tri/nguoi-dung', label: 'Người dùng', need: ['user.view'], ready: true },
-    { to: '/quan-tri/khoa-phong', label: 'Khoa phòng', need: ['department.view'], ready: true },
-    { to: '/quan-tri/vai-tro', label: 'Vai trò và quyền', need: ['role.view'], ready: true },
-    { to: '/quan-tri/nhat-ky', label: 'Nhật ký', need: ['audit.log.view'], ready: true },
-    { to: '/quan-tri/mau-in', label: 'Mẫu in', need: ['print.template.view'] },
-    { to: '/quan-tri/danh-muc', label: 'Danh mục chung', need: ['job_title.view', 'management_position.view', 'employee_type.view'], ready: true, setup: true },
-    { to: '/quan-tri/sao-luu', label: 'Sao lưu', need: ['backup.view'], ready: true, setup: true },
-    { to: '/quan-tri/cau-hinh', label: 'Cấu hình', need: ['setting.view'], ready: true, setup: true }] },
+    { to: '/bao-cao', label: 'Báo cáo tuần', need: ['report.view', 'report.enter'] },
+    { to: '/bao-cao/quan-so', label: 'Quân số', need: ['headcount.enter', 'headcount.close'] },
+    { to: '/bao-cao/mau', label: 'Mẫu báo cáo', need: ['report.setup'], setup: true }] },
+  { id: 'quan-tri', label: 'Quản trị', icon: Settings, about: 'Nhân sự, tài khoản, đơn vị, sao lưu', items: [
+    { to: '/quan-tri/nhan-su', label: 'Nhân sự', need: ['people.view'], ready: true },
+    { to: '/quan-tri/don-vi', label: 'Đơn vị', need: ['org.edit', 'people.view'], ready: true },
+    { to: '/quan-tri/vai-tro', label: 'Vai trò', need: ['role.edit', 'people.grant'], ready: true },
+    { to: '/quan-tri/nhat-ky', label: 'Nhật ký', need: ['audit.view'], ready: true },
+    { to: '/quan-tri/mau-in', label: 'Mẫu in', need: ['print.setup'], setup: true },
+    { to: '/quan-tri/danh-muc', label: 'Danh mục', need: ['org.edit'], ready: true, setup: true },
+    { to: '/quan-tri/cau-hinh', label: 'Cấu hình', need: ['settings.edit'], ready: true, setup: true },
+    { to: '/quan-tri/sao-luu', label: 'Sao lưu', need: ['backup.run', 'backup.restore'], ready: true, setup: true }] },
 ];
-export const can = (me: Me, code: string) => me.isSuperAdmin || me.permissions.includes(code);
-export const canSee = (me: Me, i: NavItem) => !i.need || me.isSuperAdmin || i.need.some((c) => me.permissions.includes(c));
+export const can = (me: Me, p: Permission) => me.access[p] !== undefined;
+export const canSee = (me: Me, i: NavItem) => !i.need || i.need.some((p) => can(me, p));
 export const navFor = (me: Me) => NAV.map((m) => ({ ...m, items: m.items.filter((i) => canSee(me, i)) })).filter((m) => m.items.length);
 export function locate(path: string) {
   const p = path.replace(/\/+$/, '') || '/';
@@ -66,3 +55,5 @@ export function locate(path: string) {
   return null;
 }
 export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase();
+/** Mọi từ gõ vào đều phải có, không cần liền nhau. Giống cách máy chủ tìm. */
+export const matches = (text: string, q: string) => { const t = fold(text); return fold(q).split(/\s+/).every((w) => t.includes(w)); };
