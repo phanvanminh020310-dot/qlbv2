@@ -1,0 +1,44 @@
+# Mọi giá trị riêng của từng máy nằm trong .env (trien-khai/cai-dat.sh tự tạo).
+name: ${QLBS_TEN:-qlbs-moi}
+services:
+  csdl:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: qlbs
+      POSTGRES_DB: qlbs
+      POSTGRES_PASSWORD: ${CSDL_MAT_KHAU:?Chạy trien-khai/cai-dat.sh trước}
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale-provider=icu --icu-locale=vi-VN --locale=C.UTF-8 --data-checksums
+      TZ: Asia/Ho_Chi_Minh
+    command: postgres -c shared_buffers=160MB -c effective_cache_size=512MB -c work_mem=8MB -c maintenance_work_mem=64MB -c max_connections=40 -c log_min_duration_statement=1000
+    volumes: ["csdl:/var/lib/postgresql"]
+    shm_size: 128m
+    mem_limit: 640m
+    stop_grace_period: 60s
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U qlbs -d postgres"], interval: 10s, timeout: 5s, retries: 6, start_period: 60s, start_interval: 2s }
+    logging: &log { driver: json-file, options: { max-size: 10m, max-file: "5" } }
+    networks: [trong]
+  app:
+    image: qlbs-moi:${QLBS_BAN:-moi-nhat}
+    build: .
+    restart: unless-stopped
+    init: true
+    depends_on: { csdl: { condition: service_healthy } }
+    environment:
+      DATABASE_URL: postgres://qlbs:${CSDL_MAT_KHAU}@csdl:5432/qlbs
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      TRUST_PROXY: ${TRUST_PROXY:-}
+    ports: ["${QLBS_DIA_CHI:-127.0.0.1}:${QLBS_CONG:-4200}:4000"]
+    volumes: ["du-lieu:/du-lieu"]
+    read_only: true
+    tmpfs: ["/tmp:size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 640m
+    stop_grace_period: 20s
+    logging: *log
+    networks: [trong, ngoai]
+volumes: { csdl: {}, du-lieu: {} }
+networks:
+  trong: { internal: true }
+  ngoai: {}

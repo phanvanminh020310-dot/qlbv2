@@ -1,11 +1,11 @@
 import bcrypt from 'bcryptjs';
 import { buildApp } from '../src/app.ts';
-import { loadConfig } from '../src/config.ts';
+import { loadConfig, type Config } from '../src/config.ts';
 import { openDb } from '../src/db/client.ts';
 import * as t from '../src/db/schema.ts';
 
 export const PASSWORD = 'MatKhau#2026';
-export async function setup(env: NodeJS.ProcessEnv = {}) {
+export async function setup(env: NodeJS.ProcessEnv = {}, cfg: Partial<Config> = {}) {
   const { db, close } = await openDb('pglite:');
   const h = await bcrypt.hash(PASSWORD, 4);
   await db.insert(t.departments).values([{ id: 1, code: 'NOI', name: 'Khoa Nội' }, { id: 2, code: 'DUOC', name: 'Khoa Dược' }]);
@@ -20,7 +20,7 @@ export async function setup(env: NodeJS.ProcessEnv = {}) {
   await db.insert(t.permissions).values([{ id: 1, code: 'user.view', name: 'Xem', module: 'user', action: 'view' }, { id: 2, code: 'role.view', name: 'Xem', module: 'role', action: 'view' }]);
   await db.insert(t.rolePermissions).values([{ roleId: 2, permissionId: 1 }]);
   await db.insert(t.userRoles).values([{ userId: 1, roleId: 1 }, { userId: 2, roleId: 2 }, { userId: 5, roleId: 2 }]);
-  const app = await buildApp(db, { ...loadConfig(env), webDist: 'khong-co' });
+  const app = await buildApp(db, { ...loadConfig(env), webDist: 'khong-co', ...cfg });
   const login = async (username: string, password = PASSWORD) => {
     const r = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { username, password } });
     return { r, cookie: { qlbs_phien: r.cookies[0]?.value ?? '' } };

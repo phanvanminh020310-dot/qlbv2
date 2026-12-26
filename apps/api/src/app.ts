@@ -6,14 +6,23 @@ import { sql } from 'drizzle-orm';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { registerAuth } from './auth/plugin.ts';
 import { AuthService } from './auth/service.ts';
-import { registerBranding, version } from './branding/routes.ts';
+import { registerAudit } from './audit/routes.ts';
+import { registerBackup } from './backup/routes.ts';
+import { Backups } from './backup/service.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db/client.ts';
 import { AppError } from './lib/errors.ts';
-import { registerOrg } from './org/routes.ts';
+import { registerCatalogs } from './org/catalogs.ts';
+import { registerDepartments } from './org/departments.ts';
+import { registerRoles } from './org/roles.ts';
+import { registerUsers } from './org/users.ts';
+import { registerSettings } from './settings/routes.ts';
+import { Settings } from './settings/service.ts';
 
-export async function buildApp(db: Db, cfg: Config, logger = false): Promise<FastifyInstance> {
-  const app = Fastify({ logger, trustProxy: cfg.trustProxy, bodyLimit: 1_048_576 });
+export type App = FastifyInstance & { backups: Backups };
+const startedAt = new Date().toISOString();
+export async function buildApp(db: Db, cfg: Config, opt: { logger?: boolean; restart?: () => Promise<void> } = {}): Promise<App> {
+  const app = Fastify({ logger: opt.logger ?? false, trustProxy: cfg.trustProxy, bodyLimit: 1_048_576 });
   await app.register(cookie);
   await app.register(helmet, {
     contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'"], imgSrc: ["'self'", 'data:', 'blob:'], upgradeInsecureRequests: cfg.secureCookie ? [] : null } },
@@ -27,14 +36,17 @@ export async function buildApp(db: Db, cfg: Config, logger = false): Promise<Fas
     return reply.status(500).send({ message: 'Máy chủ gặp lỗi. Hãy thử lại, nếu vẫn lỗi thì báo phòng Công nghệ thông tin.' });
   });
 
-  app.get('/api/health', { config: { public: true } }, async () => { await db.execute(sql`select 1`); return { ok: true, version }; });
-  registerAuth(app, new AuthService(db, cfg), cfg);
-  registerBranding(app, db);
-  registerOrg(app, db);
+  app.get('/api/health', { config: { public: true } }, async () => { await db.execute(sql`select 1`); return { ok: true, version: cfg.version, startedAt }; });
+  const conf = new Settings(db), auth = new AuthService(db, cfg, conf);
+  const backups = new Backups(cfg, conf, { info: (m) => app.log.info(m), error: (e, m) => app.log.error(e, m) }, opt.restart ?? (async () => undefined));
+  registerBackup(app, db, auth, backups); // đứng trước để chặn được mọi yêu cầu trong lúc phục hồi
+  registerAuth(app, auth, cfg);
+  registerSettings(app, db, conf, cfg.version);
+  registerUsers(app, db, auth); registerRoles(app, db); registerDepartments(app, db); registerCatalogs(app, db); registerAudit(app, db);
 
   const web = existsSync(cfg.webDist);
   if (web) await app.register(serveStatic, { root: cfg.webDist, setHeaders: (res, path) => { res.header('cache-control', /[\\/]assets[\\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache'); } });
   app.setNotFoundHandler((req, reply) => web && req.method === 'GET' && !req.url.startsWith('/api/') && !req.url.startsWith('/assets/')
     ? reply.sendFile('index.html') : reply.status(404).send({ message: 'Không tìm thấy' }));
-  return app;
+  return Object.assign(app as FastifyInstance, { backups });
 }

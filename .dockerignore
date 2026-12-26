@@ -1,0 +1,11 @@
+**
+!package.json
+!package-lock.json
+!apps
+!packages
+!tools
+**/node_modules
+**/dist
+**/test
+**/*.test.ts
+apps/api/scripts/du-lieu-thu.ts

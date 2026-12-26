@@ -50,13 +50,14 @@ export const NAV: NavModule[] = [
   { id: 'quan-tri', label: 'Quản trị', icon: Settings, about: 'Người dùng, khoa phòng, quyền, sao lưu', items: [
     { to: '/quan-tri/nguoi-dung', label: 'Người dùng', need: ['user.view'], ready: true },
     { to: '/quan-tri/khoa-phong', label: 'Khoa phòng', need: ['department.view'], ready: true },
-    { to: '/quan-tri/vai-tro', label: 'Vai trò và quyền', need: ['role.view'] },
-    { to: '/quan-tri/nhat-ky', label: 'Nhật ký', need: ['audit.log.view'] },
+    { to: '/quan-tri/vai-tro', label: 'Vai trò và quyền', need: ['role.view'], ready: true },
+    { to: '/quan-tri/nhat-ky', label: 'Nhật ký', need: ['audit.log.view'], ready: true },
     { to: '/quan-tri/mau-in', label: 'Mẫu in', need: ['print.template.view'] },
-    { to: '/quan-tri/danh-muc', label: 'Danh mục chung', need: ['job_title.view', 'management_position.view', 'employee_type.view', 'bhyt.icd10.view'], setup: true },
-    { to: '/quan-tri/sao-luu', label: 'Sao lưu', need: ['backup.view'], setup: true },
-    { to: '/quan-tri/cau-hinh', label: 'Cấu hình', need: ['setting.view'], setup: true }] },
+    { to: '/quan-tri/danh-muc', label: 'Danh mục chung', need: ['job_title.view', 'management_position.view', 'employee_type.view'], ready: true, setup: true },
+    { to: '/quan-tri/sao-luu', label: 'Sao lưu', need: ['backup.view'], ready: true, setup: true },
+    { to: '/quan-tri/cau-hinh', label: 'Cấu hình', need: ['setting.view'], ready: true, setup: true }] },
 ];
+export const can = (me: Me, code: string) => me.isSuperAdmin || me.permissions.includes(code);
 export const canSee = (me: Me, i: NavItem) => !i.need || me.isSuperAdmin || i.need.some((c) => me.permissions.includes(c));
 export const navFor = (me: Me) => NAV.map((m) => ({ ...m, items: m.items.filter((i) => canSee(me, i)) })).filter((m) => m.items.length);
 export function locate(path: string) {

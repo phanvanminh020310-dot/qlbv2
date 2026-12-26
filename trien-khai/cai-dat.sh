@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Cài lần đầu: tạo mật khẩu ngẫu nhiên, dựng và bật phần mềm. Chạy lại không làm mất gì.
+source "$(dirname "$0")/chung.sh"
+if [ ! -f .env ]; then
+  ( umask 077; cat > .env <<ENV
+CSDL_MAT_KHAU=$(od -An -N24 -tx1 /dev/urandom | tr -d ' \n')
+QLBS_TEN=${QLBS_TEN:-qlbs-moi}
+QLBS_DIA_CHI=${QLBS_DIA_CHI:-127.0.0.1}
+QLBS_CONG=${QLBS_CONG:-4200}
+QLBS_BAN=${QLBS_BAN:-moi-nhat}
+# Đổi thành true khi đã có HTTPS.
+COOKIE_SECURE=false
+ENV
+  )
+  bao "Đã tạo .env với mật khẩu cơ sở dữ liệu ngẫu nhiên"
+fi
+bao "Dựng phần mềm"; docker compose build
+bao "Bật phần mềm"; docker compose up -d
+doi_khoe || { docker compose logs --tail 40 app; loi "Phần mềm chưa chạy được, xem nhật ký ở trên"; }
+bao "Xong. $(docker compose port app 4000)"

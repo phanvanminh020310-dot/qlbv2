@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomInt } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { and, count, desc, eq, gt, isNull, lt, ne, sql } from 'drizzle-orm';
 import type { ChangePasswordInput, LoginInput, Me, SessionItem } from '@qlbs/contracts';
@@ -7,17 +7,19 @@ import type { Config } from '../config.ts';
 import type { Db } from '../db/client.ts';
 import * as t from '../db/schema.ts';
 import { AppError } from '../lib/errors.ts';
+import type { Settings } from '../settings/service.ts';
 
 export interface Client { ip: string; userAgent: string }
 export interface Session { id: number; me: Me }
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 const DUMMY = bcrypt.hashSync('khong-dung', 10);
 const WRONG = 'Sai tên đăng nhập hoặc mật khẩu';
-const IP_LIMIT = 30;
+/** Cả bệnh viện có thể ra mạng bằng một địa chỉ, nên mức này phải rộng; từng tài khoản đã có khoá riêng. */
+const IP_LIMIT = 100;
 
 export class AuthService {
-  private readonly db: Db; private readonly cfg: Config;
-  constructor(db: Db, cfg: Config) { this.db = db; this.cfg = cfg; }
+  private readonly db: Db; private readonly cfg: Config; private readonly conf: Settings;
+  constructor(db: Db, cfg: Config, conf: Settings) { this.db = db; this.cfg = cfg; this.conf = conf; }
 
   async login(input: LoginInput, client: Client): Promise<{ token: string; expiresAt: Date }> {
     const since = new Date(Date.now() - 15 * 60_000);
@@ -50,7 +52,7 @@ export class AuthService {
     if (!user.active) { await log(false, 'Tài khoản đã khoá'); throw new AppError(403, 'Tài khoản đã bị khoá. Hãy liên hệ quản trị phần mềm.'); }
 
     const token = randomBytes(32).toString('base64url');
-    const expiresAt = new Date(Date.now() + this.cfg.sessionHours * 3_600_000);
+    const expiresAt = new Date(Date.now() + (await this.conf.get<number>('system.sessionHours')) * 3_600_000);
     await this.db.transaction(async (tx) => {
       await tx.delete(t.sessions).where(lt(t.sessions.expiresAt, new Date()));
       await tx.insert(t.sessions).values({ tokenHash: hash(token), userId: user.id, ip: client.ip.slice(0, 64), userAgent: client.userAgent.slice(0, 400), expiresAt });
@@ -71,35 +73,41 @@ export class AuthService {
     return { id: s.id, me };
   }
 
+  /** Quyền và phạm vi đang có hiệu lực. Trong giao dịch thì phải truyền `db` của giao dịch đó. */
+  async loadHolder(userId: number, db: Pick<Db, 'select' | 'selectDistinct'> = this.db) {
+    const [u] = await db.select({ d: t.users.departmentId }).from(t.users).where(eq(t.users.id, userId)).limit(1);
+    const [roles, granted, overrides, scopes, [scopeOverride]] = await Promise.all([
+      db.select({ code: t.roles.code, name: t.roles.name, scope: t.roles.dataScope }).from(t.userRoles)
+        .innerJoin(t.roles, eq(t.roles.id, t.userRoles.roleId)).where(and(eq(t.userRoles.userId, userId), eq(t.roles.active, true))).orderBy(t.roles.priority),
+      db.selectDistinct({ code: t.permissions.code }).from(t.userRoles)
+        .innerJoin(t.roles, and(eq(t.roles.id, t.userRoles.roleId), eq(t.roles.active, true)))
+        .innerJoin(t.rolePermissions, eq(t.rolePermissions.roleId, t.roles.id))
+        .innerJoin(t.permissions, eq(t.permissions.id, t.rolePermissions.permissionId)).where(eq(t.userRoles.userId, userId)),
+      db.select({ code: t.permissions.code, effect: t.userPermissionOverrides.effect, expiresAt: t.userPermissionOverrides.expiresAt })
+        .from(t.userPermissionOverrides).innerJoin(t.permissions, eq(t.permissions.id, t.userPermissionOverrides.permissionId)).where(eq(t.userPermissionOverrides.userId, userId)),
+      db.select({ id: t.userDepartmentScopes.departmentId }).from(t.userDepartmentScopes).where(eq(t.userDepartmentScopes.userId, userId)),
+      db.select().from(t.userScopeOverrides).where(eq(t.userScopeOverrides.userId, userId)).limit(1),
+    ]);
+    const isSuperAdmin = roles.some((r) => r.code === SUPER_ADMIN);
+    const permissions = isSuperAdmin
+      ? (await db.select({ code: t.permissions.code }).from(t.permissions).orderBy(t.permissions.code)).map((p) => p.code)
+      : effectivePermissions(granted.map((p) => p.code), overrides);
+    const eff = effectiveScope({
+      scope: widestScope(roles.map((r) => r.scope)), isSuperAdmin, override: scopeOverride,
+      departmentIds: [...(u?.d ? [u.d] : []), ...scopes.map((s) => s.id)],
+    });
+    return { roles: roles.map(({ code, name }) => ({ code, name })), permissions, dataScope: eff.scope, departmentIds: eff.departmentIds, isSuperAdmin };
+  }
   /** Đọc lại quyền ở mỗi yêu cầu nên đổi vai trò hay khoá tài khoản có hiệu lực ngay. */
   private async loadMe(userId: number): Promise<Me | null> {
     const [u] = await this.db.select({
       id: t.users.id, username: t.users.username, fullName: t.users.fullName, title: t.users.title, departmentId: t.users.departmentId,
-      departmentName: t.departments.name, mustChangePassword: t.users.mustChangePassword,
+      departmentName: t.departments.name, mustChangePassword: t.users.mustChangePassword, tempPassword: t.users.tempPassword,
     }).from(t.users).leftJoin(t.departments, eq(t.departments.id, t.users.departmentId))
       .where(and(eq(t.users.id, userId), eq(t.users.active, true), isNull(t.users.deletedAt))).limit(1);
     if (!u) return null;
-    const [roles, granted, overrides, scopes, [scopeOverride]] = await Promise.all([
-      this.db.select({ code: t.roles.code, name: t.roles.name, scope: t.roles.dataScope }).from(t.userRoles)
-        .innerJoin(t.roles, eq(t.roles.id, t.userRoles.roleId)).where(and(eq(t.userRoles.userId, userId), eq(t.roles.active, true))).orderBy(t.roles.priority),
-      this.db.selectDistinct({ code: t.permissions.code }).from(t.userRoles)
-        .innerJoin(t.roles, and(eq(t.roles.id, t.userRoles.roleId), eq(t.roles.active, true)))
-        .innerJoin(t.rolePermissions, eq(t.rolePermissions.roleId, t.roles.id))
-        .innerJoin(t.permissions, eq(t.permissions.id, t.rolePermissions.permissionId)).where(eq(t.userRoles.userId, userId)),
-      this.db.select({ code: t.permissions.code, effect: t.userPermissionOverrides.effect, expiresAt: t.userPermissionOverrides.expiresAt })
-        .from(t.userPermissionOverrides).innerJoin(t.permissions, eq(t.permissions.id, t.userPermissionOverrides.permissionId)).where(eq(t.userPermissionOverrides.userId, userId)),
-      this.db.select({ id: t.userDepartmentScopes.departmentId }).from(t.userDepartmentScopes).where(eq(t.userDepartmentScopes.userId, userId)),
-      this.db.select().from(t.userScopeOverrides).where(eq(t.userScopeOverrides.userId, userId)).limit(1),
-    ]);
-    const isSuperAdmin = roles.some((r) => r.code === SUPER_ADMIN);
-    const permissions = isSuperAdmin
-      ? (await this.db.select({ code: t.permissions.code }).from(t.permissions).orderBy(t.permissions.code)).map((p) => p.code)
-      : effectivePermissions(granted.map((p) => p.code), overrides);
-    const eff = effectiveScope({
-      scope: widestScope(roles.map((r) => r.scope)), isSuperAdmin, override: scopeOverride,
-      departmentIds: [...(u.departmentId ? [u.departmentId] : []), ...scopes.map((s) => s.id)],
-    });
-    return { ...u, mustChangePassword: u.mustChangePassword && this.cfg.forcePasswordChange, departmentName: u.departmentName ?? '', roles: roles.map(({ code, name }) => ({ code, name })), permissions, dataScope: eff.scope, departmentIds: eff.departmentIds, isSuperAdmin };
+    const { tempPassword, ...who } = u;
+    return { ...who, ...await this.loadHolder(userId), departmentName: u.departmentName ?? '', mustChangePassword: tempPassword || (u.mustChangePassword && await this.conf.get<boolean>('system.forcePasswordChange')) };
   }
 
   async logout(sessionId: number) { await this.db.delete(t.sessions).where(eq(t.sessions.id, sessionId)); }
@@ -111,13 +119,24 @@ export class AuthService {
   /** Đăng xuất mọi thiết bị khác của chính người này. */
   async logoutOthers(userId: number, current: number) { await this.db.delete(t.sessions).where(and(eq(t.sessions.userId, userId), ne(t.sessions.id, current))); }
 
-  async changePassword(userId: number, current: number, input: ChangePasswordInput) {
+  async checkPassword(userId: number, password: string): Promise<boolean> {
     const [u] = await this.db.select({ h: t.users.passwordHash }).from(t.users).where(eq(t.users.id, userId)).limit(1);
-    if (!u || !(await bcrypt.compare(input.currentPassword, u.h))) throw new AppError(400, 'Mật khẩu hiện tại chưa đúng', { currentPassword: 'Mật khẩu hiện tại chưa đúng' });
+    return bcrypt.compare(password, u?.h ?? DUMMY);
+  }
+  async changePassword(userId: number, current: number, input: ChangePasswordInput, done: (tx: Pick<Db, 'insert'>) => Promise<void>) {
+    const min = await this.conf.get<number>('system.passwordMinLength');
+    if (input.newPassword.length < min) throw new AppError(400, `Mật khẩu mới cần ít nhất ${min} ký tự`, { newPassword: `Mật khẩu mới cần ít nhất ${min} ký tự` });
+    if (!(await this.checkPassword(userId, input.currentPassword))) throw new AppError(400, 'Mật khẩu hiện tại chưa đúng', { currentPassword: 'Mật khẩu hiện tại chưa đúng' });
     const passwordHash = await bcrypt.hash(input.newPassword, 12);
     await this.db.transaction(async (tx) => {
-      await tx.update(t.users).set({ passwordHash, mustChangePassword: false, updatedAt: new Date() }).where(eq(t.users.id, userId));
+      await tx.update(t.users).set({ passwordHash, mustChangePassword: false, tempPassword: false, updatedAt: new Date() }).where(eq(t.users.id, userId));
       await tx.delete(t.sessions).where(and(eq(t.sessions.userId, userId), ne(t.sessions.id, current)));
+      await done(tx);
     });
   }
 }
+
+const LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';
+/** Mật khẩu tạm dễ đọc qua điện thoại: bỏ các chữ dễ nhầm. Hơn 49 bit ngẫu nhiên. */
+export const temporaryPassword = () => Array.from({ length: 3 }, () => Array.from({ length: 4 }, () => LETTERS[randomInt(LETTERS.length)]).join('')).join('-');
+export const hashPassword = (p: string) => bcrypt.hash(p, 12);

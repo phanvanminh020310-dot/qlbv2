@@ -1,15 +1,15 @@
 import { QueryClient, queryOptions } from '@tanstack/react-query';
-import { ApiError, Branding, DepartmentItem, Me, SessionItem, UserPage, type UserQuery } from '@qlbs/contracts';
+import { ApiError, AuditPage, BackupStatus, Branding, CatalogItem, DepartmentItem, Me, PermissionItem, RoleItem, SessionItem, SettingItem, UserDetail, UserPage, type AuditQuery, type CatalogName, type UserQuery } from '@qlbs/contracts';
 import type { z } from 'zod';
 
 export class HttpError extends Error {
   status: number; fields: Record<string, string>;
   constructor(status: number, message: string, fields: Record<string, string> = {}) { super(message); this.status = status; this.fields = fields; }
 }
-export async function api<T extends z.ZodType>(schema: T | null, path: string, body?: unknown): Promise<z.infer<T>> {
+export async function api<T extends z.ZodType>(schema: T | null, path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<z.infer<T>> {
   let r: Response;
   try {
-    r = await fetch(`/api${path}`, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    r = await fetch(`/api${path}`, body === undefined ? { method } : body instanceof Blob ? { method, headers: { 'content-type': 'application/octet-stream' }, body } : { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   } catch { throw new HttpError(0, 'Không kết nối được máy chủ. Hãy kiểm tra mạng rồi thử lại.'); }
   const data: unknown = await r.json().catch(() => null);
   if (!r.ok) {
@@ -29,7 +29,14 @@ export const meQuery = queryOptions({
 });
 export const sessionsQuery = queryOptions({ queryKey: ['sessions'], queryFn: () => api(SessionItem.array(), '/auth/sessions') });
 export const departmentsQuery = queryOptions({ queryKey: ['departments'], queryFn: () => api(DepartmentItem.array(), '/departments') });
-export const usersQuery = (q: UserQuery) => queryOptions({
-  queryKey: ['users', q], placeholderData: (old: UserPage | undefined) => old,
-  queryFn: () => api(UserPage, `/users?${new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))}`),
-});
+const params = (q: object) => new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])).toString();
+export const usersQuery = (q: UserQuery) => queryOptions({ queryKey: ['users', q], placeholderData: (old: UserPage | undefined) => old, queryFn: () => api(UserPage, `/users?${params(q)}`) });
+export const userQuery = (id: number) => queryOptions({ queryKey: ['users', 'mot', id], queryFn: () => api(UserDetail, `/users/${id}`), staleTime: 0 });
+export const rolesQuery = queryOptions({ queryKey: ['roles'], queryFn: () => api(RoleItem.array(), '/roles') });
+export const permissionsQuery = queryOptions({ queryKey: ['permissions'], queryFn: () => api(PermissionItem.array(), '/permissions'), staleTime: Infinity });
+export const catalogQuery = (name: CatalogName) => queryOptions({ queryKey: ['catalogs', name], queryFn: () => api(CatalogItem.array(), `/catalogs/${name}`) });
+export const auditQuery = (q: AuditQuery) => queryOptions({ queryKey: ['audit', q], placeholderData: (old: AuditPage | undefined) => old, staleTime: 5_000, queryFn: () => api(AuditPage, `/audit?${params(q)}`) });
+export const settingsQuery = queryOptions({ queryKey: ['settings'], queryFn: () => api(SettingItem.array(), '/settings') });
+export const backupQuery = queryOptions({ queryKey: ['backups'], staleTime: 0, queryFn: () => api(BackupStatus, '/backups/status'), refetchInterval: (q) => q.state.data?.job ? 1_500 : 60_000 });
+/** Làm mới mọi thứ có thể đổi theo sau khi lưu ở trang quản trị. */
+export const refresh = (...keys: string[]) => Promise.all(keys.map((k) => queryClient.invalidateQueries({ queryKey: [k] })));

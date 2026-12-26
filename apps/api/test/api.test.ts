@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as t from '../src/db/schema.ts';
-import { plain } from '../src/org/routes.ts';
+import { plain } from '../src/lib/text.ts';
 import { PASSWORD, setup } from './helpers.ts';
 
 let s: Awaited<ReturnType<typeof setup>>;
@@ -66,7 +66,7 @@ describe('phân quyền', () => {
   });
   it('mặc định không bắt đổi mật khẩu, giống phần mềm cũ', async () => expect((await get('/api/users', (await s.login('moi')).cookie)).statusCode).toBe(200));
   it('bật bắt buộc thì phải đổi mật khẩu trước khi làm việc; đổi xong thì thiết bị khác bị đăng xuất', async () => {
-    const s = await setup({ FORCE_PASSWORD_CHANGE: 'true' }), get = (url: string, cookies: Record<string, string>) => s.app.inject({ url, cookies });
+    const s = await setup(); await s.db.insert(t.settings).values({ key: 'system.forcePasswordChange', value: true }); const get = (url: string, cookies: Record<string, string>) => s.app.inject({ url, cookies });
     const a = (await s.login('moi')).cookie, b = (await s.login('moi')).cookie;
     expect((await get('/api/users', a)).statusCode).toBe(403);
     const doi = (payload: object) => s.app.inject({ method: 'POST', url: '/api/auth/password', cookies: a, payload });

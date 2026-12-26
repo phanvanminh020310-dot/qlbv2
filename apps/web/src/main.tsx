@@ -1,18 +1,27 @@
-import { QueryClientProvider } from '@tanstack/react-query';
-import { Outlet, RouterProvider, createRootRoute, createRoute, createRouter, redirect } from '@tanstack/react-router';
-import { StrictMode } from 'react';
+import { QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { Outlet, RouterProvider, createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect, useRouterState } from '@tanstack/react-router';
+import { StrictMode, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
-import { UserQuery } from '@qlbs/contracts';
+import { AuditQuery, CatalogName, UserQuery } from '@qlbs/contracts';
 import { Shell } from './components/shell.tsx';
 import { Failed, Loading } from './components/ui.tsx';
 import { brandingQuery, meQuery, queryClient } from './lib/api.ts';
-import { AccountPage } from './pages/account.tsx';
-import { DepartmentsPage } from './pages/departments.tsx';
+import { canSee, locate } from './lib/nav.ts';
 import { HomePage } from './pages/home.tsx';
 import { LoginPage } from './pages/login.tsx';
 import { PendingPage } from './pages/pending.tsx';
-import { UsersPage } from './pages/users.tsx';
 import './styles.css';
+
+const AccountPage = lazyRouteComponent(() => import('./pages/account.tsx'), 'AccountPage');
+const UsersPage = lazyRouteComponent(() => import('./pages/users.tsx'), 'UsersPage');
+const DepartmentsPage = lazyRouteComponent(() => import('./pages/departments.tsx'), 'DepartmentsPage');
+const RolesPage = lazyRouteComponent(() => import('./pages/roles.tsx'), 'RolesPage');
+const CatalogsPage = lazyRouteComponent(() => import('./pages/catalogs.tsx'), 'CatalogsPage');
+const AuditPage = lazyRouteComponent(() => import('./pages/audit.tsx'), 'AuditPage');
+const SettingsPage = lazyRouteComponent(() => import('./pages/settings.tsx'), 'SettingsPage');
+const BackupsPage = lazyRouteComponent(() => import('./pages/backups.tsx'), 'BackupsPage');
+/** Vào thẳng địa chỉ mà chưa có quyền thì hiện lời giải thích thay vì trang lỗi. */
+const guard = (Page: ComponentType) => function Guarded() { const { data: me } = useQuery(meQuery), here = locate(useRouterState({ select: (x) => x.location.pathname })); return !me ? null : here && !canSee(me, here.item) ? <PendingPage /> : <Page />; };
 
 const root = createRootRoute({ component: Outlet, loader: () => queryClient.ensureQueryData(brandingQuery) });
 const login = createRoute({
@@ -32,8 +41,13 @@ const shell = createRoute({
 const routes = root.addChildren([login, shell.addChildren([
   createRoute({ getParentRoute: () => shell, path: '/', component: HomePage }),
   createRoute({ getParentRoute: () => shell, path: '/tai-khoan', component: AccountPage }),
-  createRoute({ getParentRoute: () => shell, path: '/quan-tri/nguoi-dung', component: UsersPage, validateSearch: (s: Record<string, unknown>): UserQuery => UserQuery.catch(UserQuery.parse({})).parse(s) }),
-  createRoute({ getParentRoute: () => shell, path: '/quan-tri/khoa-phong', component: DepartmentsPage }),
+  createRoute({ getParentRoute: () => shell, path: '/quan-tri/nguoi-dung', component: guard(UsersPage), validateSearch: (s: Record<string, unknown>): UserQuery => UserQuery.catch(UserQuery.parse({})).parse(s) }),
+  createRoute({ getParentRoute: () => shell, path: '/quan-tri/khoa-phong', component: guard(DepartmentsPage) }),
+  createRoute({ getParentRoute: () => shell, path: '/quan-tri/vai-tro', component: guard(RolesPage) }),
+  createRoute({ getParentRoute: () => shell, path: '/quan-tri/danh-muc', component: guard(CatalogsPage), validateSearch: (s: Record<string, unknown>): { muc?: CatalogName } => { const m = CatalogName.safeParse(s.muc); return m.success ? { muc: m.data } : {}; } }),
+  createRoute({ getParentRoute: () => shell, path: '/quan-tri/nhat-ky', component: guard(AuditPage), validateSearch: (s: Record<string, unknown>): AuditQuery => AuditQuery.catch(AuditQuery.parse({})).parse(s) }),
+  createRoute({ getParentRoute: () => shell, path: '/quan-tri/cau-hinh', component: guard(SettingsPage) }),
+  createRoute({ getParentRoute: () => shell, path: '/quan-tri/sao-luu', component: guard(BackupsPage) }),
   createRoute({ getParentRoute: () => shell, path: '$', component: PendingPage }),
 ])]);
 const router = createRouter({

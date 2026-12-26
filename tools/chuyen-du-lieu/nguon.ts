@@ -14,8 +14,11 @@ export const BANG: Bang[] = [
   { ten: 'user_permission_overrides', khoa: ['id'] },
   { ten: 'user_scope_overrides', khoa: ['id'] },
   { ten: 'user_management_positions', khoa: ['user_id', 'management_position_id'] },
-  // Chỉ mang cấu hình nhận diện bệnh viện; cấu hình khác chuyển cùng phân hệ dùng đến nó.
-  { ten: 'settings', khoa: ['key'], loc: "key like 'hospital.%' or key like 'app.brand%'" },
+  { ten: 'duty_attendance_department_assignments', khoa: ['id'] },
+  { ten: 'audit_logs', khoa: ['id'] },
+  { ten: 'login_logs', khoa: ['id'] },
+  // Chỉ mang cấu hình bản mới có dùng; cấu hình khác chuyển cùng phân hệ dùng đến nó.
+  { ten: 'settings', khoa: ['key'], loc: "key like 'hospital.%' or key like 'app.brand%' or key in ('system.passwordMinLength', 'system.sessionHours', 'backup.keepCount', 'backup.keepDaily', 'backup.keepWeekly', 'backup.keepMonthly')" },
 ];
 /** Đặt khoá này trong bảng settings của bản mới khi đã dùng thật: công cụ sẽ từ chối ghi đè. */
 export const KHOA_VAN_HANH = 'he_thong.da_van_hanh';

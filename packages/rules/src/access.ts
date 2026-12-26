@@ -33,3 +33,17 @@ export function effectiveScope(input: {
   const listed = [...new Set((o.departmentIds ?? []).filter((id) => Number.isInteger(id) && id > 0))];
   return { scope: 'DEPT', departmentIds: listed.length ? listed : base };
 }
+
+export interface Holder { isSuperAdmin: boolean; permissions: string[]; dataScope: Scope; departmentIds: number[] }
+/** Không ai cấp được cho người khác thứ mình không có. Trả về lý do, hoặc null nếu được phép. */
+export function grantProblem(actor: Holder, give: { permissions?: string[]; scope?: Scope; departmentIds?: number[] }): string | null {
+  if (actor.isSuperAdmin) return null;
+  if ((give.permissions ?? []).some((p) => !actor.permissions.includes(p))) return 'Bạn không thể cấp quyền mà chính bạn chưa có';
+  if (give.scope && RANK[give.scope] > RANK[actor.dataScope]) return 'Bạn không thể cấp phạm vi rộng hơn phạm vi của chính bạn';
+  if (actor.dataScope !== 'ALL' && (give.departmentIds ?? []).some((d) => !actor.departmentIds.includes(d))) return 'Bạn không thể giao khoa nằm ngoài phạm vi của chính bạn';
+  return null;
+}
+
+export const DUTY_STAFF_ROLE = 'NHAN_VIEN_TRUC';
+/** Danh mục có cả "Bác sĩ" và "Bác Sỹ"; đúng chức danh này thì luôn có vai trò trực khám. */
+export const isDoctor = (title: string) => ['bac si', 'bac sy'].includes(title.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim());

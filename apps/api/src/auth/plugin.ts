@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest, preHandlerAsyncHookHandler } from 'fastify';
 import { ChangePasswordInput, LoginInput } from '@qlbs/contracts';
+import { writeAudit } from '../audit/log.ts';
 import type { Config } from '../config.ts';
 import { AppError, parse } from '../lib/errors.ts';
 import type { AuthService, Session } from './service.ts';
@@ -45,5 +46,5 @@ export function registerAuth(app: FastifyInstance, auth: AuthService, cfg: Confi
   app.post('/api/auth/logout', async (req, reply) => { await auth.logout(sessionOf(req).id); reply.clearCookie(COOKIE, cookie); return { ok: true }; });
   app.get('/api/auth/sessions', async (req) => { const s = sessionOf(req); return auth.sessions(s.me.id, s.id); });
   app.post('/api/auth/logout-others', async (req) => { const s = sessionOf(req); await auth.logoutOthers(s.me.id, s.id); return { ok: true }; });
-  app.post('/api/auth/password', async (req) => { const s = sessionOf(req); await auth.changePassword(s.me.id, s.id, parse(ChangePasswordInput, req.body)); return { ok: true }; });
+  app.post('/api/auth/password', async (req) => { const s = sessionOf(req); await auth.changePassword(s.me.id, s.id, parse(ChangePasswordInput, req.body), (tx) => writeAudit(tx, req, { action: 'UPDATE', module: 'AUTH', entity: 'user', entityId: s.me.id, description: 'Đổi mật khẩu của mình' })); return { ok: true }; });
 }

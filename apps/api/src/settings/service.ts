@@ -1,0 +1,61 @@
+import type { SettingItem } from '@qlbs/contracts';
+import type { Db } from '../db/client.ts';
+import { settings } from '../db/schema.ts';
+
+/** Chỉ khai cấu hình mà phần mềm thật sự dùng. Giá trị trong bảng sai kiểu hoặc ngoài khoảng thì dùng giá trị an toàn gần nhất. */
+type Def = Omit<SettingItem, 'value'> & { value: string | number | boolean };
+const def = (group: string, key: string, type: Def['type'], label: string, value: Def['value'], extra: { hint?: string; min?: number; max?: number } = {}): Def => ({ key, group, label, hint: '', type, value, ...extra });
+export const DEFS: Def[] = [
+  def('Bệnh viện', 'hospital.logo', 'image', 'Logo', '', { hint: 'Ảnh PNG, JPEG hoặc WebP, tối đa 512 KB' }),
+  def('Bệnh viện', 'hospital.name', 'text', 'Tên bệnh viện', 'BỆNH VIỆN QUÂN Y 4', { min: 1, max: 200 }),
+  def('Bệnh viện', 'hospital.shortName', 'text', 'Tên viết tắt', 'BVQY4', { min: 1, max: 40 }),
+  def('Bệnh viện', 'app.brandSubtitle', 'text', 'Tên phần mềm', 'Quản lý bệnh viện', { min: 1, max: 100 }),
+  def('Bệnh viện', 'hospital.address', 'text', 'Địa chỉ', '', { max: 300, hint: 'Hiện ở chân trang' }),
+  def('Bệnh viện', 'hospital.phone', 'text', 'Điện thoại', '', { max: 60, hint: 'Hiện ở chân trang' }),
+  def('Bệnh viện', 'hospital.website', 'text', 'Trang web', '', { max: 200 }),
+  def('Đăng nhập', 'system.passwordMinLength', 'number', 'Độ dài mật khẩu tối thiểu', 8, { min: 8, max: 64, hint: 'Áp dụng khi đặt mật khẩu mới' }),
+  def('Đăng nhập', 'system.sessionHours', 'number', 'Số giờ giữ đăng nhập', 12, { min: 1, max: 168, hint: 'Áp dụng từ lần đăng nhập sau' }),
+  def('Đăng nhập', 'system.forcePasswordChange', 'boolean', 'Bắt buộc đổi mật khẩu với tài khoản đã đánh dấu', false, { hint: 'Tài khoản được đánh dấu ở phần mềm cũ phải đổi mật khẩu ở lần dùng tới' }),
+  def('Sao lưu', 'backup.auto', 'boolean', 'Tự sao lưu hằng ngày', true),
+  def('Sao lưu', 'backup.time', 'time', 'Giờ sao lưu', '23:30', { hint: 'Giờ Việt Nam' }),
+  def('Sao lưu', 'backup.keepCount', 'number', 'Số bản mới nhất luôn giữ', 8, { min: 1, max: 60 }),
+  def('Sao lưu', 'backup.keepDaily', 'number', 'Giữ mỗi ngày một bản, số ngày', 7, { min: 0, max: 90 }),
+  def('Sao lưu', 'backup.keepWeekly', 'number', 'Giữ mỗi tuần một bản, số tuần', 4, { min: 0, max: 52 }),
+  def('Sao lưu', 'backup.keepMonthly', 'number', 'Giữ mỗi tháng một bản, số tháng', 6, { min: 0, max: 60 }),
+];
+
+export function readImage(v: string): { type: string; data: Buffer } | null {
+  const m = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(v);
+  if (!m) return null;
+  const data = Buffer.from(m[2]!, 'base64'), hex = data.subarray(0, 12).toString('hex');
+  const real = hex.startsWith('89504e470d0a1a0a') ? 'image/png' : hex.startsWith('ffd8ff') ? 'image/jpeg' : /^52494646.{8}57454250/.test(hex) ? 'image/webp' : '';
+  return real === m[1] && data.length <= 512 * 1024 ? { type: real, data } : null;
+}
+/** Trả về lời báo lỗi, hoặc null nếu dùng được. */
+export function problem(d: Def, v: unknown): string | null {
+  if (typeof v !== typeof d.value) return `${d.label}: giá trị chưa đúng`;
+  if (d.type === 'number') return Number.isInteger(v) && (v as number) >= d.min! && (v as number) <= d.max! ? null : `${d.label}: nhập số từ ${d.min} đến ${d.max}`;
+  if (d.type === 'time') return /^([01]\d|2[0-3]):[0-5]\d$/.test(v as string) ? null : `${d.label}: nhập giờ dạng 23:30`;
+  if (d.type === 'image') return v === '' || readImage(v as string) ? null : `${d.label}: chỉ nhận ảnh PNG, JPEG hoặc WebP, tối đa 512 KB`;
+  if (d.type === 'text') { const n = (v as string).trim().length; return n < (d.min ?? 0) ? `Nhập ${d.label.toLowerCase()}` : n > d.max! ? `${d.label}: tối đa ${d.max} ký tự` : null; }
+  return null;
+}
+
+export class Settings {
+  private readonly db: Db; private cache: { at: number; map: Map<string, unknown> } | null = null;
+  constructor(db: Db) { this.db = db; }
+  clear() { this.cache = null; }
+  private async map() {
+    if (!this.cache || Date.now() - this.cache.at > 10_000) this.cache = { at: Date.now(), map: new Map((await this.db.select({ k: settings.key, v: settings.value }).from(settings)).map((r) => [r.k, r.v])) };
+    return this.cache.map;
+  }
+  async all(): Promise<SettingItem[]> {
+    const map = await this.map();
+    return DEFS.map((d) => {
+      const raw = map.get(d.key), v = typeof raw === 'string' ? raw.trim() : raw;
+      if (v === undefined || !problem(d, v)) return { ...d, value: (v ?? d.value) as Def['value'] };
+      return { ...d, value: d.type === 'number' && typeof v === 'number' && Number.isFinite(v) ? Math.min(d.max!, Math.max(d.min!, Math.round(v))) : d.value };
+    });
+  }
+  async get<T extends string | number | boolean>(key: string): Promise<T> { return (await this.all()).find((s) => s.key === key)!.value as T; }
+}

@@ -2,7 +2,7 @@
  * Bảng nền: khoa phòng, người dùng, phân quyền, cấu hình, nhật ký.
  * Tên bảng và cột giữ như phần mềm cũ để chuyển dữ liệu không phải dịch nghĩa.
  */
-import { boolean, index, integer, jsonb, pgTable, primaryKey, serial, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
+import { boolean, date, index, integer, jsonb, pgTable, primaryKey, serial, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import type { DataScope } from '@qlbs/contracts';
 
@@ -130,6 +130,8 @@ export const users = pgTable(
     signatureImage: text('signature_image').default('').notNull(),
     /** Bắt buộc đổi mật khẩu ở lần đăng nhập kế tiếp */
     mustChangePassword: boolean('must_change_password').default(false).notNull(),
+    /** Mật khẩu do quản trị cấp ở bản mới: luôn phải đổi trước khi làm việc. */
+    tempPassword: boolean('temp_password').default(false).notNull(),
     /** Xác thực 2 lớp (TOTP) — bật/tắt theo người dùng */
     twoFactorEnabled: boolean('two_factor_enabled').default(false).notNull(),
     twoFactorSecret: text('two_factor_secret').default('').notNull(),
@@ -394,3 +396,16 @@ export const sessions = pgTable('sessions', {
   lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).defaultNow().notNull(),
   expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
 }, (t) => [uniqueIndex('sessions_token_uq').on(t.tokenHash), index('sessions_user_idx').on(t.userId), index('sessions_expires_idx').on(t.expiresAt)]);
+
+/** Lịch sử khoa công tác. Chấm công đọc bảng này để biết ngày nào thuộc khoa nào. */
+export const departmentHistory = pgTable('duty_attendance_department_assignments', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'restrict' }),
+  departmentId: integer('department_id').notNull().references(() => departments.id, { onDelete: 'restrict' }),
+  effectiveFrom: date('effective_from').notNull(),
+  createdBy: integer('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [
+  uniqueIndex('duty_attendance_department_assignments_user_from_uq').on(t.userId, t.effectiveFrom),
+  index('duty_attendance_department_assignments_department_from_idx').on(t.departmentId, t.effectiveFrom),
+]);
