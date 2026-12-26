@@ -1,6 +1,6 @@
 /** Tạo dữ liệu giả để chạy thử trên máy lập trình. Từ chối chạy với cơ sở dữ liệu thật. */
 import bcrypt from 'bcryptjs';
-import { addDays, defaultLockAt, monday, today } from '@qlbs/rules';
+import { addDays, addMonths, defaultLockAt, monday, monthDays, monthOf, today, weekday } from '@qlbs/rules';
 import { loadConfig } from '../src/config.ts';
 import { openDb } from '../src/db/client.ts';
 import * as t from '../src/db/schema/index.ts';
@@ -41,4 +41,17 @@ for (const [k, state] of (['LOCKED', 'OPEN', 'DRAFT'] as const).entries()) {
 }
 await db.insert(t.absences).values(nguoi.slice(2, 30).map((p, i) => ({ personId: p.id, unitId: p.unitId, kind: (['STUDY', 'STUDY', 'LEAVE', 'SICK', 'TRIP'] as const)[i % 5]!, fromDay: addDays(dau, i % 6), toDay: addDays(dau, (i % 6) + (i % 5 === 2 ? 2 : 0)), part: (['MORNING', 'DAY', 'DAY', 'DAY', 'DAY'] as const)[i % 5]!, note: i % 5 === 0 ? 'Học buổi sáng' : '', state: i === 7 ? 'WAIT' as const : 'OK' as const, createdBy: p.id })));
 await db.insert(t.notices).values([{ personId: nguoi[0]!.id, area: 'duty', title: 'Chờ duyệt: nhường ca', body: 'P3 ca sáng', link: '/lich-kham/doi-lich', urgent: true }, { personId: nguoi[0]!.id, area: 'duty', title: 'Đã có lịch khám tuần này', body: 'Bạn có 4 ca khám.', link: `/lich-kham?tuan=${dau}` }]);
+// Chấm công: tháng trước và tháng này, đủ loại ký hiệu và cột nhiều tầng.
+type Ma = [string, string, string, number, 'NONE' | 'DUTY' | 'EXTRA' | 'REST', boolean, string, ('LEAVE' | 'SICK' | 'STUDY' | 'TRIP')?];
+const ma: Ma[] = [['T', 'Trực', 'Trực', 1, 'DUTY', false, '#2747c7'], ['NB', 'Nghỉ bù trực', 'Trực', 1, 'REST', false, '#0f8a6a'], ['NB2', 'Nghỉ bù trực nửa ngày', 'Trực', 0.5, 'REST', false, '#4aa88e'], ['TC', 'Tăng cường', 'Tăng cường', 1, 'EXTRA', false, '#7a3fc0'], ['TC2', 'Tăng cường nửa ngày', 'Tăng cường', 0.5, 'EXTRA', false, '#a87bd8'], ['CT', 'Công tác', 'Khác', 1, 'NONE', false, '#1c84a8', 'TRIP'], ['H', 'Đi học', 'Khác', 1, 'NONE', false, '#a86a12', 'STUDY'], ['H2', 'Đi học nửa ngày', 'Khác', 0.5, 'NONE', false, '#c99548', 'STUDY'], ['P', 'Nghỉ phép', 'Nghỉ', 1, 'NONE', true, '#c23b5c', 'LEAVE'], ['O', 'Nghỉ ốm', 'Nghỉ', 1, 'NONE', true, '#d2691e', 'SICK'], ['TS', 'Thai sản', 'Nghỉ', 1, 'NONE', true, '#b04a9a'], ['NK', 'Nghỉ khác', 'Nghỉ', 1, 'NONE', true, '#6b7280'], ['NK2', 'Nghỉ khác nửa ngày', 'Nghỉ', 0.5, 'NONE', true, '#9aa1ad']];
+const kh = new Map((await db.insert(t.timeCodes).values(ma.map(([code, name, groupName, value, role, cutsWorkday, color, away], i) => ({ code, name, groupName, value, role, cutsWorkday, color, away: away ?? null, sortOrder: (i + 1) * 10 }))).returning()).map((c) => [c.code, c.id]));
+const cot = async (parentId: number | null, sortOrder: number, name: string, key = '', formula = '', kind: t.TimeColumnKind = key ? (formula ? 'FORMULA' : 'NUMBER') : 'GROUP') => (await db.insert(t.timeColumns).values({ parentId, sortOrder, name, key, formula, kind }).returning())[0]!.id;
+const xet = await cot(null, 10, 'Khoa xét ngày công'), truc = await cot(null, 20, 'Trực theo quy định'), tang = await cot(null, 30, 'Tăng cường');
+await cot(xet, 1, 'Ngày công', 'NGAY_CONG', '[SYS_NGAY_CONG]'); for (const [i, l] of ['A', 'B', 'C'].entries()) await cot(xet, 2 + i, `Công ${l}`, `CONG_${l}`); await cot(xet, 9, 'Nhận xét của khoa', 'NHAN_XET_KHOA', '', 'TEXT');
+for (const [i, [ten, m]] of ([['Ngày thường', 'NGAY_THUONG'], ['Ngày nghỉ', 'NGAY_NGHI'], ['Ngày lễ', 'NGAY_LE']] as const).entries()) { const g = await cot(truc, i, ten); await cot(g, 1, 'Trực', `TRUC_${m}`, `[SYS_TRUC_${m}]`); await cot(g, 2, 'Nghỉ bù', `NGHI_TRUC_${m}`, `[SYS_NGHI_BU_TRUC_${m}]`); await cot(g, 3, 'Làm thêm', `LAM_THEM_${m}`, `[SYS_LAM_THEM_${m}]`); await cot(tang, i, ten, `TANG_CUONG_${m}`, `[SYS_TANG_CUONG_${m}]`); }
+await db.insert(t.timeChecks).values({ name: 'Đủ ngày công', expression: '[CONG_A] + [CONG_B] + [CONG_C] == [NGAY_CONG]', message: 'Công A, B, C cộng lại chưa bằng ngày công' });
+const nay = today(), thang = monthOf(nay), cham: (typeof t.timeMarks.$inferInsert)[] = [], ngay = [...monthDays(addMonths(thang, -1)), ...monthDays(thang).filter((d) => d <= nay)];
+for (const [i, p] of nguoi.entries()) { if (!p.active || i % 9 === 8) continue; for (const [k, day] of ngay.entries()) { const them = (c: string) => cham.push({ personId: p.id, day, codeId: kh.get(c)!, unitId: p.unitId!, by: nguoi[i % 9]!.id }), wd = weekday(day), n = (k + i * 3) % 11; if (n === 0) them('T'); else if (n === 1 && wd < 6 && monthOf(ngay[k - 1] ?? day) === monthOf(day)) them('NB'); else if (n === 6 && i % 5 === 1 && wd < 6) them('P'); else if (n === 4 && i % 7 === 2) them('TC'); else if (n === 5 && i % 6 === 3 && wd < 6) them('H2'); } }
+await db.insert(t.timeMarks).values(cham); await db.insert(t.timeNotes).values(nguoi.slice(0, 20).filter((p) => p.active).map((p, i) => ({ personId: p.id, unitId: p.unitId!, day: `${thang}-0${(i % 8) + 1}`, note: ['Đổi trực với đồng nghiệp', 'Đi muộn, có báo', 'Tăng cường khoa khác'][i % 3]! })));
+await db.insert(t.calendarDays).values({ day: `${thang}-22`, kind: 'HOLIDAY', name: 'Ngày truyền thống' });
 console.log('Đã tạo dữ liệu thử.'); await close();

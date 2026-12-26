@@ -2,7 +2,7 @@ import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { Outlet, RouterProvider, createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect, useRouterState } from '@tanstack/react-router';
 import { StrictMode, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ActivityQuery, CatalogName, Day, PeopleQuery } from '@qlbs/contracts';
+import { ActivityQuery, CatalogName, Day, Month, PeopleQuery } from '@qlbs/contracts';
 import { Shell } from './components/shell.tsx';
 import { Failed, Loading } from './components/ui.tsx';
 import { brandingQuery, meQuery, queryClient } from './lib/api.ts';
@@ -24,6 +24,9 @@ const DutyBoardPage = lazyRouteComponent(() => import('./pages/duty/board.tsx'),
 const AwayPage = lazyRouteComponent(() => import('./pages/duty/away.tsx'), 'AwayPage');
 const ChangesPage = lazyRouteComponent(() => import('./pages/duty/changes.tsx'), 'ChangesPage');
 const DutySetupPage = lazyRouteComponent(() => import('./pages/duty/setup.tsx'), 'DutySetupPage');
+const TimePage = lazyRouteComponent(() => import('./pages/time/index.tsx'), 'TimePage');
+const MyTimePage = lazyRouteComponent(() => import('./pages/time/mine.tsx'), 'MyTimePage');
+const TimeSetupPage = lazyRouteComponent(() => import('./pages/time/setup.tsx'), 'TimeSetupPage');
 /** Vào thẳng địa chỉ mà chưa có quyền thì hiện lời giải thích thay vì trang lỗi. */
 const guard = (Page: ComponentType) => function Guarded() { const { data: me } = useQuery(meQuery), here = locate(useRouterState({ select: (x) => x.location.pathname })); return !me ? null : here && !canSee(me, here.item) ? <PendingPage /> : <Page />; };
 
@@ -49,6 +52,9 @@ const routes = root.addChildren([login, shell.addChildren([
   createRoute({ getParentRoute: () => shell, path: '/lich-kham/vang-mat', component: AwayPage }),
   createRoute({ getParentRoute: () => shell, path: '/lich-kham/doi-lich', component: ChangesPage, validateSearch: (s: Record<string, unknown>): { id?: number } => (Number.isInteger(s.id) ? { id: Number(s.id) } : {}) }),
   createRoute({ getParentRoute: () => shell, path: '/lich-kham/phong-ca', component: guard(DutySetupPage) }),
+  createRoute({ getParentRoute: () => shell, path: '/cham-cong', component: guard(TimePage), validateSearch: (s: Record<string, unknown>): { thang?: string; donvi?: number } => { const m = Month.safeParse(s.thang), u = Number(s.donvi); return { ...(m.success ? { thang: m.data } : {}), ...(Number.isInteger(u) && u > 0 ? { donvi: u } : {}) }; } }),
+  createRoute({ getParentRoute: () => shell, path: '/cham-cong/cua-toi', component: MyTimePage }),
+  createRoute({ getParentRoute: () => shell, path: '/cham-cong/thiet-lap', component: guard(TimeSetupPage) }),
   createRoute({ getParentRoute: () => shell, path: '/quan-tri/nhan-su', component: guard(PeoplePage), validateSearch: (s: Record<string, unknown>): PeopleQuery & { nguoi?: number } => ({ ...PeopleQuery.catch(PeopleQuery.parse({})).parse(s), ...(Number.isInteger(s.nguoi) && Number(s.nguoi) > 0 ? { nguoi: Number(s.nguoi) } : {}) }) }),
   createRoute({ getParentRoute: () => shell, path: '/quan-tri/don-vi', component: guard(UnitsPage) }),
   createRoute({ getParentRoute: () => shell, path: '/quan-tri/vai-tro', component: guard(RolesPage) }),

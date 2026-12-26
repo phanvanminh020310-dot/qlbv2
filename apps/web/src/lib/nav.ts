@@ -14,9 +14,9 @@ export const NAV: NavModule[] = [
     { to: '/lich-kham/doi-lich', label: 'Đổi lịch', ready: true },
     { to: '/lich-kham/phong-ca', label: 'Phòng và ca', need: ['duty.run'], ready: true, setup: true }] },
   { id: 'cham-cong', label: 'Chấm công', icon: Clock, about: 'Bảng công tháng, trực, nghỉ bù, phép', items: [
-    { to: '/cham-cong', label: 'Bảng công tháng', need: ['time.view', 'time.edit'] },
-    { to: '/cham-cong/cua-toi', label: 'Công của tôi' },
-    { to: '/cham-cong/thiet-lap', label: 'Ký hiệu, khoá tháng', need: ['time.setup'], setup: true }] },
+    { to: '/cham-cong', label: 'Bảng công tháng', need: ['time.view', 'time.edit'], ready: true },
+    { to: '/cham-cong/cua-toi', label: 'Công của tôi', ready: true },
+    { to: '/cham-cong/thiet-lap', label: 'Ký hiệu, cột, ngày lễ', need: ['time.setup'], ready: true, setup: true }] },
   { id: 'tai-san', label: 'Tài sản', icon: Boxes, about: 'Sổ tài sản, chứng từ, kiểm kê, bảo dưỡng', items: [
     { to: '/tai-san', label: 'Danh sách', need: ['asset.view'] },
     { to: '/tai-san/chung-tu', label: 'Chứng từ', need: ['asset.view'] },

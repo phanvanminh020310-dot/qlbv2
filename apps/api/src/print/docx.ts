@@ -23,7 +23,7 @@ import {
   Document,
   LineRuleType,
   Packer,
-  PageOrientation,
+  PageOrientation, ShadingType,
   Paragraph,
   Table,
   TableCell,
@@ -122,6 +122,8 @@ function convert(node: Node, style: Style, width: number): Array<Paragraph | Tab
     });
   }
   if (!isRec(node)) return [];
+  // Sang trang mới: đoạn mỏng mang dấu ngắt trang, dùng được cho mọi loại khối.
+  if (node.pageBreak === 'before') return [new Paragraph({ pageBreakBefore: true, spacing: { before: 0, after: 0, line: 20, lineRule: LineRuleType.EXACT }, children: [] }), ...convert({ ...node, pageBreak: undefined }, style, width)];
   const s = inherit(style, node);
   const m = margins(node.margin);
 
@@ -215,6 +217,7 @@ function convertTable(node: Rec, style: Style, width: number): Table[] {
         rowSpan: rowSpan > 1 ? rowSpan : undefined,
         verticalAlign: rowSpan > 1 ? VerticalAlign.CENTER : VerticalAlign.TOP,
         borders,
+        shading: typeof cell.fillColor === 'string' ? { type: ShadingType.CLEAR, color: 'auto', fill: cell.fillColor.replace('#', '') } : undefined,
         margins: pad,
         children: ensure(convert(content, style, cellWidth - pad.left - pad.right)),
       }));

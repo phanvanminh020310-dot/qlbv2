@@ -44,3 +44,9 @@
 @utility khoi { border: 1px solid var(--vien); border-radius: 0.625rem; background: var(--mat); overflow: clip; }
 @utility vao-nhe { animation: vao-nhe 160ms ease-out; }
 @keyframes vao-nhe { from { opacity: 0; transform: translateX(0.75rem); } }
+
+/* Bảng công: rê chuột chỉ kẻ vạch ở hai đầu hàng và hai đầu cột, không đổi nền cả dải. */
+.bang-cong tbody tr:hover > :first-child { box-shadow: inset 3px 0 var(--chinh); }
+.bang-cong tbody tr:hover > :last-child { box-shadow: inset -3px 0 var(--chinh); }
+.bang-cong thead [data-cot-tro] { box-shadow: inset 0 3px var(--chinh); }
+.bang-cong tbody [data-cot-tro] { box-shadow: inset 0 -3px var(--chinh); }

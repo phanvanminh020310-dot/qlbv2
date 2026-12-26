@@ -5,3 +5,4 @@ export * from './people.ts';
 export * from './org.ts';
 export * from './system.ts';
 export * from './duty.ts';
+export * from './time.ts';

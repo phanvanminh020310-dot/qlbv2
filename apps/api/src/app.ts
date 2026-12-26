@@ -27,6 +27,10 @@ import { registerPeople } from './people/routes.ts';
 import { FaceVault } from './people/vault.ts';
 import { registerSettings } from './settings/routes.ts';
 import { Settings } from './settings/service.ts';
+import { registerTimeMarks } from './time/marks.ts';
+import { registerTimeMonths } from './time/months.ts';
+import { registerTimePrint } from './time/print.ts';
+import { registerTimeSetup } from './time/setup.ts';
 
 export type App = FastifyInstance & { backups: Backups };
 const startedAt = new Date().toISOString();
@@ -55,6 +59,7 @@ export async function buildApp(db: Db, cfg: Config, opt: { logger?: boolean; res
   registerPeople(app, db, auth); registerAccounts(app, db, auth); registerFaces(app, db, new FaceVault(cfg.faceKey));
   registerRoles(app, db); registerUnits(app, db); registerCatalogs(app, db); registerActivity(app, db); registerNotices(app, db);
   registerDutySetup(app, db); registerDutyWeeks(app, db, conf); registerDutyChanges(app, db, conf); registerAway(app, db, conf); registerDutyPrint(app, db, conf);
+  registerTimeMonths(app, db, conf); registerTimeMarks(app, db, conf); registerTimeSetup(app, db); registerTimePrint(app, db, conf);
 
   const web = existsSync(cfg.webDist);
   if (web) await app.register(serveStatic, { root: cfg.webDist, setHeaders: (res, path) => { res.header('cache-control', /[\\/]assets[\\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache'); } });
