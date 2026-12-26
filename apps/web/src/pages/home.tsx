@@ -4,7 +4,7 @@ import { ChevronRight } from 'lucide-react';
 import { WEEKDAYS, addDays, dm, today, weekday } from '@qlbs/rules';
 import { Button, Loading, PageHeader, Tag, cx } from '../components/ui.tsx';
 import { meQuery } from '../lib/api.ts';
-import { awayQuery, changesQuery, myDutyQuery } from '../lib/duty.ts';
+import { studyQuery, changesQuery, myDutyQuery } from '../lib/duty.ts';
 import { groupBy } from '../lib/labels.ts';
 import { navFor } from '../lib/nav.ts';
 import { recordTurnQuery } from '../lib/record.ts';
@@ -14,9 +14,9 @@ import { taskTurnQuery } from '../lib/task.ts';
 /** Ca khám của tôi, việc đang chờ tôi, rồi mới tới các chức năng. */
 export function HomePage() {
   const me = useSuspenseQuery(meQuery).data!, mods = navFor(me).filter((m) => m.id !== 'hom-nay'), ready = mods.filter((m) => m.items.some((i) => i.ready)), later = mods.filter((m) => !ready.includes(m));
-  const day = new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), duty = useQuery(myDutyQuery), changes = useQuery(changesQuery('open', 1)), turn = useQuery(recordTurnQuery), job = useQuery(taskTurnQuery).data, head = useQuery({ ...reportTurnQuery, enabled: me.access['headcount.enter'] !== undefined }).data?.headcount ?? [], away = useQuery({ ...awayQuery(today(), addDays(today(), 30)), enabled: me.access['away.edit'] !== undefined });
+  const day = new Date().toLocaleDateString('vi-VN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), duty = useQuery(myDutyQuery), changes = useQuery(changesQuery('open', 1)), turn = useQuery(recordTurnQuery), job = useQuery(taskTurnQuery).data, head = useQuery({ ...reportTurnQuery, enabled: me.access['headcount.enter'] !== undefined }).data?.headcount ?? [], away = useQuery({ ...studyQuery(today(), addDays(today(), 30)), enabled: me.access['away.edit'] !== undefined });
   const mine = changes.data?.items.filter((c) => c.can.some((a) => a !== 'cancel' && a !== 'reject' && a !== 'decline')) ?? [], wait = away.data?.waiting.filter((w) => w.canDecide).length ?? 0;
-  const todo = [...(head.length ? [{ to: '/bao-cao/quan-so', text: `Chưa ký quân số hôm nay: ${head.join(', ')}`, urgent: false }] : []), ...(mine.length ? [{ to: '/lich-kham/doi-lich', text: `${mine.length} yêu cầu đổi lịch chờ bạn trả lời`, urgent: mine.some((c) => c.urgent) }] : []), ...(wait ? [{ to: '/lich-kham/vang-mat', text: `${wait} đơn vắng mặt chờ duyệt`, urgent: false }] : []), ...(turn.data?.count ? [{ to: '/benh-an', text: `${turn.data.count} phiếu sửa hồ sơ chờ bạn ký`, urgent: turn.data.urgent > 0 }] : []),
+  const todo = [...(head.length ? [{ to: '/bao-cao/quan-so', text: `Chưa ký quân số hôm nay: ${head.join(', ')}`, urgent: false }] : []), ...(mine.length ? [{ to: '/lich-kham/doi-lich', text: `${mine.length} yêu cầu đổi lịch chờ bạn trả lời`, urgent: mine.some((c) => c.urgent) }] : []), ...(wait ? [{ to: '/lich-kham/lich-hoc', text: `${wait} đơn đăng ký học chờ duyệt`, urgent: false }] : []), ...(turn.data?.count ? [{ to: '/benh-an', text: `${turn.data.count} phiếu sửa hồ sơ chờ bạn ký`, urgent: turn.data.urgent > 0 }] : []),
     ...(job && job.late + job.today + job.fresh > 0 ? [{ to: '/cong-viec', text: `Việc của bạn: ${[job.late && `${job.late} quá hạn`, job.today && `${job.today} đến hạn hôm nay`, job.fresh && `${job.fresh} mới giao`].filter(Boolean).join(', ')}`, urgent: job.late + job.urgent > 0 }] : []), ...(job?.review ? [{ to: '/cong-viec', search: { show: 'REVIEW' }, text: `${job.review} việc chờ bạn duyệt`, urgent: false }] : [])], days = groupBy(duty.data ?? [], (d) => d.day).slice(0, 8);
   return (
     <>

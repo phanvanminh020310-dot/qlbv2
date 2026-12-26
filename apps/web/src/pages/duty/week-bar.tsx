@@ -71,7 +71,7 @@ export function NewWeek({ b }: { b: DutyBoard }) {
   return (
     <div className="khoi p-5 sm:p-6"><h2 className="text-lg font-semibold">Tuần {weekNo(b.startDay).week} chưa có lịch</h2>
       {from ? <div className="mt-4 flex max-w-xl flex-col gap-3"><label className="flex flex-wrap items-center gap-2.5">Chép từ<select value={src} onChange={(e) => setSrc(Number(e.target.value))} className="h-11 min-w-0 flex-1 rounded-md border border-vien-o bg-mat px-2.5 lg:h-9">{b.weeks.slice(0, 30).map((w) => <option key={w.id} value={w.id}>{weekTitle(w.startDay)}</option>)}</select></label>
-        <Check label="Chép cả người đã xếp" note="Ai nghỉ việc hoặc vắng mặt trong tuần mới sẽ được bỏ ra và liệt kê lại" checked={people} onChange={(e) => setPeople(e.target.checked)} className="-mx-2" />
+        <Check label="Chép cả người đã xếp" note="Ai đã nghỉ việc sẽ được bỏ ra. Ai đang chấm phép, ốm, công tác ở tuần mới vẫn giữ và được liệt kê lại" checked={people} onChange={(e) => setPeople(e.target.checked)} className="-mx-2" />
         <div className="flex flex-wrap gap-2"><Button kind="primary" busy={make.isPending && make.variables} onClick={() => make.mutate(true)}>Chép sang tuần này</Button><Button busy={make.isPending && !make.variables} onClick={() => make.mutate(false)}>Lập tuần trống</Button></div></div>
         : <div className="mt-3"><p className="mb-3 max-w-prose text-mo">Lập tuần trống sẽ mở mọi phòng đang dùng, theo buổi, từ {weekTitle(b.startDay).split(', ')[1]}.</p><Button kind="primary" busy={make.isPending} onClick={() => make.mutate(false)}>Lập tuần trống</Button></div>}
       {make.error && <div className="mt-3"><Alert>{make.error.message}</Alert></div>}

@@ -1,5 +1,5 @@
 import { queryOptions, keepPreviousData } from '@tanstack/react-query';
-import { AwayBoard, ChangePage, ClosedDay, Doctor, DutyBoard, DutyLogItem, LiveRoom, MyDuty, NoticeList, RoomItem, ShiftItem, SlotRef, type DutyPerson } from '@qlbs/contracts';
+import { StudyBoard, ChangePage, ClosedDay, Doctor, DutyBoard, DutyLogItem, LiveRoom, MyDuty, NoticeList, RoomItem, ShiftItem, SlotRef, type DutyPerson } from '@qlbs/contracts';
 import { WEEKDAYS, addDays, checkDuty, dm, dmyy, monday, shiftSpan, today, weekNo, weekday, type DutyPost, type DutyProblem } from '@qlbs/rules';
 import { api } from './api.ts';
 
@@ -14,13 +14,12 @@ export const logQuery = (week: number) => queryOptions({ queryKey: ['duty', 'log
 export const roomsQuery = queryOptions({ queryKey: ['duty', 'rooms'], queryFn: () => api(RoomItem.array(), '/duty/rooms') });
 export const shiftsQuery = queryOptions({ queryKey: ['duty', 'shifts'], queryFn: () => api(ShiftItem.array(), '/duty/shifts') });
 export const closedQuery = queryOptions({ queryKey: ['duty', 'closed'], queryFn: () => api(ClosedDay.array(), '/duty/closed-days') });
-export const awayQuery = (from: string, to: string, unitId?: number) => queryOptions({ queryKey: ['away', from, to, unitId ?? 0], queryFn: () => api(AwayBoard, `/away?from=${from}&to=${to}${unitId ? `&unitId=${unitId}` : ''}`), staleTime: 5_000, placeholderData: keepPreviousData });
+export const studyQuery = (from: string, to: string, unitId?: number) => queryOptions({ queryKey: ['study', from, to, unitId ?? 0], queryFn: () => api(StudyBoard, `/study?from=${from}&to=${to}${unitId ? `&unitId=${unitId}` : ''}`), staleTime: 5_000, placeholderData: keepPreviousData });
 export const noticesQuery = queryOptions({ queryKey: ['notices'], queryFn: () => api(NoticeList, '/notices'), staleTime: 10_000, refetchInterval: 45_000 });
 
 export const weekTitle = (start: string) => `Tuần ${weekNo(start).week}, ${dm(start)} đến ${dmyy(addDays(start, 6))}`;
 export const dayName = (day: string) => `${WEEKDAYS[weekday(day)]} ${dm(day)}`;
 export const slotName = (s: SlotRef) => `${s.room}, ca ${s.shift.toLowerCase().replace(/^ca /, '')}, ${dayName(s.day)}`;
-export const AWAY = { LEAVE: { label: 'Nghỉ phép', short: 'P' }, SICK: { label: 'Nghỉ ốm', short: 'Ô' }, STUDY: { label: 'Đi học', short: 'H' }, TRIP: { label: 'Công tác', short: 'CT' }, OTHER: { label: 'Lý do khác', short: 'V' } };
 export const PART = { DAY: 'Cả ngày', MORNING: 'Sáng', AFTERNOON: 'Chiều', EVENING: 'Tối' };
 
 /** Tra cứu nhanh trên dữ liệu một tuần. Kiểm tra xếp người dùng đúng bộ quy tắc của máy chủ nên báo ngay khi chọn. */

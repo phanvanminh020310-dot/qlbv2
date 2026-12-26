@@ -80,23 +80,24 @@ export function registerDutyWeeks(app: FastifyInstance, db: Db, conf: Settings) 
         : daysBetween(start, end).flatMap((day) => [...rooms].flatMap((roomId) => shifts.filter((s) => s.span === 'HALF').map((s) => ({ weekId: week!.id, day, roomId, shiftId: s.id, need: 1, note: '' }))));
       const open = rows.filter((x) => !closed.has(x.day)), made: { id: number; day: string; roomId: number; shiftId: number }[] = [];
       for (let i = 0; i < open.length; i += 1000) made.push(...await tx.insert(p).values(open.slice(i, i + 1000)).returning({ id: p.id, day: p.day, roomId: p.roomId, shiftId: p.shiftId }));
-      let placed = 0; const skipped: string[] = [];
+      let placed = 0; const skipped: string[] = [], noted: string[] = [];
       if (v.copyFrom && v.withPeople && made.length) {
         const key = (x: { day: string; roomId: number; shiftId: number }) => `${x.day}|${x.roomId}|${x.shiftId}`, to = new Map(made.map((x) => [key(x), x.id])), posts = await postsById(tx, made.map((x) => x.id));
         const old = await tx.select({ postId: a.postId, personId: a.personId }).from(a).where(inArray(a.postId, source.map((x) => x.id))).orderBy(asc(a.id)), byId = new Map(source.map((x) => [x.id, x])), ids = [...new Set(old.map((x) => x.personId))];
         const who = new Map((await peopleBy(tx, ids)).map((x) => [x.id, x])), aways = await awaysOf(tx, ids, start, addDays(end, 1)), near = await dutiesOf(tx, ids, addDays(start, -1), addDays(end, 1)), add: (typeof a.$inferInsert)[] = [];
         for (const o of old) {
           const x = byId.get(o.postId)!, id = to.get(key({ ...x, day: addDays(x.day, shift) })), post = id && posts.get(id), person = who.get(o.personId)!; if (!post) continue;
-          const list = blocked(checkDuty({ post, person, limits, aways: aways.get(person.id)!, others: near.get(person.id)!, now: 0 }));
+          const all = checkDuty({ post, person, limits, aways: aways.get(person.id)!, others: near.get(person.id)!, now: 0 }), list = blocked(all), mark = all.find((q) => q.code === 'AWAY');
           if (list.length) { skipped.push(`${person.name}, ${slotText(post)}: ${list[0]!.text.toLowerCase()}`); continue; }
+          if (mark) noted.push(`${person.name}, ${slotText(post)}: ${mark.text.charAt(0).toLowerCase()}${mark.text.slice(1)}, vẫn giữ trong lịch`);
           near.get(person.id)!.push(post); add.push({ postId: post.id, personId: person.id, createdBy: me.id }); placed++;
         }
         for (let i = 0; i < add.length; i += 1000) await tx.insert(a).values(add.slice(i, i + 1000));
       }
       await record(tx, req, { area: 'duty', action: 'CREATE', entity: 'duty_week', entityId: week!.id, summary: `Lập lịch khám ${weekName(start)}: ${made.length} ô, chép ${placed} lượt xếp${skipped.length ? `, bỏ qua ${skipped.length} lượt` : ''}` });
-      return { made: made.length, placed, skipped };
+      return { made: made.length, placed, warnings: [...skipped, ...noted] };
     }).catch((e: unknown): never => { if (pgCode(e) === '23505') throw new AppError(409, 'Tuần này đã có lịch'); throw e; });
-    return reply.status(201).send({ message: `Đã lập ${weekName(start)}: ${out.made} ô${v.withPeople ? `, ${out.placed} lượt xếp` : ''}`, warnings: out.skipped });
+    return reply.status(201).send({ message: `Đã lập ${weekName(start)}: ${out.made} ô${v.withPeople ? `, ${out.placed} lượt xếp` : ''}`, warnings: out.warnings });
   });
   app.put('/api/duty/weeks/:id', run, async (req) => {
     const id = idOf(req), v = parse(WeekInput, req.body);
@@ -230,6 +231,6 @@ export function registerDutyWeeks(app: FastifyInstance, db: Db, conf: Settings) 
     const posts = (await postsOf(db, week.id)).filter((x) => x.day === day).sort((x, y) => x.start - y.start || x.roomCode.localeCompare(y.roomCode, 'vi', { numeric: true })); if (!posts.length) return [];
     const who = await db.select({ postId: a.postId, id: a.personId, name: people.fullName, unit: sql<string>`coalesce(nullif(${units.shortName}, ''), ${units.name}, '')` }).from(a).innerJoin(people, and(eq(people.id, a.personId), isNull(people.deletedAt))).leftJoin(units, eq(units.id, people.unitId)).where(inArray(a.postId, posts.map((x) => x.id)));
     const visits = await db.select({ postId: roomVisits.postId, id: roomVisits.personId, at: roomVisits.arrivedAt, method: roomVisits.method }).from(roomVisits).where(inArray(roomVisits.postId, posts.map((x) => x.id))).orderBy(asc(roomVisits.arrivedAt)), aways = can.arrange ? await awaysOf(db, [...new Set(who.map((x) => x.id))], day, day) : null;
-    return posts.map((x) => ({ roomId: x.roomId, room: x.roomCode, name: x.roomName, shift: x.shiftName, start: x.startTime, end: x.endTime, need: x.need, people: who.filter((y) => y.postId === x.id).map((y) => { const s = visits.find((z) => z.postId === x.id && z.id === y.id); return { id: y.id, name: y.name, unit: y.unit, away: !!aways?.get(y.id)?.some((z) => !z.study), arrivedAt: s?.at.toISOString() ?? null, byPin: s?.method === 'PIN' }; }) }));
+    return posts.map((x) => ({ roomId: x.roomId, room: x.roomCode, name: x.roomName, shift: x.shiftName, start: x.startTime, end: x.endTime, need: x.need, people: who.filter((y) => y.postId === x.id).map((y) => { const s = visits.find((z) => z.postId === x.id && z.id === y.id); return { id: y.id, name: y.name, unit: y.unit, away: !!aways?.get(y.id)?.some((z) => z.mark), arrivedAt: s?.at.toISOString() ?? null, byPin: s?.method === 'PIN' }; }) }));
   });
 }

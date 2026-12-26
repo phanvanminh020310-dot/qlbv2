@@ -8,7 +8,7 @@ import { useWide } from '../../components/side.tsx';
 import { Button, Dock, Failed, Loading, PageHeader, SearchBox, Segment, cx, table, when } from '../../components/ui.tsx';
 import { meQuery } from '../../lib/api.ts';
 import { matches } from '../../lib/nav.ts';
-import { awayFill, monthTitle, needsLook, num, sheetQuery, summary, timeUnitsQuery } from '../../lib/time.ts';
+import { monthTitle, needsLook, num, sheetQuery, summary, timeUnitsQuery } from '../../lib/time.ts';
 import { ExportMenu, MonthTag, SheetActions, useMonthAction } from './actions.tsx';
 import { useTimeEdit } from './edit.tsx';
 import { TimeGrid } from './grid.tsx';
@@ -41,7 +41,7 @@ function Unit({ me, unitId, month, units, onMonth, onUnit, many }: { me: Me; uni
   const wide = useWide('(min-width: 64rem)'), { data: x, error, refetch } = useQuery(sheetQuery(unitId, month)), edit = useTimeEdit(x), [q, setQ] = useState(''), [look, setLook] = useState(false), [view, setView] = useState<'ngay' | 'tong'>('ngay');
   const head = (note?: React.ReactNode, more?: React.ReactNode) => <PageHeader title={`${x?.unit.name ?? units.find((u) => u.id === unitId)?.name ?? 'Bảng công'}, ${monthTitle(month).toLowerCase()}`} note={note}><MonthStep month={month} onMonth={onMonth} />{more}</PageHeader>;
   if (error && !x) return <>{head()}<Failed error={error} retry={() => void refetch()} /></>; if (!x) return <>{head()}<Loading label="Đang tải bảng công" /></>;
-  const rows = x.rows.filter((r) => (!look || needsLook(r)) && (!q.trim() || matches(`${r.name} ${r.staffCode} ${r.title}`, q))), bad = x.rows.filter(needsLook).length, fill = x.canEdit ? awayFill(x) : [];
+  const rows = x.rows.filter((r) => (!look || needsLook(r)) && (!q.trim() || matches(`${r.name} ${r.staffCode} ${r.title}`, q))), bad = x.rows.filter(needsLook).length;
   return (
     <>
       {head(<span className="flex flex-wrap items-center gap-2"><MonthTag state={x.state} />{x.stateAt && x.state !== 'OPEN' && <span>{x.stateBy}, {when(x.stateAt)}</span>}{x.state === 'OPEN' && x.stateNote && <span className="text-canh">Trả lại: {x.stateNote}</span>}</span>, <SheetActions x={x} me={me} />)}
@@ -50,7 +50,6 @@ function Unit({ me, unitId, month, units, onMonth, onUnit, many }: { me: Me; uni
         <SearchBox value={q} onChange={(e) => setQ(e.target.value)} placeholder="Tìm người" aria-label="Tìm người" className="min-w-0 flex-1 sm:w-60 sm:flex-none" />
         {!wide && <Segment label="Cách xem" value={view} onChange={setView} options={[{ id: 'ngay', label: 'Theo ngày' }, { id: 'tong', label: 'Theo người' }]} />}
         {bad > 0 && <button type="button" aria-pressed={look} onClick={() => setLook(!look)} className={cx('min-h-11 rounded-md border px-3 lg:min-h-9', look ? 'border-canh bg-canh-nhat font-semibold text-canh' : 'border-dashed border-vien-o hover:bg-mat')}>{bad} người cần xem lại</button>}
-        {fill.length > 0 && <Button onClick={() => edit.marks(fill.map((f) => ({ personId: f.personId, day: f.day, codes: [f.code] })), `Đã điền ${fill.length} ngày từ phần vắng mặt`)}>Điền {fill.length} ngày đã khai vắng</Button>}
         <p role="status" className="text-sm text-mo lg:ml-auto">{edit.failed ? 'Chưa lưu được, kiểm tra mạng' : edit.saving ? 'Đang lưu' : edit.canUndo ? 'Đã lưu' : ''}</p>
       </div>
       {!x.rows.length ? <p className="khoi p-8 text-center text-mo">Đơn vị này chưa có ai trong {monthTitle(month).toLowerCase()}.</p> : wide ? <TimeGrid x={x} rows={rows} edit={edit} /> : view === 'ngay' ? <TimeDay x={x} rows={rows} edit={edit} /> : <PeopleList x={x} rows={rows} />}

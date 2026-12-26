@@ -1,5 +1,5 @@
-/** Đọc và sửa lịch khám. Mọi đường sửa (xếp tay, tự nhận, đổi ca, vắng mặt) đều đi qua `applyEdit`. */
-import { and, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+/** Đọc và sửa lịch khám. Mọi đường sửa (xếp tay, tự nhận, đổi ca) đều đi qua `applyEdit`. */
+import { and, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import type { Me } from '@qlbs/contracts';
 import { addDays, blocked, checkDuty, dm, isLocked, monday, shiftSpan, type Away, type DutyLimits, type DutyPost } from '@qlbs/rules';
 import type { Db } from '../db/client.ts';
@@ -10,7 +10,7 @@ import { AppError } from '../lib/errors.ts';
 import { canIn } from '../lib/reach.ts';
 import type { Settings } from '../settings/service.ts';
 
-const { dutyPosts, dutyAssignments, dutyWeeks, dutyShifts, clinicRooms, people, units, absences, catalogItems, dutyChanges } = t;
+const { dutyPosts, dutyAssignments, dutyWeeks, dutyShifts, clinicRooms, people, units, absences, catalogItems, dutyChanges, timeMarks, timeCodes } = t;
 export type Week = typeof dutyWeeks.$inferSelect;
 type Read = Pick<Db, 'select'>;
 export interface FullPost extends DutyPost { weekId: number; roomName: string; location: string; shiftName: string; startTime: string; endTime: string; note: string }
@@ -41,11 +41,14 @@ export async function dutiesOf(db: Read, ids: number[], from: string, to: string
   for (const r of rows) out.get(r.who)!.push(toPost(r));
   return out;
 }
+/** Lịch học, và ngày bảng công đang chấm ký hiệu có nghĩa là vắng (phép, ốm, công tác). Phần mềm đọc thẳng bảng công nên không ai phải khai lần nữa. */
 export async function awaysOf(db: Read, ids: number[], from: string, to: string): Promise<Map<number, Away[]>> {
   const out = new Map<number, Away[]>(ids.map((id) => [id, []]));
   if (!ids.length) return out;
-  const rows = await db.select().from(absences).where(and(inArray(absences.personId, ids), eq(absences.state, 'OK'), lte(absences.fromDay, to), gte(absences.toDay, from)));
-  for (const r of rows) out.get(r.personId)!.push({ from: r.fromDay, to: r.toDay, part: r.part, study: r.kind === 'STUDY', weekdays: r.weekdays });
+  const rows = await db.select().from(absences).where(and(inArray(absences.personId, ids), eq(absences.kind, 'STUDY'), eq(absences.state, 'OK'), lte(absences.fromDay, to), gte(absences.toDay, from)));
+  for (const r of rows) out.get(r.personId)!.push({ from: r.fromDay, to: r.toDay, part: r.part, weekdays: r.weekdays });
+  const marks = await db.select({ personId: timeMarks.personId, day: timeMarks.day, name: timeCodes.name }).from(timeMarks).innerJoin(timeCodes, eq(timeCodes.id, timeMarks.codeId)).where(and(inArray(timeMarks.personId, ids), gte(timeMarks.day, from), lte(timeMarks.day, to), isNotNull(timeCodes.away)));
+  for (const r of marks) out.get(r.personId)!.push({ from: r.day, to: r.day, part: 'DAY', mark: r.name });
   return out;
 }
 export async function peopleBy(db: Read, ids: number[] | 'DOCTORS', extra: number[] = []): Promise<FullPerson[]> {

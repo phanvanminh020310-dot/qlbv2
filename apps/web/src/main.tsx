@@ -21,7 +21,7 @@ const ActivitiesPage = lazyRouteComponent(() => import('./pages/activities.tsx')
 const SettingsPage = lazyRouteComponent(() => import('./pages/settings.tsx'), 'SettingsPage');
 const BackupsPage = lazyRouteComponent(() => import('./pages/backups.tsx'), 'BackupsPage');
 const DutyBoardPage = lazyRouteComponent(() => import('./pages/duty/board.tsx'), 'DutyBoardPage');
-const AwayPage = lazyRouteComponent(() => import('./pages/duty/away.tsx'), 'AwayPage');
+const StudyPage = lazyRouteComponent(() => import('./pages/duty/study.tsx'), 'StudyPage');
 const ChangesPage = lazyRouteComponent(() => import('./pages/duty/changes.tsx'), 'ChangesPage');
 const StationsPage = lazyRouteComponent(() => import('./pages/duty/stations.tsx'), 'StationsPage');
 const ScanFacePage = lazyRouteComponent(() => import('./pages/scan-face.tsx'), 'ScanFacePage');
@@ -77,7 +77,9 @@ const routes = root.addChildren([login, scanFace, shell.addChildren([
   createRoute({ getParentRoute: () => shell, path: '/', component: HomePage }),
   createRoute({ getParentRoute: () => shell, path: '/tai-khoan', component: AccountPage }),
   createRoute({ getParentRoute: () => shell, path: '/lich-kham', component: DutyBoardPage, validateSearch: (s: Record<string, unknown>): { tuan?: string } => { const d = Day.safeParse(s.tuan); return d.success ? { tuan: d.data } : {}; } }),
-  createRoute({ getParentRoute: () => shell, path: '/lich-kham/vang-mat', component: AwayPage }),
+  createRoute({ getParentRoute: () => shell, path: '/lich-kham/lich-hoc', component: StudyPage }),
+  // Thông báo cũ còn trỏ tới địa chỉ này.
+  createRoute({ getParentRoute: () => shell, path: '/lich-kham/vang-mat', beforeLoad: () => { throw redirect({ to: '/lich-kham/lich-hoc' }); } }),
   createRoute({ getParentRoute: () => shell, path: '/lich-kham/doi-lich', component: ChangesPage, validateSearch: (s: Record<string, unknown>): { id?: number } => (Number.isInteger(s.id) ? { id: Number(s.id) } : {}) }),
   createRoute({ getParentRoute: () => shell, path: '/lich-kham/phong-ca', component: guard(DutySetupPage) }),
   createRoute({ getParentRoute: () => shell, path: '/lich-kham/may-phong', component: guard(StationsPage), validateSearch: (s: Record<string, unknown>): { xem?: 'LUOT'; from?: string; to?: string; q?: string; roomId?: number; page?: number } => { const { as: _, ...y } = VisitQuery.parse(s); return { ...(s.xem === 'LUOT' ? { xem: 'LUOT' as const } : {}), ...y }; } }),

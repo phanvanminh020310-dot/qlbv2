@@ -12,7 +12,7 @@ Mọi thứ khác thiết kế lại: bảng dữ liệu, vai trò, đường d�
 |---|---|---|
 | Vai trò | 23 vai trò, 160 quyền; 113 người có quyền xếp lịch, 23 người từng xếp | 12 vai trò, phạm vi gắn vào từng lần giao |
 | Phạm vi | Lấy phạm vi rộng nhất cho mọi việc | Mỗi quyền có phạm vi riêng |
-| Người vắng | Khai ở 4 nơi: nghỉ khám, lịch học, chấm công, quân số | Khai một lần ở Vắng mặt, nơi khác đọc lại |
+| Người vắng | Khai ở 4 nơi: nghỉ khám, lịch học, chấm công, quân số | Đi học đăng ký ở Lịch học; phép, ốm, công tác chấm ở bảng công; lịch khám và quân số tự đọc |
 | Chấm công | Một ngày ghi 2 bảng, cấu hình 4 bảng | Một bảng ngày công, một bố cục có phiên bản |
 | Lịch khám | 2.787 ô sinh sẵn, 1.661 ô trống | Mở phòng theo mẫu tuần; ô trống là việc còn thiếu người |
 | Báo cáo tuần | 29 mẫu giống nhau | 1 mẫu giao cho nhiều khoa |
@@ -38,7 +38,7 @@ Khoá chính số nguyên; bảng ghi liên tục dùng bigint. Người giữ m
 - **Người và quyền:** `people` hồ sơ · `person_units` khoa theo từng thời gian · `person_positions` · `accounts` (một người tối đa một) · `sessions` · `sign_ins` · `roles` · `grants` giao vai trò hoặc quyền lẻ kèm phạm vi, hạn, lý do · `faces` ảnh và đặc trưng khuôn mặt, mã hoá
 - **Lịch khám:** `clinic_rooms` · `duty_shifts` · `duty_weeks` · `duty_posts` phòng, ngày, ca đang mở · `duty_assignments` · `duty_changes` nhường, đổi, thay
 - **Nhận phòng khám:** `room_visits` lượt nhận phòng · `kiosk_terminals` máy đã kết nối · `kiosk_unlocks` lần mở máy đang có hiệu lực, ai mở, lý do
-- **Vắng mặt:** `absences` nghỉ, học, công tác, bận
+- **Lịch học:** `absences` loại `STUDY`; các loại khác chỉ còn dữ liệu cũ, giữ chỗ cho trang báo vắng sau này
 - **Chấm công:** `time_codes` ký hiệu · `time_marks` ngày công · `time_notes` · `time_columns` cột và công thức · `time_values` ô nhập tay · `time_checks` kiểm tra số liệu · `time_months` nộp, khoá tháng kèm bản chụp số liệu
 - **Tài sản:** `asset_books` sổ, ô riêng của sổ · `asset_groups` · `asset_models` · `places` · `suppliers` · `assets` · `asset_dues` hạn bảo dưỡng, kiểm định · `vouchers`, `voucher_lines` chứng từ, giữ giá trị trước và sau · `stocktakes`, `stocktake_lines`, `stocktake_scans` kiểm kê · `wear_policies`, `wear_runs`, `wear_lines` hao mòn
 - **BHYT:** `claim_batches` đợt · `claims` lượt điều trị · `claim_issues` lỗi của lượt · `claim_sheets` cách đọc tệp HIS · `icd_codes`
@@ -92,7 +92,7 @@ Phạm vi (khoa mình, một số khoa, toàn viện) chọn lúc giao và chỉ
 | Ban Giám đốc | Xem toàn viện, duyệt tài sản, giao việc | LANH_DAO, XEM_BAO_CAO |
 | Kế hoạch tổng hợp | Lập tuần khám, công bố, chốt; tổng hợp báo cáo, quân số | KHTB, DIEU_PHOI_TRUC, DIEU_PHOI_NHAP_BAO_CAO |
 | Trưởng khoa | Xem mọi việc của khoa, giao việc, kiểm kê | TRUONG_KHOA, QUAN_LY_CONG_VIEC |
-| Thư ký khoa | Chấm công, vắng mặt, báo cáo tuần, quân số | NHAP_CHAM_CONG, DIEU_PHOI_CHAM_CONG, NHAP_BAO_CAO |
+| Thư ký khoa | Chấm công, lịch học, báo cáo tuần, quân số | NHAP_CHAM_CONG, DIEU_PHOI_CHAM_CONG, NHAP_BAO_CAO |
 | Xếp lịch khám | Xếp người, khai lịch học và vắng | NGUOI_XEP_LICH_TRUC_KHOA, DANG_KY_LICH_HOC |
 | Bảo hiểm y tế | Đợt giám định, giao lỗi, đối chiếu, ICD-10 | BHYT, BAO_HIEM |
 | Tài chính | Xem phiếu sửa hồ sơ; ký khi được giao | TAI_CHINH |
@@ -120,7 +120,7 @@ Hướng thiết kế: **bảng trực của bệnh viện**. Lưới ngày và 
 | Hôm nay | Việc đang chờ mình, ca hôm nay, ai vắng trong khoa | Bấm một việc là vào đúng chỗ làm |
 | Lịch khám | Lưới phòng × ngày của tuần; ô thiếu người nổi lên | Bấm ô, gõ tên, Enter; kéo để đổi; chép tuần trước |
 | Máy phòng khám | Phòng nào đã có bác sĩ nhận, máy nào đang khoá | Mở một phòng hoặc mở khẩn cấp, có lý do |
-| Vắng mặt | Lưới người × ngày của khoa | Quét nhiều ngày, chọn lý do |
+| Lịch học | Lưới người × ngày của khoa | Chọn khoảng ngày, buổi, thứ trong tuần |
 | Chấm công | Lưới người × ngày của tháng | Gõ ký hiệu thẳng vào ô, dán từ Excel, điền nhanh cả hàng |
 | Tài sản | Ô tìm và quét mã; danh sách theo khoa | Chọn nhiều, lập một chứng từ |
 | Kiểm kê | Tiến độ theo phòng | Quét liên tục, chỉ dừng ở máy sai |

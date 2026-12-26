@@ -24,9 +24,3 @@ export function summary(x: { codes: TimeCodeItem[]; columns: TimeColumnItem[]; r
   return headCells<TimeColumnItem>([...(used.length ? [{ ...base, id: -1, kind: 'GROUP' as const, parentId: null, key: '', name: title, sortOrder: -2 }] : []), ...used.map((c, i) => ({ ...base, id: -10 - i, kind: 'FORMULA' as const, parentId: -1, key: c.code, name: c.code, sortOrder: i })), ...x.columns]);
 }
 export const needsLook = (r: TimeRow) => r.warnings.length > 0 || Object.keys(r.problems).length > 0;
-/** Ngày đã khai vắng mặt mà bảng còn trống, và ký hiệu nên điền. */
-export function awayFill(x: TimeSheet) {
-  const by = new Map(x.codes.filter((c) => c.active && c.away).map((c) => [`${c.away}|${c.value < 1}`, c.code])), out: { personId: number; day: string; code: string }[] = [], open = new Map(x.days.map((d) => [d.day, d]));
-  for (const r of x.rows) for (const [day, a] of Object.entries(r.away)) { const d = open.get(day), code = by.get(`${a.kind}|${a.half}`); if (d && !d.locked && d.type === 'WORK' && code && !r.marks[day] && (!r.member || r.member.includes(day))) out.push({ personId: r.id, day, code }); }
-  return out;
-}

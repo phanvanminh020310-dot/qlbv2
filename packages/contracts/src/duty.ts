@@ -15,7 +15,7 @@ export const DutyPostItem = z.object({ id: z.number(), day: z.string(), roomId: 
 export const DutyLimits = z.object({ perDay: z.number(), perWeek: z.number(), nightPerWeek: z.number(), hoursPerDay: z.number(), hoursPerWeek: z.number(), restHours: z.number(), otherUnit: z.enum(['ALLOW', 'WARN', 'BLOCK']) });
 export const AwayPart = z.enum(['DAY', 'MORNING', 'AFTERNOON', 'EVENING']);
 /** Người có trong lịch hoặc xếp được vào lịch. `mine`: thuộc phạm vi được xếp của người đang xem. */
-export const DutyPerson = z.object({ id: z.number(), name: z.string(), unitId: z.number().nullable(), unit: z.string(), doctor: z.boolean(), active: z.boolean(), mine: z.boolean(), aways: z.array(z.object({ from: z.string(), to: z.string(), part: AwayPart, study: z.boolean(), weekdays: z.array(z.number()) })) });
+export const DutyPerson = z.object({ id: z.number(), name: z.string(), unitId: z.number().nullable(), unit: z.string(), doctor: z.boolean(), active: z.boolean(), mine: z.boolean(), aways: z.array(z.object({ from: z.string(), to: z.string(), part: AwayPart, weekdays: z.array(z.number()).optional(), /** Tên ký hiệu trên bảng công; không có thì là lịch học. */ mark: z.string().optional() })) });
 /** Trọn dữ liệu một tuần cho màn hình lịch, lấy trong một lần gọi. */
 export const DutyBoard = z.object({
   startDay: z.string(), week: WeekItem.nullable(), today: z.string(), rooms: z.array(RoomItem.pick({ id: true, code: true, name: true, unitId: true, location: true })), shifts: z.array(ShiftItem.omit({ note: true, updatedAt: true })),
@@ -49,15 +49,11 @@ export const DutyLogItem = z.object({ id: z.number(), at: z.string(), who: z.str
 export const MyDuty = z.object({ postId: z.number(), day: z.string(), room: z.string(), roomName: z.string(), shift: z.string(), start: z.string(), end: z.string(), location: z.string(), state: WeekState, locked: z.boolean(), self: z.boolean(), waiting: z.boolean() });
 export const LiveRoom = z.object({ roomId: z.number(), room: z.string(), name: z.string(), shift: z.string(), start: z.string(), end: z.string(), need: z.number(), people: z.array(z.object({ id: z.number(), name: z.string(), unit: z.string(), away: z.boolean(), arrivedAt: z.string().nullable(), byPin: z.boolean() })) });
 
-export const AwayKind = z.enum(['LEAVE', 'SICK', 'STUDY', 'TRIP', 'OTHER']);
-export const AwayInput = z.object({ personIds: z.array(id).min(1, 'Chọn người').max(100), kind: AwayKind, fromDay: Day, toDay: Day, part: AwayPart, weekdays: z.array(z.number().int().min(1).max(7)).max(7), note: text(300), updatedAt: seen,
-  /** Người thay ở từng ca khám bị ảnh hưởng; `null` là để trống, xếp sau. */
-  replace: z.array(z.object({ postId: id, personId: id, byId: id.nullable() })).max(200).optional() }).refine((v) => v.fromDay <= v.toDay, { path: ['toDay'], message: 'Ngày cuối phải từ ngày đầu trở đi' });
-export const AwayDecision = z.object({ action: z.enum(['approve', 'reject', 'cancel']), answer: text(300).default(''), replace: AwayInput.shape.replace });
-export const AwayItem = z.object({ id: z.number(), personId: z.number(), unitId: z.number().nullable(), kind: AwayKind, fromDay: z.string(), toDay: z.string(), part: AwayPart, weekdays: z.array(z.number()), note: z.string(), state: z.enum(['WAIT', 'OK', 'REJECTED', 'CANCELLED']), answer: z.string(), by: z.string(), canEdit: z.boolean(), canDecide: z.boolean(), updatedAt: z.string() });
-export const AwayQuery = z.object({ from: Day, to: Day, unitId: z.coerce.number().int().positive().optional() });
-export const AwayBoard = z.object({ people: z.array(z.object({ id: z.number(), name: z.string(), profession: z.string(), unitId: z.number(), unit: z.string() })), items: z.array(AwayItem), units: z.array(z.object({ id: z.number(), name: z.string() })), waiting: z.array(AwayItem.extend({ person: z.string(), unit: z.string() })), canEdit: z.boolean() });
-export const AwayClash = z.object({ postId: z.number(), personId: z.number(), person: z.string(), day: z.string(), room: z.string(), shift: z.string(), locked: z.boolean() });
+export const StudyInput = z.object({ personIds: z.array(id).min(1, 'Chọn người').max(100), fromDay: Day, toDay: Day, part: AwayPart, weekdays: z.array(z.number().int().min(1).max(7)).max(7), note: text(300), updatedAt: seen }).refine((v) => v.fromDay <= v.toDay, { path: ['toDay'], message: 'Ngày cuối phải từ ngày đầu trở đi' });
+export const StudyDecision = z.object({ action: z.enum(['approve', 'reject', 'cancel']), answer: text(300).default('') });
+export const StudyItem = z.object({ id: z.number(), personId: z.number(), unitId: z.number().nullable(), fromDay: z.string(), toDay: z.string(), part: AwayPart, weekdays: z.array(z.number()), note: z.string(), state: z.enum(['WAIT', 'OK', 'REJECTED', 'CANCELLED']), answer: z.string(), by: z.string(), canEdit: z.boolean(), canDecide: z.boolean(), updatedAt: z.string() });
+export const StudyQuery = z.object({ from: Day, to: Day, unitId: z.coerce.number().int().positive().optional() });
+export const StudyBoard = z.object({ people: z.array(z.object({ id: z.number(), name: z.string(), profession: z.string(), unitId: z.number(), unit: z.string() })), items: z.array(StudyItem), units: z.array(z.object({ id: z.number(), name: z.string() })), waiting: z.array(StudyItem.extend({ person: z.string(), unit: z.string() })), canEdit: z.boolean() });
 
 export const NoticeItem = z.object({ id: z.number(), area: z.string(), title: z.string(), body: z.string(), link: z.string(), urgent: z.boolean(), at: z.string(), read: z.boolean() });
 export const NoticeList = z.object({ unread: z.number(), items: z.array(NoticeItem) });
@@ -66,4 +62,4 @@ export type SlotRef = z.infer<typeof SlotRef>;
 export type RoomInput = z.infer<typeof RoomInput>; export type RoomItem = z.infer<typeof RoomItem>; export type ShiftInput = z.infer<typeof ShiftInput>; export type ShiftItem = z.infer<typeof ShiftItem>; export type ClosedDay = z.infer<typeof ClosedDay>;
 export type WeekItem = z.infer<typeof WeekItem>; export type DutyPostItem = z.infer<typeof DutyPostItem>; export type DutyPerson = z.infer<typeof DutyPerson>; export type DutyBoard = z.infer<typeof DutyBoard>; export type DutyEdit = z.infer<typeof DutyEdit>;
 export type ChangeInput = z.infer<typeof ChangeInput>; export type ChangeItem = z.infer<typeof ChangeItem>; export type ChangeAnswer = z.infer<typeof ChangeAnswer>; export type ChangePage = z.infer<typeof ChangePage>; export type MyDuty = z.infer<typeof MyDuty>; export type LiveRoom = z.infer<typeof LiveRoom>; export type DutyLogItem = z.infer<typeof DutyLogItem>;
-export type AwayInput = z.infer<typeof AwayInput>; export type AwayItem = z.infer<typeof AwayItem>; export type AwayBoard = z.infer<typeof AwayBoard>; export type AwayClash = z.infer<typeof AwayClash>; export type AwayKind = z.infer<typeof AwayKind>; export type NoticeList = z.infer<typeof NoticeList>;
+export type StudyInput = z.infer<typeof StudyInput>; export type StudyItem = z.infer<typeof StudyItem>; export type StudyBoard = z.infer<typeof StudyBoard>; export type NoticeList = z.infer<typeof NoticeList>;

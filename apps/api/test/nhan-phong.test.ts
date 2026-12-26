@@ -81,11 +81,12 @@ test('không phải ca của mình, ảnh giả, mã đã hỏng thì không m�
   const b = await start('P1', 'may-2'); expect(b.id).not.toBe(a.id); expect((await send(b.id, b.nonce, '7')).state).toBe('AGAIN');
   expect((await status('P1', 'may-2')).isUnlocked).toBe(false);
 });
-test('đổi người trực, khai vắng hoặc lịch chưa công bố thì máy đổi theo ngay', async () => {
+test('đổi người trực hoặc lịch chưa công bố thì máy đổi theo ngay', async () => {
   await s.db.update(t.dutyAssignments).set({ personId: 5 }).where(eq(t.dutyAssignments.postId, 1));
   expect(await status('P1')).toMatchObject({ isUnlocked: false, currentScheduled: { fullName: 'Hồ Văn Sơn' } });
   await s.db.update(t.dutyAssignments).set({ personId: 2 }).where(eq(t.dutyAssignments.postId, 1)); expect((await status('P1')).isUnlocked).toBe(false);
-  await s.db.insert(t.absences).values({ id: 900, personId: 2, kind: 'SICK', fromDay: today(), toDay: today() }); expect((await status('P1')).kioskRequired).toBe(false); await s.db.delete(t.absences);
+  // Máy theo đúng lịch khám: bảng công chấm ốm chỉ nhắc người xếp lịch, bác sĩ có tên vẫn quét được.
+  const [o] = await s.db.insert(t.timeCodes).values({ code: 'O', name: 'Ốm', away: 'SICK' }).returning(); await s.db.insert(t.timeMarks).values({ personId: 2, day: today(), codeId: o!.id, unitId: 1 }); expect(await status('P1')).toMatchObject({ kioskRequired: true, isUnlocked: false }); await s.db.delete(t.timeMarks);
   await s.db.update(t.dutyWeeks).set({ state: 'DRAFT' }); expect((await status('P1')).kioskRequired).toBe(false); await s.db.update(t.dutyWeeks).set({ state: 'OPEN' }); expect((await status('P1')).kioskRequired).toBe(true);
 });
 test('mã mở máy: lưu dạng băm, sai quá 5 lần thì khoá, đúng thì mở và ghi lại', async () => {

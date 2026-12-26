@@ -8,8 +8,8 @@ export const NO_LIMITS: DutyLimits = { perDay: 0, perWeek: 0, nightPerWeek: 0, h
 
 export interface DutyPost { id: number; day: string; roomId: number; roomCode: string; roomUnitId: number | null; shiftId: number; shiftCode: string; night: boolean; start: number; end: number; hours: number; need: number }
 export interface DutyPerson { id: number; unitId: number | null; active: boolean; doctor: boolean }
-/** `part` là buổi vắng; đi học chỉ nhắc, các lý do khác thì chặn. */
-export interface Away { from: string; to: string; part: AwayPart; study: boolean; weekdays?: number[] }
+/** Buổi học, hoặc ngày bảng công đang chấm phép, ốm, công tác: khi đó `mark` là tên ký hiệu. Cả hai chỉ nhắc, không chặn. */
+export interface Away { from: string; to: string; part: AwayPart; weekdays?: number[]; mark?: string }
 export type AwayPart = 'DAY' | 'MORNING' | 'AFTERNOON' | 'EVENING';
 export type DutyProblemCode = 'INACTIVE' | 'NOT_DOCTOR' | 'ALREADY' | 'FULL' | 'LOCKED' | 'PAST' | 'AWAY' | 'STUDY' | 'OTHER_UNIT' | 'OVERLAP' | 'REST' | 'PER_DAY' | 'HOURS_DAY' | 'HOURS_WEEK' | 'PER_WEEK' | 'NIGHT_WEEK';
 export interface DutyProblem { code: DutyProblemCode; block: boolean; text: string }
@@ -48,7 +48,9 @@ export function checkDuty(c: DutyCheck): DutyProblem[] {
   else if (c.filled !== undefined && c.filled >= s.need) bad('FULL', 'Ô này đã đủ người');
   if (c.locked) bad('LOCKED', 'Lịch đã chốt');
   if (s.start <= c.now) bad('PAST', 'Ca đã bắt đầu hoặc đã qua');
-  for (const a of c.aways) if (awayHits(a, s)) { bad(a.study ? 'STUDY' : 'AWAY', a.study ? 'Có lịch học' : 'Đang vắng mặt', !a.study); if (!a.study) break; }
+  const hits = c.aways.filter((a) => awayHits(a, s)), mark = hits.find((a) => a.mark)?.mark;
+  if (mark) bad('AWAY', `Bảng công đang chấm ${mark}`, false);
+  if (hits.some((a) => !a.mark)) bad('STUDY', 'Có lịch học', false);
   if (s.roomUnitId && u.unitId !== s.roomUnitId && r.otherUnit !== 'ALLOW') bad('OTHER_UNIT', 'Khác khoa với phòng này', r.otherUnit === 'BLOCK');
 
   const where = (d: DutyPost) => `${d.shiftCode} ${d.roomCode} ngày ${dm(d.day)}`;

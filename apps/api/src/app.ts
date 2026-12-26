@@ -21,7 +21,7 @@ import { registerIcd } from './claim/icd.ts';
 import { registerClaimImport } from './claim/import.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db/client.ts';
-import { registerAway } from './duty/away.ts';
+import { registerStudy } from './duty/study.ts';
 import { registerDutyChanges } from './duty/changes.ts';
 import { registerDutyPrint } from './duty/print.ts';
 import { registerDutySetup } from './duty/setup.ts';
@@ -84,7 +84,7 @@ export async function buildApp(db: Db, cfg: Config, opt: { logger?: boolean; res
   await seedRoles(db);
   registerPeople(app, db, auth); registerAccounts(app, db, auth); const vault = new FaceVault(cfg.faceKey), engine = new FaceEngine(cfg.engineUrl, cfg.engineKey), scans = new Scans(), wire = new Wire(); registerFaces(app, db, vault, engine);
   registerRoles(app, db); registerUnits(app, db); registerCatalogs(app, db); registerActivity(app, db); registerNotices(app, db);
-  registerDutySetup(app, db); registerDutyWeeks(app, db, conf); registerDutyChanges(app, db, conf); registerAway(app, db, conf); registerDutyPrint(app, db, conf);
+  registerDutySetup(app, db); registerDutyWeeks(app, db, conf); registerDutyChanges(app, db, conf); registerStudy(app, db); registerDutyPrint(app, db, conf);
   registerGate(app, db, conf, vault, engine, scans, wire); registerKioskBoard(app, db, conf, engine, scans, wire);
   registerTimeMonths(app, db, conf); registerTimeMarks(app, db, conf); registerTimeSetup(app, db); registerTimePrint(app, db, conf);
   registerClaims(app, db, conf); registerClaimImport(app, db); registerIcd(app, db);

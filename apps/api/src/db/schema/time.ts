@@ -11,7 +11,7 @@ export const timeCodes = pgTable('time_codes', {
   id: serial('id').primaryKey(), code: text('code').notNull(), name: text('name').notNull(), groupName: word('group_name'), color: word('color'),
   /** Mỗi lần chấm được tính là bao nhiêu, ví dụ 1 hoặc 0,5. */
   value: numeric('value', { precision: 8, scale: 2, mode: 'number' }).default(1).notNull(), role: text('role').$type<TimeRole>().default('NONE').notNull(), cutsWorkday: boolean('cuts_workday').default(false).notNull(),
-  /** Loại vắng mặt tương ứng, để điền nhanh từ phần Vắng mặt. */
+  /** Chấm ký hiệu này nghĩa là vắng vì lý do gì; lịch khám và quân số đọc theo. */
   away: text('away').$type<AwayKind>(), note: word('note'), sortOrder: integer('sort_order').default(0).notNull(), active: boolean('active').default(true).notNull(), createdAt: now('created_at'), updatedAt: now('updated_at'),
 }, (t) => [uniqueIndex('time_codes_code_uq').on(lower(t.code)), check('time_codes_upper', sql`${t.code} = upper(${t.code})`)]);
 

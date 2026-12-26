@@ -2,13 +2,13 @@
 import { createHash } from 'node:crypto';
 import ExcelJS from 'exceljs';
 import type { FastifyInstance } from 'fastify';
-import { and, asc, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import { HeadcountInput, HeadcountOpen, HeadcountQuery, HeadcountRange, HeadcountUnits, type HeadcountDay, type HeadcountEntry, type HeadcountHistory, type Me } from '@qlbs/contracts';
 import { ABSENT, ABSENTS, addDays, daysBetween, dm, dmyy, presentOf, today, weekday, type Absent } from '@qlbs/rules';
 import { record } from '../activity/log.ts';
 import { need, sessionOf } from '../auth/plugin.ts';
 import type { Db } from '../db/client.ts';
-import { absences as off, catalogItems as k, headcountAways as a, headcountDays as hd, headcountUnits as hu, headcounts as h, people as p, units as u } from '../db/schema/index.ts';
+import { absences as off, catalogItems as k, headcountAways as a, headcountDays as hd, headcountUnits as hu, headcounts as h, people as p, timeCodes as tc, timeMarks as tm, units as u } from '../db/schema/index.ts';
 import type { Tx } from '../lib/db.ts';
 import { AppError, parse } from '../lib/errors.ts';
 import { holdersOf, notify } from '../lib/notices.ts';
@@ -20,7 +20,7 @@ import type { Settings } from '../settings/service.ts';
 const area = 'headcount' as const, day0 = (d: Date | null) => d?.toISOString() ?? null;
 const hashOf = (x: { day: string; unitId: number; types: { id: number; n: number }[]; aways: { personId: number; reason: string; detail: string }[] }) => createHash('sha256').update(JSON.stringify([x.day, x.unitId, [...x.types].sort((m, n) => m.id - n.id).map((t) => [t.id, t.n]), [...x.aways].sort((m, n) => m.personId - n.personId).map((w) => [w.personId, w.reason, w.detail])])).digest('hex').slice(0, 32);
 /** Lý do vắng đã khai ở phân hệ khác, đổi sang cách gọi của quân số. */
-const FROM_AWAY: Record<string, Absent> = { LEAVE: 'LEAVE', SICK: 'HOME', STUDY: 'STUDY', TRIP: 'TRIP', OTHER: 'OTHER' };
+const FROM_MARK: Record<string, Absent> = { LEAVE: 'LEAVE', SICK: 'HOME', STUDY: 'STUDY', TRIP: 'TRIP', OTHER: 'OTHER' };
 
 export function registerHeadcount(app: FastifyInstance, db: Db, conf: Settings) {
   const gate = need('headcount.enter', 'headcount.close'), whole = (me: Me) => can(me, 'headcount.close');
@@ -44,15 +44,16 @@ export function registerHeadcount(app: FastifyInstance, db: Db, conf: Settings) 
       rows: d.units.map((x) => ({ label: x.label, total: x.state === 'NONE' ? null : x.total, ...Object.fromEntries(used.map((t) => [`t${t.id}`, of(x, t.id) || null])), present: x.state === 'NONE' ? null : presentOf(x.total, x.aways), away: x.aways.length || null, who: x.state === 'NONE' ? 'Chưa báo' : x.aways.map((w) => `${w.name} (${ABSENT[w.reason].label.toLowerCase()}${w.detail ? `: ${w.detail}` : ''})`).join('; ') })), total: { total: sum((x) => x.total), ...Object.fromEntries(used.map((t) => [`t${t.id}`, sum((x) => of(x, t.id))])), present: sum((x) => presentOf(x.total, x.aways)), away: sum((x) => x.aways.length) } }, name = `Quân số ${dmyy(day).replaceAll('/', '-')}`;
     if (as === 'xlsx') return sendFile(reply, 'xlsx', name, await tableXlsx(r, head)); const doc = tableDoc(r, head, day, ['Người tổng hợp', 'Thủ trưởng đơn vị']); return as === 'docx' ? sendFile(reply, 'docx', name, await toDocx(doc, head.hospital)) : sendFile(reply, 'pdf', name, await toPdf(doc));
   });
-  /** Dữ liệu để điền sẵn: số hôm trước, người trong khoa, những người đã khai vắng ở lịch nghỉ, lịch học. */
+  /** Dữ liệu để điền sẵn: số hôm trước, người trong khoa, người vắng cả ngày theo bảng công và lịch học. */
   app.get('/api/headcount/entry', { preHandler: gate }, async (req): Promise<HeadcountEntry> => {
     const y = req.query as { day?: string; unitId?: string }, day = parse(HeadcountQuery, { day: y.day }).day ?? today(), unitId = Number(y.unitId) || 0, { me } = sessionOf(req); if (!whole(me) && !canIn(me, 'headcount.enter', unitId)) throw new AppError(403, 'Bạn không khai quân số cho đơn vị này');
-    const [people, [prev], leave] = await Promise.all([db.select({ id: p.id, name: p.fullName, title: k.name, type: p.employeeTypeId }).from(p).leftJoin(k, eq(k.id, p.professionId)).where(and(eq(p.unitId, unitId), eq(p.active, true), isNull(p.deletedAt))).orderBy(asc(p.fullName)), db.select().from(h).where(and(eq(h.unitId, unitId), lt(h.day, day))).orderBy(desc(h.day)).limit(1),
-      db.select({ personId: off.personId, kind: off.kind, part: off.part, note: off.note, name: p.fullName, title: k.name }).from(off).innerJoin(p, eq(p.id, off.personId)).leftJoin(k, eq(k.id, p.professionId)).where(and(eq(p.unitId, unitId), eq(p.active, true), isNull(p.deletedAt), eq(off.state, 'OK'), sql`${off.fromDay} <= ${day} and ${off.toDay} >= ${day}`, sql`(cardinality(${off.weekdays}) = 0 or ${weekday(day)} = any(${off.weekdays}))`)).orderBy(asc(p.fullName))]);
+    const [people, [prev], study, marked] = await Promise.all([db.select({ id: p.id, name: p.fullName, title: k.name, type: p.employeeTypeId }).from(p).leftJoin(k, eq(k.id, p.professionId)).where(and(eq(p.unitId, unitId), eq(p.active, true), isNull(p.deletedAt))).orderBy(asc(p.fullName)), db.select().from(h).where(and(eq(h.unitId, unitId), lt(h.day, day))).orderBy(desc(h.day)).limit(1),
+      db.select({ personId: off.personId, note: off.note, name: p.fullName, title: k.name }).from(off).innerJoin(p, eq(p.id, off.personId)).leftJoin(k, eq(k.id, p.professionId)).where(and(eq(p.unitId, unitId), eq(p.active, true), isNull(p.deletedAt), eq(off.kind, 'STUDY'), eq(off.part, 'DAY'), eq(off.state, 'OK'), sql`${off.fromDay} <= ${day} and ${off.toDay} >= ${day}`, sql`(cardinality(${off.weekdays}) = 0 or ${weekday(day)} = any(${off.weekdays}))`)).orderBy(asc(p.fullName)),
+      db.select({ personId: tm.personId, kind: tc.away, code: tc.name, name: p.fullName, title: k.name }).from(tm).innerJoin(tc, eq(tc.id, tm.codeId)).innerJoin(p, eq(p.id, tm.personId)).leftJoin(k, eq(k.id, p.professionId)).where(and(eq(p.unitId, unitId), eq(p.active, true), isNull(p.deletedAt), eq(tm.day, day), isNotNull(tc.away), gte(tc.value, 1))).orderBy(asc(p.fullName))]);
     const cnt = new Map<number, number>(); for (const x of people) if (x.type) cnt.set(x.type, (cnt.get(x.type) ?? 0) + 1); const here = new Set(people.map((x) => x.id));
     return { people: people.map(({ type: _, title, ...x }) => ({ ...x, title: title ?? '' })), before: prev ? { day: prev.day, types: prev.types.map(({ id, n }) => ({ id, n })), aways: (await aways([prev.id])).filter((x) => here.has(x.personId)).map(({ head: _, title, ...x }) => ({ ...x, title: title ?? '' })) } : null, roster: { total: people.length, types: [...cnt].map(([id, n]) => ({ id, n })) },
-      // Chỉ gợi ý người vắng cả ngày; học hay nghỉ một buổi thì vẫn tính có mặt.
-      suggest: [...new Map(leave.filter((x) => x.part === 'DAY').map((x) => [x.personId, { personId: x.personId, name: x.name, title: x.title ?? '', reason: FROM_AWAY[x.kind] ?? 'OTHER', detail: (x.note || (x.kind === 'STUDY' ? 'Theo lịch học' : '')).slice(0, 200) }])).values()] };
+      // Chỉ gợi ý người vắng cả ngày; học hay nghỉ một buổi thì vẫn tính có mặt. Bảng công đã chấm thì theo bảng công.
+      suggest: [...new Map([...study.map((x) => ({ ...x, reason: 'STUDY' as Absent, detail: (x.note || 'Theo lịch học').slice(0, 200) })), ...marked.map((x) => ({ ...x, reason: FROM_MARK[x.kind!] ?? 'OTHER', detail: `Bảng công chấm ${x.code}` }))].map((x) => [x.personId, { personId: x.personId, name: x.name, title: x.title ?? '', reason: x.reason, detail: x.detail }])).values()].sort((x, y) => x.name.localeCompare(y.name, 'vi')) };
   });
   app.put('/api/headcount/entry', { preHandler: gate }, async (req) => {
     const y = parse(HeadcountInput, req.body), { me } = sessionOf(req), all = whole(me); if (y.day > today()) throw new AppError(400, 'Chưa tới ngày này nên chưa khai được'); if (!all && !canIn(me, 'headcount.enter', y.unitId)) throw new AppError(403, 'Bạn không khai quân số cho đơn vị này');

@@ -21,12 +21,6 @@ const WORD = { REPLACE: 'xin người thay', GIVE: 'nhường ca', SWAP: 'đổi
 
 /** Sau khi chốt chỉ người điều hành lịch duyệt; trước đó người xếp lịch của khoa cũng duyệt được. */
 const mayDecide = (me: Me, locked: boolean, unitIds: (number | null)[]) => me.access['duty.run'] !== undefined || (!locked && me.access['duty.arrange'] !== undefined && unitIds.every((u) => mayArrange(me, u)));
-export async function askReplace(tx: Tx, x: { week: Week; post: FullPost; out: FullPerson; inId: number | null; askerId: number; asker: string; reason: string; urgent: boolean }) {
-  const [old] = await tx.select({ id: c.id }).from(c).where(and(eq(c.postId, x.post.id), eq(c.outId, x.out.id), inArray(c.state, [...OPEN]))).limit(1);
-  if (old) return;
-  await tx.insert(c).values({ weekId: x.week.id, postId: x.post.id, kind: 'REPLACE', state: 'REVIEW', askerId: x.askerId, outId: x.out.id, inId: x.inId, reason: x.reason, urgent: x.urgent });
-  await notify(tx, await holdersOf(tx, isLocked(x.week) ? 'duty.run' : 'duty.arrange', x.out.unitId), { area: 'duty', title: `${x.out.name} cần người thay`, body: `${slotText(x.post)}. ${x.reason}`, link: LINK, urgent: x.urgent }, x.askerId);
-}
 
 export function registerDutyChanges(app: FastifyInstance, db: Db, conf: Settings) {
   const lockBoth = async (tx: Tx, ids: number[]) => { const m = new Map<number, Week>(); for (const id of [...new Set(ids)].sort((x, y) => x - y)) m.set(id, await lockWeek(tx, id)); return m; };

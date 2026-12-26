@@ -1,21 +1,18 @@
 /** Lúc này ai đang trực phòng nào, và máy nào đang được mở. */
 import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
-import { addDays, awayHits, shiftSpan, today, weekday } from '@qlbs/rules';
+import { addDays, shiftSpan, today, weekday } from '@qlbs/rules';
 import type { Db } from '../db/client.ts';
 import * as t from '../db/schema/index.ts';
-import { awaysOf } from '../duty/store.ts';
 
 const { dutyPosts: p, dutyWeeks: w, dutyShifts: s, dutyAssignments: a, clinicRooms: r, people, kioskUnlocks: u } = t;
 type Read = Pick<Db, 'select'>;
 export interface OnDuty { roomId: number; postId: number; day: string; shift: string; shiftCode: string; startTime: string; endTime: string; start: number; end: number; personId: number; name: string }
-/** Ca đang diễn ra đúng giờ này, tuần đã công bố, người đang làm việc và không vắng mặt. */
+/** Ca đang diễn ra đúng giờ này, tuần đã công bố, người đang làm việc. Theo đúng lịch khám: bảng công chấm phép hay ốm chỉ để nhắc người xếp lịch, không khoá người có tên trong lịch. */
 export async function onDuty(db: Read, now = Date.now(), roomId?: number): Promise<OnDuty[]> {
   const day = today(now), rows = await db.select({ roomId: p.roomId, postId: p.id, day: p.day, shift: s.name, shiftCode: s.code, startTime: s.startTime, endTime: s.endTime, personId: people.id, name: people.fullName })
     .from(a).innerJoin(p, eq(p.id, a.postId)).innerJoin(w, eq(w.id, p.weekId)).innerJoin(s, eq(s.id, p.shiftId)).innerJoin(r, eq(r.id, p.roomId)).innerJoin(people, eq(people.id, a.personId))
     .where(and(inArray(p.day, [addDays(day, -1), day]), ne(w.state, 'DRAFT'), eq(r.active, true), eq(people.active, true), isNull(people.deletedAt), roomId === undefined ? undefined : eq(p.roomId, roomId))).orderBy(asc(s.startTime), asc(a.id));
-  const live = rows.map((x) => ({ ...x, ...shiftSpan(x.day, x.startTime, x.endTime) })).filter((x) => x.start <= now && now < x.end); if (!live.length) return [];
-  const aways = await awaysOf(db, [...new Set(live.map((x) => x.personId))], addDays(day, -1), addDays(day, 1));
-  return live.filter((x) => !aways.get(x.personId)!.some((v) => !v.study && awayHits(v, x)));
+  return rows.map((x) => ({ ...x, ...shiftSpan(x.day, x.startTime, x.endTime) })).filter((x) => x.start <= now && now < x.end);
 }
 export const signOf = (l: OnDuty[]) => l.map((x) => `${x.postId}:${x.personId}:${x.end}`).sort().join('|');
 export const freeDay = (rule: string, l: OnDuty[]) => { const days = rule === 'SAT_SUN' ? [6, 7] : rule === 'SUN' ? [7] : []; return l.length > 0 && l.every((x) => days.includes(weekday(x.day))); };

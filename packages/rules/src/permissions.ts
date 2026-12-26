@@ -11,8 +11,8 @@ export const PERMISSION_GROUPS = {
     'duty.arrange': { label: 'Xếp người vào lịch khám' },
     'duty.run': { label: 'Lập tuần, mở phòng, công bố, chốt lịch', wholeOnly: true },
   },
-  'Vắng mặt và lịch học': {
-    'away.edit': { label: 'Khai vắng mặt, lịch học cho người khác' },
+  'Lịch học': {
+    'away.edit': { label: 'Đăng ký lịch học cho người khác' },
   },
   'Chấm công': {
     'time.view': { label: 'Xem bảng chấm công' },
@@ -94,9 +94,9 @@ export const DEFAULT_ROLES: RoleDef[] = [
     permissions: ['duty.arrange', 'duty.run', 'away.edit', 'record.view', 'report.view', 'report.enter', 'report.close', 'report.setup', 'headcount.enter', 'headcount.close', 'people.view'] },
   { code: 'TRUONG_KHOA', name: 'Trưởng khoa', description: 'Xem mọi việc của khoa, giao việc, kiểm kê', scope: 'HOME',
     permissions: ['duty.arrange', 'away.edit', 'time.view', 'asset.view', 'asset.count', 'record.view', 'task.assign', 'report.view', 'report.enter', 'headcount.enter', 'people.view'] },
-  { code: 'THU_KY_KHOA', name: 'Thư ký khoa', description: 'Chấm công, vắng mặt, báo cáo tuần, quân số', scope: 'HOME',
+  { code: 'THU_KY_KHOA', name: 'Thư ký khoa', description: 'Chấm công, lịch học, báo cáo tuần, quân số', scope: 'HOME',
     permissions: ['time.view', 'time.edit', 'away.edit', 'report.view', 'report.enter', 'headcount.enter'] },
-  { code: 'XEP_LICH', name: 'Xếp lịch khám', description: 'Xếp bác sĩ vào phòng khám, khai lịch học và vắng mặt', scope: 'HOME', permissions: ['duty.arrange', 'away.edit'] },
+  { code: 'XEP_LICH', name: 'Xếp lịch khám', description: 'Xếp bác sĩ vào phòng khám, đăng ký lịch học', scope: 'HOME', permissions: ['duty.arrange', 'away.edit'] },
   { code: 'BAO_HIEM', name: 'Bảo hiểm y tế', description: 'Đợt giám định, giao lỗi, đối chiếu', scope: 'ALL', permissions: ['claim.fix', 'claim.run', 'icd.edit', 'record.view'] },
   { code: 'TAI_CHINH', name: 'Tài chính', description: 'Phần thanh toán của hồ sơ bệnh án, xem báo cáo', scope: 'ALL', permissions: ['record.view', 'report.view'] },
   { code: 'KE_TOAN_TAI_SAN', name: 'Kế toán tài sản', description: 'Nguyên giá, hao mòn, xem sổ tài sản', scope: 'ALL', permissions: ['asset.view', 'asset.finance'] },

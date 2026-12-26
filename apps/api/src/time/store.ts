@@ -1,13 +1,13 @@
 /** Dựng bảng chấm công của một đơn vị trong một tháng. */
 import { and, asc, eq, gte, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import type { TimeCodeItem, TimeColumnItem, TimeRow, TimeSheet } from '@qlbs/contracts';
-import { LIFETIME_METRICS, addMonths, awayOn, computeColumns, dayClass, dayLocked, evaluate, leaves, monthDays, monthLocked, refs, restCredits, round, timeMetrics, toNumber, today, unitOn, type LockPolicy, type Mark, type RestExpiry, type WorkCalendar } from '@qlbs/rules';
+import { LIFETIME_METRICS, addMonths, computeColumns, dayClass, dayLocked, evaluate, leaves, monthDays, monthLocked, refs, restCredits, round, timeMetrics, toNumber, today, unitOn, type LockPolicy, type Mark, type RestExpiry, type WorkCalendar } from '@qlbs/rules';
 import type { Db } from '../db/client.ts';
 import * as t from '../db/schema/index.ts';
 import type { Settings } from '../settings/service.ts';
 
 export type Reader = Pick<Db, 'select' | 'selectDistinct'>;
-const { timeCodes, timeMarks: m, timeNotes: n, timeColumns, timeValues: val, timeChecks, timeMonths, people: p, personUnits: pu, personPositions: pp, catalogItems: c, calendarDays, absences: ab } = t;
+const { timeCodes, timeMarks: m, timeNotes: n, timeColumns, timeValues: val, timeChecks, timeMonths, people: p, personUnits: pu, personPositions: pp, catalogItems: c, calendarDays } = t;
 export interface TimeRules { lock: LockPolicy; expiry: RestExpiry; order: 'POSITION' | 'PROFESSION'; showType: boolean; countTitle: string }
 /** Đọc trước khi mở giao dịch. */
 export const rulesOf = async (conf: Settings): Promise<TimeRules> => ({ lock: await conf.get<LockPolicy>('time.lock'), expiry: await conf.get<RestExpiry>('time.restExpiry'), order: await conf.get<'POSITION' | 'PROFESSION'>('time.order'), showType: await conf.get<boolean>('time.showType'), countTitle: await conf.get<string>('time.countTitle') });
@@ -48,11 +48,10 @@ export const contextOf = async (db: Reader, rules: TimeRules): Promise<Context> 
 export async function rowsOf(db: Reader, x: Context, unitId: number, month: string, only?: number[]): Promise<TimeRow[]> {
   const { setup, rules, cal } = x, days = monthDays(month), from = days[0]!, to = days.at(-1)!, all = await staffOf(db, unitId, month, only), history = await historyOf(db, all.map((s) => s.id));
   const home = (s: (typeof all)[number], d: string) => unitOn(history.get(s.id) ?? [], s.unitId, d) === unitId, staff = all.filter((s) => s.kept || days.some((d) => home(s, d))), ids = staff.map((s) => s.id); if (!ids.length) return [];
-  const [marks, notes, typed, cats, posts, away] = await Promise.all([
+  const [marks, notes, typed, cats, posts] = await Promise.all([
     marksOf(db, ids, spanOf(month, month, rules.expiry, usesLifetime(setup))), db.select().from(n).where(and(eq(n.unitId, unitId), inArray(n.personId, ids), gte(n.day, from), lte(n.day, to))), db.select().from(val).where(and(eq(val.unitId, unitId), eq(val.month, month), inArray(val.personId, ids))),
-    db.select({ id: c.id, name: c.name, sort: c.sortOrder }).from(c), db.select({ personId: pp.personId, name: c.name, sort: c.sortOrder }).from(pp).innerJoin(c, eq(c.id, pp.positionId)).where(inArray(pp.personId, ids)).orderBy(asc(c.sortOrder), asc(c.name)),
-    db.select().from(ab).where(and(inArray(ab.personId, ids), eq(ab.state, 'OK'), lte(ab.fromDay, to), gte(ab.toDay, from)))]);
-  const group = <T extends { personId: number }>(l: T[]) => { const g = new Map<number, T[]>(); for (const v of l) { const a = g.get(v.personId); if (a) a.push(v); else g.set(v.personId, [v]); } return g; }, M = group(marks), N = group(notes), V = group(typed), P = group(posts), A = group(away), cat = new Map(cats.map((v) => [v.id, v]));
+    db.select({ id: c.id, name: c.name, sort: c.sortOrder }).from(c), db.select({ personId: pp.personId, name: c.name, sort: c.sortOrder }).from(pp).innerJoin(c, eq(c.id, pp.positionId)).where(inArray(pp.personId, ids)).orderBy(asc(c.sortOrder), asc(c.name))]);
+  const group = <T extends { personId: number }>(l: T[]) => { const g = new Map<number, T[]>(); for (const v of l) { const a = g.get(v.personId); if (a) a.push(v); else g.set(v.personId, [v]); } return g; }, M = group(marks), N = group(notes), V = group(typed), P = group(posts), cat = new Map(cats.map((v) => [v.id, v]));
   const columns = leaves(setup.columns), formulas = columns.filter((v) => v.kind === 'FORMULA'), manual = columns.filter((v) => v.kind !== 'FORMULA'), active = setup.codes.filter((v) => v.active), checks = setup.checks.filter((v) => v.active).map((v) => ({ ...v, cols: manual.filter((k) => refs(v.expression).includes(k.key)) })).filter((v) => v.cols.length), INF = 1e9;
   const rank = (s: (typeof staff)[number]) => [rules.order === 'POSITION' ? P.get(s.id)?.[0]?.sort ?? INF : 0, cat.get(s.professionId ?? 0)?.sort ?? INF, s.id], ranks = new Map(staff.map((s) => [s.id, rank(s)]));
   staff.sort((a, b) => { const q = ranks.get(a.id)!, r = ranks.get(b.id)!; return q[0]! - r[0]! || q[1]! - r[1]! || q[2]! - r[2]!; });
@@ -61,9 +60,8 @@ export async function rowsOf(db: Reader, x: Context, unitId: number, month: stri
     for (const v of mine) { if (v.unitId !== unitId || v.day < from || v.day > to) continue; (shown[v.day] ??= []).push(v.code); if (worth.has(v.code) && (!member || member.has(v.day))) counts[v.code] = round(counts[v.code]! + worth.get(v.code)!); }
     const r = timeMetrics({ days, member, codes: setup.codes, marks: list, cal, expiry: rules.expiry }), text = new Map((V.get(s.id) ?? []).map((v) => [v.columnId, v.value])), typedVals = Object.fromEntries(manual.map((k) => [k.key, text.get(k.id) ?? ''])), vars = { ...counts, ...r.values, ...typedVals }, done = computeColumns(formulas, vars), full = { ...vars, ...done.values }, problems: Record<string, string> = { ...done.errors };
     for (const k of checks) { if (!k.cols.some((v) => typedVals[v.key]!.trim())) continue; let ok = false; try { ok = !!evaluate(k.expression, full); } catch { /* điều kiện hỏng coi như chưa thoả */ } if (!ok) for (const v of k.cols) problems[v.key] ??= k.message || k.name; }
-    const out: Record<string, { kind: (typeof away)[number]['kind']; half: boolean; note: string }> = {}; for (const a of A.get(s.id) ?? []) for (const d of days) if (awayOn({ from: a.fromDay, to: a.toDay, part: a.part, study: false, weekdays: a.weekdays }, d)) out[d] ??= { kind: a.kind, half: a.part !== 'DAY', note: a.note };
     return { id: s.id, name: s.name, staffCode: s.staffCode, title: P.get(s.id)?.map((v) => v.name).join('; ') || cat.get(s.professionId ?? 0)?.name || '', employeeType: cat.get(s.typeId ?? 0)?.name ?? '', member: member && member.size < days.length ? [...member] : null, marks: shown, notes: Object.fromEntries((N.get(s.id) ?? []).map((v) => [v.day, v.note])),
-      values: { ...counts, ...Object.fromEntries(manual.map((k) => [k.key, k.kind === 'NUMBER' && typedVals[k.key] ? toNumber(typedVals[k.key]) : typedVals[k.key]!])), ...done.values }, warnings: r.warnings, problems, rest: restCredits(setup.codes, list, cal, rules.expiry, days), away: out };
+      values: { ...counts, ...Object.fromEntries(manual.map((k) => [k.key, k.kind === 'NUMBER' && typedVals[k.key] ? toNumber(typedVals[k.key]) : typedVals[k.key]!])), ...done.values }, warnings: r.warnings, problems, rest: restCredits(setup.codes, list, cal, rules.expiry, days) };
   });
 }
 export const daysOf = (month: string, x: Context, now = today()): TimeSheet['days'] => monthDays(month).map((day) => ({ day, type: dayClass(day, x.cal), name: x.cal.names.get(day) ?? '', locked: dayLocked(day, now, x.rules.lock) }));

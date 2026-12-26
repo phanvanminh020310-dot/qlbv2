@@ -23,7 +23,7 @@ export async function printInput(db: Db, conf: Settings, week: typeof dutyWeeks.
   const who = posts.length ? await db.select({ postId: a.postId, id: people.id, name: people.fullName }).from(a).innerJoin(people, eq(people.id, a.personId)).where(inArray(a.postId, posts.map((p) => p.id))).orderBy(sql`${people.fullName} collate "C"`, asc(a.id)) : [];
   const entries: Record<string, { userId: number; fullName: string; note: string }[]> = {}, close = new Map(closed.map((c) => [c.day, c.name]));
   const PART = { DAY: '', MORNING: 'Học buổi sáng', AFTERNOON: 'Học buổi chiều', EVENING: 'Học buổi tối' };
-  for (const x of study) for (const day of days) if (awayOn({ from: x.s.fromDay, to: x.s.toDay, part: x.s.part, study: true, weekdays: x.s.weekdays }, day)) (entries[`${x.s.unitId ?? 0}:${day}`] ??= []).push({ userId: x.s.personId, fullName: x.name, note: x.s.note || PART[x.s.part] });
+  for (const x of study) for (const day of days) if (awayOn({ from: x.s.fromDay, to: x.s.toDay, part: x.s.part, weekdays: x.s.weekdays }, day)) (entries[`${x.s.unitId ?? 0}:${day}`] ??= []).push({ userId: x.s.personId, fullName: x.name, note: x.s.note || PART[x.s.part] });
   for (const l of Object.values(entries)) l.sort((x, y) => x.fullName.localeCompare(y.fullName, 'vi') || x.userId - y.userId);
   return { period: { startDate: start, endDate: end }, rooms, days: days.map((date) => ({ date, closed: close.has(date), closedName: close.get(date) ?? '' })), learning: { departments: depts, entries },
     slots: posts.map((p) => ({ roomId: p.roomId, dutyDate: p.day, shiftId: p.shiftId, shiftCode: p.shiftCode, start: p.start, assignments: who.filter((x) => x.postId === p.id).map((x) => ({ userId: x.id, fullName: x.name })) })),

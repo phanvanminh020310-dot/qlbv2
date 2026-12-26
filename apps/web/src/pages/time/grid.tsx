@@ -5,7 +5,6 @@ import { dm, weekday, type HeadCell } from '@qlbs/rules';
 import { Button, cx } from '../../components/ui.tsx';
 import { fold } from '../../lib/nav.ts';
 import { D2, codeTint, dayName, needsLook, num, summary } from '../../lib/time.ts';
-import { AWAY } from './phone.tsx';
 import type { MarkCell, TimeEdit, ValueCell } from './edit.tsx';
 
 type Day = TimeSheet['days'][number];
@@ -85,9 +84,9 @@ const Row = memo(function Row({ row, r, x, cols, byCode, c1, c2, on }: { row: Ti
       {cols.map((c, i) => {
         const pick = i >= c1 && i <= c2, active = i === on, base = cx('relative border-b border-l border-vien p-0 text-center font-hep', pick && 'bg-chinh-nhat!', active && 'z-[1] outline-2 -outline-offset-1 outline-chinh');
         if (c.kind === 'value') { const v = row.values[c.col.key], bad = row.problems[c.col.key]; return <td key={c.col.id} id={`o-${r}-${i}`} role="gridcell" data-r={r} data-c={i} title={bad || (c.col.kind === 'TEXT' ? String(v ?? '') : undefined)} className={cx(base, 'px-1.5', i === x.days.length && 'border-l-vien-o', c.col.kind === 'TEXT' && 'max-w-44 truncate text-left font-sans', c.col.kind === 'NUMBER' && 'bg-mat2', bad && 'text-canh underline decoration-dotted')}>{num(v)}</td>; }
-        const d = c.day, marks = row.marks[d.day], out = row.member && !row.member.includes(d.day), away = !marks && row.away[d.day];
-        return <td key={d.day} id={`o-${r}-${i}`} role="gridcell" data-r={r} data-c={i} aria-label={`${row.name}, ${dm(d.day)}: ${marks?.join(', ') || (away ? AWAY[away.kind] : 'trống')}`} className={cx(base, out && !marks ? 'bg-[repeating-linear-gradient(135deg,var(--chim)_0_3px,transparent_3px_7px)]' : d.type === 'HOLIDAY' ? 'bg-canh-nhat/60' : d.type === 'WEEKEND' ? 'bg-chim/70' : d.day === x.today && 'bg-chinh-nhat/35', d.locked && 'text-mo')}>
-          {marks ? <span className="flex h-full min-h-7 items-center justify-center text-sm font-semibold" style={codeTint(byCode.get(marks[0]!))}>{marks.join(' ')}</span> : away ? <span className="mx-0.5 block rounded-sm border border-dashed border-vien-o text-sm text-mo">{AWAY[away.kind].slice(0, 2)}</span> : null}
+        const d = c.day, marks = row.marks[d.day], out = row.member && !row.member.includes(d.day);
+        return <td key={d.day} id={`o-${r}-${i}`} role="gridcell" data-r={r} data-c={i} aria-label={`${row.name}, ${dm(d.day)}: ${marks?.join(', ') || 'trống'}`} className={cx(base, out && !marks ? 'bg-[repeating-linear-gradient(135deg,var(--chim)_0_3px,transparent_3px_7px)]' : d.type === 'HOLIDAY' ? 'bg-canh-nhat/60' : d.type === 'WEEKEND' ? 'bg-chim/70' : d.day === x.today && 'bg-chinh-nhat/35', d.locked && 'text-mo')}>
+          {marks ? <span className="flex h-full min-h-7 items-center justify-center text-sm font-semibold" style={codeTint(byCode.get(marks[0]!))}>{marks.join(' ')}</span> : null}
           {row.notes[d.day] && <span title={row.notes[d.day]} className="absolute top-0 right-0 border-t-8 border-l-8 border-t-chinh border-l-transparent" />}</td>;
       })}</tr>
   );
@@ -99,8 +98,8 @@ function Editor({ box, list, onDone, onCancel }: { box: Box; list: (readonly [st
     {hit.length > 0 && <ul className="mt-1 w-56 rounded-md border border-vien bg-mat p-1 shadow-xl">{hit.map(([c, n]) => <li key={c}><button type="button" tabIndex={-1} onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); done.current = true; finish(1, 0, [...v.split(/[\s,+;]+/).slice(0, -1), c].join(' ')); }} className="flex w-full gap-2.5 rounded px-2 py-1 text-left hover:bg-chim"><span className="w-10 shrink-0 font-hep font-semibold">{c}</span><span className="truncate">{n}</span></button></li>)}</ul>}</div>;
 }
 function Palette({ x, at, n, edit, paint, noting, setNoting }: { x: TimeSheet; at: { row: TimeRow; col: Col } | null; n: number; edit: TimeEdit; paint: (codes: string[], add: boolean) => void; noting: boolean; setNoting: (v: boolean) => void }) {
-  const d = at?.col.kind === 'day' ? at.col.day : null, away = d && at!.row.away[d.day], rest = d && at!.row.rest[d.day], can = !!d && (n > 1 ? x.canEdit : mayEdit(x, at!.row, d)), note = d ? at!.row.notes[d.day] ?? '' : '', bad = at && (at.col.kind === 'value' ? at.row.problems[at.col.col.key] : at.row.warnings.find((w) => w.startsWith(dm(d!.day))));
-  const text = !at ? (x.canEdit ? 'Chọn ô rồi gõ ký hiệu. Kéo chuột hoặc giữ Shift để chọn nhiều ô.' : x.state === 'LOCKED' ? 'Bảng đã khoá, chỉ để xem.' : 'Bạn đang xem bảng này.') : bad ? bad : n > 1 ? `${n} ô, bấm ký hiệu để chấm một lượt` : [d?.name, away && `${AWAY[away.kind]}${away.half ? ' nửa ngày' : ''}${away.note ? `: ${away.note}` : ''}`, note && `Ghi chú: ${note}`, rest && `Nghỉ bù được, trừ ca trực ${dm(rest)}`, d?.locked && 'Ngày này đã khoá'].filter(Boolean).join('. ') || (at.col.kind === 'value' ? at.col.col.name : at.row.title);
+  const d = at?.col.kind === 'day' ? at.col.day : null, rest = d && at!.row.rest[d.day], can = !!d && (n > 1 ? x.canEdit : mayEdit(x, at!.row, d)), note = d ? at!.row.notes[d.day] ?? '' : '', bad = at && (at.col.kind === 'value' ? at.row.problems[at.col.col.key] : at.row.warnings.find((w) => w.startsWith(dm(d!.day))));
+  const text = !at ? (x.canEdit ? 'Chọn ô rồi gõ ký hiệu. Kéo chuột hoặc giữ Shift để chọn nhiều ô.' : x.state === 'LOCKED' ? 'Bảng đã khoá, chỉ để xem.' : 'Bạn đang xem bảng này.') : bad ? bad : n > 1 ? `${n} ô, bấm ký hiệu để chấm một lượt` : [d?.name, note && `Ghi chú: ${note}`, rest && `Nghỉ bù được, trừ ca trực ${dm(rest)}`, d?.locked && 'Ngày này đã khoá'].filter(Boolean).join('. ') || (at.col.kind === 'value' ? at.col.col.name : at.row.title);
   return (
     <section aria-label="Chấm công ô đang chọn" className="sticky bottom-3 z-20 flex min-h-16 flex-wrap items-center gap-x-4 gap-y-2 rounded-[0.875rem] bg-thanh py-2 pr-3 pl-4 text-thanh-chu">
       <div role="status" className="w-72 min-w-0 flex-1"><p className="truncate font-semibold text-white">{at ? `${at.row.name}${d ? `, ${dayName(d.day)}` : ''}` : monthHint(x)}</p><p className={cx('line-clamp-2 text-sm', bad && 'text-white')}>{text}</p></div>

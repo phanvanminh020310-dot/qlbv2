@@ -1,4 +1,4 @@
-/** Lịch khám, vắng mặt, nhận phòng và thông báo. */
+/** Lịch khám, lịch học, nhận phòng và thông báo. */
 import { sql } from 'drizzle-orm';
 import { bigserial, boolean, check, date, index, integer, pgTable, real, serial, smallint, text, uniqueIndex } from 'drizzle-orm/pg-core';
 import type { AwayPart, ShiftSpan, WeekState } from '@qlbs/rules';
@@ -54,6 +54,7 @@ export const roomVisits = pgTable('room_visits', {
 
 export type AwayKind = 'LEAVE' | 'SICK' | 'STUDY' | 'TRIP' | 'OTHER';
 /** Mọi lý do vắng nằm chung một bảng: nghỉ, ốm, học, công tác. Lịch khám, chấm công và quân số cùng đọc. */
+/** Giao diện hiện chỉ dùng loại STUDY (lịch học). Các loại khác giữ lại cho dữ liệu cũ và để sau này làm trang báo vắng riêng. */
 export const absences = pgTable('absences', {
   id: serial('id').primaryKey(), personId: integer('person_id').notNull().references(() => people.id),
   /** Đơn vị lúc khai: chuyển khoa về sau không làm đổi lịch sử. */
