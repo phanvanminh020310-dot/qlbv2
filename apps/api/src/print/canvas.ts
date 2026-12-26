@@ -1,24 +1,25 @@
 /** Vẽ bản in theo toạ độ milimét, cho những mẫu phải đúng từng vị trí: biên bản kiểm kê, tem tài sản. */
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { fontSet, type FontSet } from './fonts.ts';
 
 export interface TextStyle { size: number; bold?: boolean; italic?: boolean; align?: 'left' | 'center' | 'right'; /** Giãn dòng, mặc định 1,35. */ line?: number; /** Thu nhỏ chữ cho vừa khung. */ shrink?: boolean; upper?: boolean; middle?: boolean; padX?: number; padY?: number; fill?: string; border?: number }
 interface Pdf {
-  font(name: string): Pdf; fontSize(n: number): Pdf; widthOfString(s: string, o?: object): number; text(s: string, x: number, y: number, o?: object): Pdf; registerFont(n: string, f: string): Pdf; rect(x: number, y: number, w: number, h: number): Pdf; fill(c: string): Pdf; fillColor(c: string): Pdf;
+  font(name: string): Pdf; fontSize(n: number): Pdf; widthOfString(s: string, o?: object): number; text(s: string, x: number, y: number, o?: object): Pdf; registerFont(n: string, f: string | Buffer): Pdf; rect(x: number, y: number, w: number, h: number): Pdf; fill(c: string): Pdf; fillColor(c: string): Pdf;
   moveTo(x: number, y: number): Pdf; lineTo(x: number, y: number): Pdf; lineWidth(n: number): Pdf; stroke(c?: string): Pdf; addPage(): Pdf; on(e: string, f: (c: Buffer) => void): Pdf; end(): void;
 }
 const mine = createRequire(import.meta.url), maker = createRequire(mine.resolve('pdfmake')), PDFDocument = maker('@foliojs-fork/pdfkit') as new (o: object) => Pdf, qrOf = mine('pdfmake/src/qrEnc.js') as { measure(n: object): { _canvas: { x: number; y: number; w: number; h: number; color?: string; type: string }[]; _width: number } };
-const file = (f: string) => fileURLToPath(new URL(`../../assets/fonts/Tinos-${f}.ttf`, import.meta.url)), PLAIN = { features: { kern: false } };
+const PLAIN = { features: { kern: false } };
 export const MM = 2.834645669;
 /** Chiều cao chữ và đường chân chữ đúng như bộ vẽ bản cũ đã tính cho phông này. */
 const TALL = (1825 + 443) / 2048, RISE = TALL - 0.443;
 
 export class Canvas {
   readonly #pdf: Pdf; readonly #out: Buffer[] = [];
-  constructor(widthMm: number, heightMm: number, title: string) {
-    this.#pdf = new PDFDocument({ size: [widthMm * MM, heightMm * MM], margin: 0, info: { Title: title } }); this.#pdf.on('data', (c) => this.#out.push(c)); for (const f of ['Regular', 'Bold', 'Italic', 'BoldItalic']) this.#pdf.registerFont(f, file(f));
+  static async open(widthMm: number, heightMm: number, title: string) { return new Canvas(widthMm, heightMm, title, await fontSet()); }
+  private constructor(widthMm: number, heightMm: number, title: string, fonts: FontSet) {
+    this.#pdf = new PDFDocument({ size: [widthMm * MM, heightMm * MM], margin: 0, info: { Title: title } }); this.#pdf.on('data', (c) => this.#out.push(c)); for (const [n, d] of Object.entries(fonts)) this.#pdf.registerFont(n, d);
   }
-  #face(s: TextStyle) { return s.bold ? s.italic ? 'BoldItalic' : 'Bold' : s.italic ? 'Italic' : 'Regular'; }
+  #face(s: TextStyle) { return s.bold ? s.italic ? 'boldItalic' : 'bold' : s.italic ? 'italic' : 'regular'; }
   width(t: string, s: TextStyle, size = s.size) { return t ? this.#pdf.font(this.#face(s)).fontSize(size).widthOfString(t, PLAIN) : 0; }
   /** Ngắt dòng theo từ; từ dài hơn cả ô thì cắt theo ký tự. `max` tính bằng điểm. */
   wrap(text: string, s: TextStyle, size: number, max: number): string[] {

@@ -1,6 +1,7 @@
 /** Phiếu sửa hồ sơ bệnh án, cùng trao đổi, tệp đính kèm và mẫu văn bản dùng chung cho mọi phân hệ. */
 import { sql } from 'drizzle-orm';
 import { boolean, date, doublePrecision, index, integer, jsonb, pgTable, serial, text, uniqueIndex } from 'drizzle-orm/pg-core';
+import type { FontFace } from '@qlbs/contracts';
 import type { DocKind, RecordState, SignStep } from '@qlbs/rules';
 import { at, bytes, files, folded, now, units, word } from './common.ts';
 import { people } from './people.ts';
@@ -29,6 +30,8 @@ export const recordSigns = pgTable('record_signs', {
 
 /** Trao đổi trên một đối tượng bất kỳ (phiếu, việc…). */
 export const comments = pgTable('comments', { id: serial('id').primaryKey(), entity: text('entity').notNull(), entityId: integer('entity_id').notNull(), personId: integer('person_id').references(() => people.id), body: text('body').notNull(), createdAt: now('created_at'), deletedAt: at('deleted_at') }, (t) => [index('comments_entity_idx').on(t.entity, t.entityId, t.id)]);
+/** Tệp phông gốc cho bản in; kiểu nào chưa có thì dùng phông đi kèm phần mềm. */
+export const printFonts = pgTable('print_fonts', { face: text('face').$type<FontFace>().primaryKey(), name: text('name').notNull(), sha256: text('sha256').notNull(), data: bytes('data').notNull(), updatedBy: integer('updated_by').references(() => people.id), updatedAt: now('updated_at') });
 /** Nội dung tệp nằm trong cơ sở dữ liệu nên bản sao lưu luôn đủ cả tệp. */
 export const fileData = pgTable('file_data', { fileId: integer('file_id').primaryKey().references(() => files.id, { onDelete: 'cascade' }), data: bytes('data').notNull() });
 

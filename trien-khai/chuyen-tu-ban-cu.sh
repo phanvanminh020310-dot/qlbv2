@@ -25,6 +25,7 @@ bao "Chuyển và đối chiếu từng bảng"
 KHOA_KHUON_MAT_CU=$(docker exec "$CU_APP" sh -c 'printenv BIOMETRIC_SECRET || grep -rhoE "qlbs_biometric_salt[A-Za-z0-9_]+" dist | head -n 1'); export KHOA_KHUON_MAT_CU
 [ -n "$KHOA_KHUON_MAT_CU" ] || loi "Không đọc được khoá khuôn mặt của bản cũ"
 docker compose run --rm -T -v "$PWD/tools:/app/tools:ro" -v "$tep:/tep-cu:ro" -e TEP_CU=/tep-cu -e KHOA_KHUON_MAT_CU app sh -c 'OLD_DATABASE_URL="${DATABASE_URL%/*}/qlbs_cu" exec node tools/chuyen-du-lieu/chay.ts "$@"' sh "${CACH[@]}" --bao-cao /du-lieu/so-quyen.json
+bao "Lấy phông chữ bản in của bản cũ"; bash trien-khai/phong-chu.sh "$CU_APP" || echo "Chưa lấy được phông chữ; bản in tạm dùng phông thay thế, chạy lại: bash trien-khai/phong-chu.sh"
 docker compose restart app; doi_khoe || loi "Phần mềm chưa chạy lại được"
 bao "Soát khuôn mặt với ảnh đã lưu"; docker compose exec -T app node tools/chuyen-du-lieu/soat-khuon-mat.ts --sua || echo "Chưa soát được khuôn mặt; dữ liệu đã chép vẫn đủ, chạy lại lệnh soát sau"
 bao "Sao lưu dữ liệu vừa chép"; docker compose exec -T app node apps/api/scripts/sao-luu.ts "Sau khi chép từ phần mềm cũ" || loi "Dữ liệu đã chép xong nhưng sao lưu chưa đạt"

@@ -24,10 +24,12 @@ Cần Docker. Trong thư mục mã nguồn:
 |---|---|
 | Cài lần đầu | `QLBS_DIA_CHI=<địa chỉ máy chủ> bash trien-khai/cai-dat.sh` |
 | Cập nhật (sao lưu, diễn tập trên bản sao dữ liệu, hỏng thì tự quay về nguyên trạng, xong thì dọn rác) | `bash trien-khai/cap-nhat.sh` |
+| Cập nhật bằng ảnh đã dựng ở máy khác và nạp sẵn (`docker load`), máy đang có người dùng khỏi dựng nặng | `bash trien-khai/cap-nhat.sh --anh-san <bản>` |
 | Dọn rác Docker ngay (bình thường tự chạy 03:30 mỗi đêm và sau mỗi lần cập nhật) | `bash trien-khai/don-rac.sh` |
 | Dữ liệu PostgreSQL hỏng, phần mềm không mở được: dựng lại từ kho | `bash trien-khai/dung-lai.sh` |
 | Hẹn giờ dọn rác, thêm `--go` để gỡ | `bash trien-khai/hen-gio.sh` |
 | Chép dữ liệu từ phần mềm cũ cùng máy | `bash trien-khai/chuyen-tu-ban-cu.sh` |
+| Lấy phông Times New Roman gốc của phần mềm cũ cùng máy | `bash trien-khai/phong-chu.sh` |
 | Soát khuôn mặt có khớp ảnh đã lưu không | `docker compose exec app node tools/chuyen-du-lieu/soat-khuon-mat.ts` (thêm `--sua` để tính lại mẫu sai do ảnh quá lớn) |
 | Tạo tài khoản quản trị, hoặc lấy lại quyền khi quên mật khẩu | `docker compose exec app node apps/api/scripts/quan-tri.ts <tên đăng nhập>` |
 | Sao lưu ngay từ dòng lệnh | `docker compose exec app node apps/api/scripts/sao-luu.ts` |

@@ -136,6 +136,10 @@ describe('danh mục, báo cáo, tệp', () => {
     const [id] = await make(), v = await done('TRANSFER', [id!], { toUnitId: 2 }); for (const layout of ['ROLL', 'A4']) { const r = await x.app.inject({ method: 'POST', url: '/api/assets/labels', cookies: keeper, payload: { ids: [id], layout, width: 50, height: 30 } }); expect([r.statusCode, r.rawPayload.subarray(0, 4).toString()]).toEqual([200, '%PDF']); }
     for (const as of ['pdf', 'docx']) expect((await x.app.inject({ method: 'GET', url: `/api/vouchers/${v}/print?as=${as}`, cookies: head })).statusCode).toBe(200);
   });
+  it('phiếu báo hỏng giữ đúng khoa lúc lập, kể cả khi máy đã thu về kho sau đó', async () => {
+    const [id] = await make({ unitId: 2 }), v = await done('BREAK', [id!]), unit = async (n: number) => (await x.call(judge, 'GET', `/vouchers/${n}`)).body.lines[0].fromUnit; expect(await unit(v)).toBe('Khoa Dược');
+    const back = await done('RETURN', [id!]); expect((await row(id!)).unitId).toBeNull(); expect([await unit(v), await unit(back)]).toEqual(['Khoa Dược', 'Khoa Dược']);
+  });
   it('nhập Excel: xem thử không ghi gì, dòng lỗi thì không lưu cả tệp, xuất ra nhập lại không đổi gì', async () => {
     const book = async (rows: unknown[][]) => { const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('A'); ws.addRow(['DANH SÁCH']); ws.addRow(['TT', 'Mã TS', 'Tên tài sản', 'Nhóm', 'Khoa', 'Phòng', 'Nguyên giá', 'Bộ nhớ', 'Màu sơn']); for (const r of rows) ws.addRow(r); return Buffer.from(await wb.xlsx.writeBuffer()); };
     const send = async (payload: Buffer, save = 0) => { const r = await x.app.inject({ method: 'POST', url: `/api/assets/import?bookId=1&save=${save}`, cookies: keeper, payload, headers: { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' } }); return { code: r.statusCode, body: r.json() }; }, n = () => x.count('assets'), was = await n(), [id] = await make(), code = (await row(id!)).code;

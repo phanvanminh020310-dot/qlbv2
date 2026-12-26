@@ -11,8 +11,8 @@ export interface MinutesPrint {
 }
 const W = 297, H = 210, TOP = 10, BOTTOM = 12, L = 15, FULL = 267;
 
-export function buildMinutes(d: MinutesPrint): Promise<Buffer> {
-  const pdf = new Canvas(W, H, `Biên bản kiểm kê ${d.code}`), put = pdf.put.bind(pdf), mid = { align: 'center' as const };
+export async function buildMinutes(d: MinutesPrint): Promise<Buffer> {
+  const pdf = await Canvas.open(W, H, `Biên bản kiểm kê ${d.code}`), put = pdf.put.bind(pdf), mid = { align: 'center' as const };
 
   put(L, 10, 100, 5, d.parentOrgName, { ...mid, size: 11, upper: true }); put(L, 15, 100, 5, d.hospitalName, { ...mid, size: 11, bold: true, upper: true }); put(L, 21, 100, 5, `Số: ${d.code}`, { ...mid, size: 11 });
   put(162, 10, 120, 5, 'CỘNG HOÀ XÃ HỘI CHỦ NGHĨA VIỆT NAM', { ...mid, size: 11, bold: true }); put(162, 15, 120, 5, 'Độc lập - Tự do - Hạnh phúc', { ...mid, bold: true });

@@ -20,8 +20,9 @@ import { checkPlace, checkUnit, nextNo, notFuture, seesMoney, syncCounts, type A
 const { assets: a, assetBooks: b, assetDues: d, places: pl, units, people: p, suppliers: s, vouchers: v, voucherLines: vl, wearLines: wl, wearRuns: wr } = t;
 type Voucher = typeof v.$inferSelect;
 type Lines = VoucherInput['lines'];
-/** Khoa đang giữ lúc lập: chứng từ đã duyệt thì lấy theo bản chụp trước khi đổi. */
-export const fromUnit = sql<number | null>`coalesce((${vl.before}->>'unitId')::int, case when ${vl.before} ? 'unitId' then null else ${a.unitId} end)`;
+/** Khoa đang giữ lúc lập. Chứng từ đã duyệt có đổi khoa thì lấy theo bản chụp trước khi đổi; loại không đổi khoa (báo hỏng, sửa chữa) thì lấy khoa trước lần chuyển kế tiếp, chưa chuyển lần nào thì là khoa hiện tại. */
+export const fromUnit = sql<number | null>`case when ${vl.before} ? 'unitId' then (${vl.before}->>'unitId')::int else (coalesce((select jsonb_build_array(n.before->'unitId') from voucher_lines n join vouchers w on w.id = n.voucher_id
+  where n.asset_id = ${vl.assetId} and w.state = 'DONE' and n.before ? 'unitId' and w.decided_at > (select o.decided_at from vouchers o where o.id = ${vl.voucherId}) order by w.decided_at limit 1), jsonb_build_array(${a.unitId})) ->> 0)::int end`;
 const link = (id: number) => `/tai-san/chung-tu?mo=${id}`;
 
 /** Kiểm tra từng tài sản có dùng được cho loại chứng từ này không. Trả về hồ sơ theo mã số. */

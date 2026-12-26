@@ -2,7 +2,7 @@ import { QueryClient, queryOptions } from '@tanstack/react-query';
 import { ActivityPage, ApiError, BackupStatus, Branding, CatalogItem, Me, PeoplePage, PersonDetail, RoleItem, SessionItem, SettingItem, UnitItem, type ActivityQuery, type CatalogName, type PeopleQuery } from '@qlbs/contracts';
 import type { z } from 'zod';
 
-export const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+export const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', TTF = 'font/ttf';
 export class HttpError extends Error {
   status: number; fields: Record<string, string>;
   constructor(status: number, message: string, fields: Record<string, string> = {}) { super(message); this.status = status; this.fields = fields; }
@@ -10,7 +10,7 @@ export class HttpError extends Error {
 export async function api<T extends z.ZodType>(schema: T | null, path: string, body?: unknown, method = body === undefined ? 'GET' : 'POST'): Promise<z.infer<T>> {
   let r: Response;
   try {
-    r = await fetch(`/api${path}`, body === undefined ? { method } : body instanceof Blob ? { method, headers: { 'content-type': body.type === XLSX ? XLSX : 'application/octet-stream' }, body } : { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    r = await fetch(`/api${path}`, body === undefined ? { method } : body instanceof Blob ? { method, headers: { 'content-type': [XLSX, TTF].includes(body.type) ? body.type : 'application/octet-stream' }, body } : { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   } catch { throw new HttpError(0, 'Không kết nối được máy chủ. Hãy kiểm tra mạng rồi thử lại.'); }
   const data: unknown = await r.json().catch(() => null);
   if (!r.ok) {

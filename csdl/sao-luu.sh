@@ -41,12 +41,16 @@ dung_ban() {
   for ((n = 0; n < 450; n++)); do case "$(psql -h $TAM -p 5433 -d postgres -qAtXc 'select pg_is_in_recovery()' 2>/dev/null)" in f) return 0 ;; esac; [ -f $TAM/dl/postmaster.pid ] || { tail -n 5 $TAM/nk; return 1; }; nghi 2; done
   echo "Dựng lại dữ liệu quá lâu"; return 1
 }
+so_bang() { psql "$@" -d $DB -qAtXc "select count(*) from pg_tables where schemaname='public'"; }
 dien_tap() {
-  local bd ra a b; bd=$(date +%s); bao "Diễn tập phục hồi"
-  if ra=$(pgbackrest verify 2>&1) && ra=$(dung_ban "$(date "+%F %T")+07" 2>&1) \
+  local bd ra a b n moc
+  # Phần mềm mới cài hay đang nâng cấp còn tạo bảng: đợi số bảng đứng yên rồi mới chốt mốc, và so với đúng lúc chốt chứ không so với hiện tại.
+  for ((n = 0; n < 40; n++)); do a=$(so_bang) || a=0; nghi 2; moc=$(date "+%F %T"); nghi 2; b=$(so_bang) || b=0; [ "$a" = "$b" ] && break; done
+  [ "$a" = "$b" ] && [ "$a" -gt 0 ] || { bao "Phần mềm chưa có dữ liệu, lát nữa mới diễn tập"; return 0; }
+  bd=$(date +%s); bao "Diễn tập phục hồi"
+  if ra=$(pgbackrest verify 2>&1) && ra=$(dung_ban "$moc+07" 2>&1) \
     && ra=$(pg_dump -h $TAM -p 5433 -Fc -Z0 --no-sync -f /dev/null $DB 2>&1); then
-    a=$(psql -d $DB -qAtXc "select count(*) from pg_tables where schemaname='public'"); b=$(psql -h $TAM -p 5433 -d $DB -qAtXc "select count(*) from pg_tables where schemaname='public'")
-    [ "$a" = "$b" ] && ra="" || ra="Số bảng dựng lại ($b) khác số bảng đang dùng ($a)"
+    b=$(so_bang -h $TAM -p 5433); [ "$a" = "$b" ] && ra="" || ra="Số bảng dựng lại (${b:-0}) khác số bảng lúc chốt ($a)"
   else ra=${ra:-Không rõ lý do}; fi
   dung_tam; [ -z "$ra" ] && ghi_ket_qua dien-tap true $(($(date +%s) - bd)) "" || ghi_ket_qua dien-tap false $(($(date +%s) - bd)) "$ra"
   bao "Diễn tập: ${ra:-đạt}"
@@ -68,6 +72,8 @@ until pg_isready -q -d postgres; do nghi 2; done
 # Bảng không ghi nhật ký: chỉ là trạng thái tạm, không làm phình kho.
 until q -c "create unlogged table if not exists van_hanh(khoa text primary key, gia_tri jsonb not null, luc timestamptz not null default now())"; do nghi 5; done
 until ra=$(pgbackrest stanza-create 2>&1); do bao "LỖI: $ra"; ghi_ket_qua sao-luu false 0 "$ra"; nghi 60; done
+# Lần diễn tập trước không đạt thì làm lại ngay khi dịch vụ bật lên, không đợi tới hôm sau.
+q -c "delete from van_hanh where khoa='dien-tap' and not (gia_tri->>'ok')::boolean" || true
 bao "Kho sao lưu sẵn sàng"; ghi_kho; lan_soat=0 lan_loi=0 lan_ghi=$(date +%s)
 while :; do
   nghi 3; pg_isready -q -d postgres || continue

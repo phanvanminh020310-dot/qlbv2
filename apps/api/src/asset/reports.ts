@@ -24,7 +24,7 @@ import { bookById, seesMoney, syncCounts } from './store.ts';
 
 const { assets: a, assetBooks: b, assetGroups: g, assetModels: m, places: pl, units, people: p, catalogItems: c, suppliers: s, assetDues: d, wearLines: wl, wearRuns: wr } = t;
 const DUES = { CARE: 'Bảo dưỡng', CALIBRATE: 'Kiểm định', WARRANTY: 'Hết bảo hành', LICENSE: 'Hết bản quyền' } as const;
-const col = (key: string, label: string, width: number, type: Column['type'] = 'text'): Column => ({ key, label, width, type });
+const col = (key: string, label: string, width: number, type: Column['type'] = 'text'): Column => ({ key, label, width, type, keep: key === 'code' });
 const add = (rows: Record<string, Cell>[], keys: string[]) => Object.fromEntries(keys.map((k) => [k, rows.reduce((n, r) => n + Number(r[k] ?? 0), 0)]));
 const viDay = (day: string) => day.split('-').reverse().join('/');
 /** Ngày rời sổ: ngày chứng từ thanh lý hoặc báo mất đã duyệt. */

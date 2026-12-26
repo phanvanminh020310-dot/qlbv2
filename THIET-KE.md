@@ -121,7 +121,7 @@ Mọi người đi làm tự có phần việc của nhân viên (xem lịch, c�
 - Cả hai kho mã hoá AES-256. Bản hằng ngày để nguyên không nén trước khi vào kho, để kho gộp được phần trùng.
 - Bản nào cũng được nạp thử và đếm lại từng bảng mới tính là tốt. Chỗ nạp thử dùng bảng không ghi nhật ký nên không làm phình kho liên tục.
 - Lấy lại dữ liệu theo giờ không đụng dữ liệu đang dùng: dựng ở chỗ riêng, cất thành một bản sao lưu, muốn phục hồi thì phục hồi như mọi bản khác.
-- Mỗi Chủ nhật tự soát cả hai kho và tự diễn tập dựng lại dữ liệu.
+- Mỗi Chủ nhật tự soát cả hai kho và tự diễn tập dựng lại dữ liệu. Diễn tập chốt số bảng tại một mốc giờ rồi so với đúng mốc đó; phần mềm mới cài chưa có bảng nào thì đợi.
 - Kho liên tục hỏng hoặc đầy thì phần mềm vẫn chạy; nhật ký chờ quá 2 GB thì bỏ và báo lỗi, không chất đầy đĩa.
 - Tự dọn mỗi đêm: phiên hết hạn, lịch sử đăng nhập và thông báo quá hạn, bản dữ liệu bị thay sau phục hồi quá 14 ngày, ảnh Docker cũ, bộ đệm dựng. Không bao giờ tự xoá dữ liệu nghiệp vụ và nhật ký thao tác.
 - Sao lưu trễ, kho lỗi, đĩa quá 85%, lịch dọn không chạy: báo khẩn cho người có quyền sao lưu, mỗi việc một lần mỗi ngày.
@@ -156,6 +156,7 @@ Hướng thiết kế: **bảng trực của bệnh viện**. Lưới ngày và 
 - Ô chọn (`components/select.tsx`): máy tính mở bảng riêng, từ 9 mục trở lên có ô tìm không cần dấu; điện thoại dùng bảng chọn của máy.
 - Tìm nhanh toàn phần mềm bằng Ctrl K. Điện thoại có thanh dưới và thao tác một tay.
 - Nút In ngay tại trang, có xem trước, PDF, Word, chỉnh mẫu.
+- Mọi bản in dùng Times New Roman. Phông này của Microsoft, không được kèm theo phần mềm, nên bệnh viện tải tệp gốc lên ở trang Mẫu in (lưu trong cơ sở dữ liệu, đi cùng bản sao lưu). Chưa có thì tạm dùng Tinos, cùng độ rộng chữ.
 
 ### Nhận phòng khám bằng khuôn mặt
 1. Máy phòng khám khoá màn hình và hiện mã QR khi phòng có ca. Bác sĩ quét bằng điện thoại, trang `/scan/<mã>` tự mở camera trước và tự gửi, không cần đăng nhập.

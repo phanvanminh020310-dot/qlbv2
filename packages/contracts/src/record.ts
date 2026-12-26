@@ -44,3 +44,8 @@ export const DocTemplateInput = z.object({ kind: DocKind, name: need('tên mẫu
 export type DocTemplateInput = z.infer<typeof DocTemplateInput>;
 export const DocTemplate = z.object({ id: z.number(), kind: DocKind, name: z.string(), body: z.string(), landscape: z.boolean(), fontSize: z.number(), isDefault: z.boolean(), active: z.boolean(), updatedAt: z.string(), by: z.string() });
 export type DocTemplate = z.infer<typeof DocTemplate>;
+/** Bốn kiểu chữ của phông dùng cho mọi bản in. */
+export const FONT_FACES = { regular: 'Thường', bold: 'Đậm', italic: 'Nghiêng', boldItalic: 'Đậm nghiêng' } as const;
+export type FontFace = keyof typeof FONT_FACES;
+export const PrintFont = z.object({ face: z.enum(['regular', 'bold', 'italic', 'boldItalic']), /** Đang dùng tệp gốc bệnh viện đã tải lên. */ original: z.boolean(), updatedAt: z.string().nullable(), by: z.string() });
+export type PrintFont = z.infer<typeof PrintFont>;

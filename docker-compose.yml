@@ -23,7 +23,7 @@ x-kho: &kho
   TZ: Asia/Ho_Chi_Minh
 services:
   csdl:
-    image: &csdl ${QLBS_TEN:-qlbs-moi}-csdl:18.7-1
+    image: &csdl ${QLBS_TEN:-qlbs-moi}-csdl:18.7-2
     build: csdl
     restart: unless-stopped
     environment:
