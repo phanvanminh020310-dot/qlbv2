@@ -1,6 +1,6 @@
 # Phương án viết mới phần mềm quản lý bệnh viện
 
-Trạng thái: đang làm bước 0. Ngày 26/12/2026 người dùng chọn giao diện mẫu B và yêu cầu có đủ giao diện máy tính, điện thoại, đầu trang, nội dung, chân trang, logo và tên bệnh viện từ phần mềm cũ.
+Trạng thái: xong bước 0 (nền), chuẩn bị bước 1. Ngày 26/12/2026 người dùng chọn giao diện mẫu B và yêu cầu có đủ giao diện máy tính, điện thoại, đầu trang, nội dung, chân trang, logo và tên bệnh viện từ phần mềm cũ.
 
 ## Hiện trạng dự án cũ (đo ngày 26/12/2026)
 - Backend 66.000 dòng, frontend 60.000 dòng, 92 tệp kiểm thử, 138 bảng, khoảng 76 trang.
@@ -56,12 +56,25 @@ SQL Console, sơ đồ quan hệ CSDL, báo cáo tuỳ biến dạng thiết k�
 ## Tiến độ
 - [x] Khung dự án, bảng nền, đăng nhập, phân quyền, phạm vi theo khoa.
 - [x] Khung trang mẫu B: máy tính, điện thoại, nền sáng và tối.
-- [x] Trang Tổng quan, Tài khoản, xem Người dùng, xem Khoa phòng.
-- [x] Công cụ chuyển dữ liệu cho 14 bảng nền, có đối chiếu nội dung. Cấu trúc 132 cột khớp với máy dexx. Chưa chạy với dữ liệu thật.
-- [ ] Thêm, sửa, khoá người dùng; vai trò và quyền; danh mục chung.
-- [ ] Sao lưu và phục hồi.
-- [ ] Đóng gói và chạy trên dexx.
+- [x] Trang Tổng quan, Tài khoản.
+- [x] Quản trị: người dùng, vai trò và quyền, quyền riêng có thời hạn, khoa phòng dạng cây, danh mục chung, nhật ký, cấu hình.
+- [x] Sao lưu tự động có phục hồi thử, phục hồi, tải về, đưa bản có sẵn vào.
+- [x] Đóng gói Docker, cài đặt, cập nhật có tự quay về, công cụ chuyển 17 bảng nền có đối chiếu nội dung.
+- [ ] Phân hệ nghiệp vụ (xem Thứ tự làm, từ bước 1).
+
+## Nguyên tắc đã chốt trong phần nền
+- Không ai cấp được quyền, phạm vi, vai trò mà chính mình không có; không tự sửa quyền hoặc khoa của mình; luôn còn ít nhất một Quản trị tối cao dùng được.
+- Sửa kèm mốc thời gian của lần xem; người khác vừa sửa thì báo, không ghi đè.
+- Nhật ký ghi trong cùng giao dịch với việc sửa, chỉ ghi ô thay đổi, che trường bí mật.
+- Chuyển khoa là thêm mốc vào lịch sử, không sửa mốc cũ, vì chấm công tính theo khoa ở từng ngày.
+- Phục hồi luôn nạp vào chỗ riêng, đối chiếu số dòng, rồi mới thay. Ngắt giữa chừng thì lần khởi động sau tự hoàn tất hoặc trả lại nguyên trạng.
+
+## Chưa làm trong phần nền
+- Danh mục quyền ban đầu khi cài mới hoàn toàn (hiện lấy từ dữ liệu chuyển sang).
+- Tự đẩy bản sao lưu ra ngoài máy chủ, mã hoá bản sao lưu.
+- Nhập và xuất danh sách người dùng bằng Excel; HTTPS.
 
 ## Chờ người dùng quyết định
-- 372/392 tài khoản đang bị đánh dấu phải đổi mật khẩu nhưng phần mềm cũ không áp dụng. Bản mới mặc định tắt (`FORCE_PASSWORD_CHANGE`).
+- 372/392 tài khoản đang bị đánh dấu phải đổi mật khẩu nhưng phần mềm cũ không áp dụng. Bản mới mặc định tắt (Cấu hình, mục Đăng nhập).
 - Có bỏ SQL Console, sơ đồ CSDL, báo cáo tuỳ biến hay không. Chưa bỏ gì khi chưa có câu trả lời.
+- Kho mã nguồn riêng tư cho dự án mới.

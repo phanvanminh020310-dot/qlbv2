@@ -9,6 +9,8 @@ doi_khoe() {
   for _ in $(seq 1 90); do
     id=$(docker compose ps -aq app); tt=$(docker inspect -f '{{.State.Health.Status}}' "$id" 2>/dev/null || true)
     [ "$tt" = healthy ] && return 0
+    # Cứ bật lên lại sập thì khỏi đợi hết giờ.
+    [ "$(docker inspect -f '{{.RestartCount}}' "$id" 2>/dev/null || echo 0)" -ge 4 ] && return 1
     sleep 2
   done
   return 1

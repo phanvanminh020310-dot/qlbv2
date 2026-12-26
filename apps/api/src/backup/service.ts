@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { createWriteStream, readFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { Transform, type Readable } from 'node:stream';
+import { PassThrough, Transform, type Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { BackupItem, BackupStatus } from '@qlbs/contracts';
 import { keepBackups, lastSlot, type BackupKind } from '@qlbs/rules';
@@ -146,9 +146,9 @@ export class Backups {
   private get result() { return join(this.cfg.dataDir, 'phuc-hoi-ket-qua.json'); }
   async restore(name: string, who: { id: number; username: string; fullName: string; ip: string }): Promise<string> {
     const main = dbName(this.url), stamp = Date.now(), fresh = `${main}_moi`, old = `${main}_truoc_${stamp}`, newFiles = join(this.cfg.dataDir, 'tep-moi'), oldFiles = join(this.cfg.dataDir, `tep-truoc-${stamp}`);
-    this.step('Đang kiểm tra bản sao lưu'); const m = await this.verify(name);
     this.restoring = true; let locked = false;
     try {
+      this.step('Đang kiểm tra bản sao lưu'); const m = await this.verify(name);
       this.step('Đang sao lưu dữ liệu hiện tại'); const safe = await this.create('truoc-phuc-hoi', who.fullName, `Tự tạo trước khi phục hồi bản ${name}`);
       this.step('Đang nạp bản sao lưu'); await this.loadInto(name, m, fresh);
       const { db, close } = await openDb(withDb(this.url, fresh)); // chạy tiếp các bước di trú còn thiếu
@@ -175,7 +175,11 @@ export class Backups {
   /** Chạy lúc khởi động và sau khi đổi tên: đưa mọi thứ về đúng một trong hai trạng thái, trước hoặc sau phục hồi. */
   async finish(): Promise<void> {
     if (!this.available) return;
-    const raw = await readFile(this.journal, 'utf8').catch(() => null); if (!raw) return;
+    const raw = await readFile(this.journal, 'utf8').catch(() => null);
+    if (!raw) { // chưa tới bước thay thì bị ngắt: chỉ còn bản nạp dở, bỏ đi cho nhẹ đĩa
+      const all = await listDbs(this.url); for (const n of ['_moi', '_thu'].map((x) => dbName(this.url) + x)) if (all.includes(n)) await dropDb(this.url, n);
+      await rm(join(this.cfg.dataDir, 'tep-moi'), { recursive: true, force: true }); return;
+    }
     const j = z.object({ fresh: z.string(), old: z.string(), newFiles: z.string(), oldFiles: z.string() }).parse(JSON.parse(raw)), main = dbName(this.url), dbs = await listDbs(this.url);
     if (dbs.includes(j.old)) { // đã đổi tên xong: hoàn tất phần tệp
       if ((await stat(j.newFiles).catch(() => null)) && !(await stat(j.oldFiles).catch(() => null))) { await mkdir(this.files, { recursive: true, mode: 0o700 }); await rename(this.files, j.oldFiles); }
@@ -188,8 +192,11 @@ export class Backups {
   // ---------- tải về, tải lên, xoá ----------
   async download(name: string): Promise<{ stream: Readable; file: string }> {
     const m = await this.manifest(name), p = spawn('tar', ['-cf', '-', '-C', this.path(name), MANIFEST, DUMP, ...(m.files ? [FILES] : [])], { stdio: ['ignore', 'pipe', 'ignore'] });
-    p.on('close', (c) => { if (c) p.stdout.destroy(new Error('Gói bản sao lưu bị lỗi')); });
-    return { stream: p.stdout, file: `qlbs-${name}.tar` };
+    // Phải nối ống ngay: tiến trình con kết thúc trước khi có người đọc thì Node bỏ hết dữ liệu còn trong ống.
+    const out = new PassThrough(); p.stdout.pipe(out, { end: false });
+    p.on('error', (e) => out.destroy(e)); p.on('close', (c) => { if (c === 0) out.end(); else out.destroy(new Error('Gói bản sao lưu bị lỗi')); });
+    out.on('close', () => p.kill()); // người dùng bỏ giữa chừng
+    return { stream: out, file: `qlbs-${name}.tar` };
   }
   async upload(body: Readable, by: string): Promise<string> {
     const tmp = join(this.dir, '.tam-tai-len'), tar = join(tmp, 'goi.tar'), out = join(tmp, 'ra'); let size = 0;
