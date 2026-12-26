@@ -150,6 +150,10 @@ Hướng thiết kế: **bảng trực của bệnh viện**. Lưới ngày và 
 | Báo cáo, quân số | Khoa nào nộp, khoa nào thiếu | Nhập như bảng tính, chép kỳ trước |
 
 - Mỗi trang: tiêu đề, một nút chính, bộ lọc, nội dung. Chi tiết mở ở khung bên, không rời danh sách.
+- Mọi danh sách dùng chung một bảng (`components/grid`). Đầu mỗi cột có phễu: xếp thứ tự, đặt điều kiện, chọn giá trị kèm số dòng, dán cả danh sách mã. Nút Cột: ẩn, hiện, đổi chỗ, đổi độ rộng; nhớ theo tài khoản, quản trị đặt được mặc định cho mọi người. Tệp Excel tải về theo đúng cột và phần đang lọc.
+- Danh sách lớn do máy chủ lọc và chia trang (`ServerGrid`), danh sách ngắn lọc ngay trên máy (`LocalGrid`). Cột khai một lần ở `packages/rules`, hai bên cùng dùng nên lọc ra kết quả như nhau.
+- Ma trận (bảng công, lịch tuần, vai trò) giữ kiểu riêng vì cột là ngày hoặc vai trò, không phải thuộc tính.
+- Ô chọn (`components/select.tsx`): máy tính mở bảng riêng, từ 9 mục trở lên có ô tìm không cần dấu; điện thoại dùng bảng chọn của máy.
 - Tìm nhanh toàn phần mềm bằng Ctrl K. Điện thoại có thanh dưới và thao tác một tay.
 - Nút In ngay tại trang, có xem trước, PDF, Word, chỉnh mẫu.
 
