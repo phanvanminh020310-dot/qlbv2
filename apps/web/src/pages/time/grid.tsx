@@ -69,7 +69,7 @@ export function TimeGrid({ x, rows, edit }: { x: TimeSheet; rows: TimeRow[]; edi
         {!rows.length && <p className="p-8 text-center text-mo">Không có ai khớp. Hãy bỏ bớt điều kiện lọc.</p>}
         {box && <Editor key={`${sel!.r}-${sel!.c}`} box={box} list={at?.col.kind === 'day' ? x.codes.filter((c) => c.active).map((c) => [c.code, c.name] as const) : null} onDone={commit} onCancel={() => { setBox(null); scroll.current?.focus({ preventScroll: true }); }} />}
       </div>
-      <Palette x={x} at={at} n={range ? (range.r2 - range.r1 + 1) * (range.c2 - range.c1 + 1) : 0} edit={edit} paint={(c, add) => { paint(c, add); scroll.current?.focus({ preventScroll: true }); }} noting={noting} setNoting={(v) => { setNoting(v); if (!v) scroll.current?.focus({ preventScroll: true }); }} />
+      {(x.canEdit || at) && <Palette x={x} at={at} n={range ? (range.r2 - range.r1 + 1) * (range.c2 - range.c1 + 1) : 0} edit={edit} paint={(c, add) => { paint(c, add); scroll.current?.focus({ preventScroll: true }); }} noting={noting} setNoting={(v) => { setNoting(v); if (!v) scroll.current?.focus({ preventScroll: true }); }} />}
     </>
   );
 }

@@ -39,7 +39,7 @@ export const sessions = pgTable('sessions', {
 
 export const signIns = pgTable('sign_ins', {
   id: bigserial('id', { mode: 'number' }).primaryKey(), at: now('at'), personId: integer('person_id'), username: text('username').notNull(), ok: boolean('ok').notNull(), reason: word('reason'), ip: word('ip'), device: word('device'),
-}, (t) => [index('sign_ins_at_idx').on(t.at.desc(), t.id.desc()), index('sign_ins_ip_idx').on(t.ip, t.at), index('sign_ins_person_idx').on(t.personId, t.at)]);
+}, (t) => [index('sign_ins_at_idx').on(t.at.desc().nullsFirst(), t.id.desc().nullsFirst()), index('sign_ins_ip_idx').on(t.ip, t.at), index('sign_ins_person_idx').on(t.personId, t.at)]);
 
 export const roles = pgTable('roles', {
   id: serial('id').primaryKey(), code: text('code').notNull(), name: text('name').notNull(), description: word('description'),

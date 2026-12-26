@@ -30,6 +30,7 @@ import { registerKioskBoard } from './kiosk/board.ts';
 import { FaceEngine } from './kiosk/engine.ts';
 import { registerGate } from './kiosk/gate.ts';
 import { Scans, Wire } from './kiosk/live.ts';
+import { registerCompress } from './lib/compress.ts';
 import { AppError } from './lib/errors.ts';
 import { registerNotices } from './lib/notices.ts';
 import { registerTalk } from './lib/talk.ts';
@@ -59,6 +60,7 @@ const startedAt = new Date().toISOString();
 export async function buildApp(db: Db, cfg: Config, opt: { logger?: boolean; restart?: () => Promise<void> } = {}): Promise<App> {
   const app = Fastify({ logger: opt.logger ?? false, trustProxy: cfg.trustProxy, bodyLimit: 1_048_576 });
   await app.register(cookie);
+  registerCompress(app);
   await app.register(helmet, {
     contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'"], imgSrc: ["'self'", 'data:', 'blob:'], upgradeInsecureRequests: cfg.secureCookie ? [] : null } },
     strictTransportSecurity: cfg.secureCookie,
@@ -73,7 +75,7 @@ export async function buildApp(db: Db, cfg: Config, opt: { logger?: boolean; res
     return reply.status(500).send({ message: 'Máy chủ gặp lỗi. Hãy thử lại, nếu vẫn lỗi thì báo phòng Công nghệ thông tin.' });
   });
 
-  app.get('/api/health', { config: { public: true } }, async () => { await db.execute(sql`select 1`); return { ok: true, version: cfg.version, startedAt }; });
+  app.get('/api/health', { config: { public: true }, logLevel: 'warn' }, async () => { await db.execute(sql`select 1`); return { ok: true, version: cfg.version, startedAt }; });
   const conf = new Settings(db), auth = new AuthService(db, cfg, conf);
   const backups = new Backups(cfg, conf, { info: (m) => app.log.info(m), error: (e, m) => app.log.error(e, m) }, opt.restart ?? (async () => undefined));
   registerBackup(app, db, auth, backups); // đứng trước để chặn được mọi yêu cầu trong lúc phục hồi
@@ -90,7 +92,7 @@ export async function buildApp(db: Db, cfg: Config, opt: { logger?: boolean; res
   registerAssetSetup(app, db); registerAssetReports(app, db, conf); registerAssets(app, db); registerVouchers(app, db, conf); registerStocktakes(app, db, conf); registerWear(app, db); registerAssetPrint(app, db, conf);
 
   const web = existsSync(cfg.webDist);
-  if (web) await app.register(serveStatic, { root: cfg.webDist, setHeaders: (res, path) => { res.header('cache-control', /[\\/]assets[\\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache'); } });
+  if (web) await app.register(serveStatic, { root: cfg.webDist, preCompressed: true, setHeaders: (res, path) => { res.header('cache-control', /[\\/]assets[\\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache'); } });
   app.setNotFoundHandler((req, reply) => web && req.method === 'GET' && !req.url.startsWith('/api/') && !req.url.startsWith('/assets/')
     ? reply.sendFile('index.html') : reply.status(404).send({ message: 'Không tìm thấy' }));
   return Object.assign(app as FastifyInstance, { backups });

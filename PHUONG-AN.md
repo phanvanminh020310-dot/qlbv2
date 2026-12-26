@@ -1,6 +1,6 @@
 # Phương án viết mới phần mềm quản lý bệnh viện
 
-Trạng thái: xong bước 0 (nền), chuẩn bị bước 1. Ngày 26/12/2026 người dùng chọn giao diện mẫu B và yêu cầu có đủ giao diện máy tính, điện thoại, đầu trang, nội dung, chân trang, logo và tên bệnh viện từ phần mềm cũ.
+Trạng thái: các phân hệ đã viết xong, đang chạy thử trên dexx cạnh phần mềm cũ. Thiết kế chi tiết ở [THIET-KE.md](THIET-KE.md).
 
 ## Hiện trạng dự án cũ (đo ngày 26/12/2026)
 - Backend 66.000 dòng, frontend 60.000 dòng, 92 tệp kiểm thử, 138 bảng, khoảng 76 trang.
@@ -12,16 +12,16 @@ Trạng thái: xong bước 0 (nền), chuẩn bị bước 1. Ngày 26/12/2026 
 ## Công nghệ
 | Phần | Cũ | Mới | Lý do |
 |---|---|---|---|
-| Giao diện | Next.js 15 | React 19 + Vite + TanStack Router, Query, Table | Phần mềm nội bộ không cần dựng trang trên máy chủ; bớt một tiến trình, dựng nhẹ hơn |
-| Thành phần giao diện | Tự viết từng trang | Tailwind 4 + shadcn/ui, một bộ khung trang chung | Sửa một chỗ, mọi trang đổi theo |
+| Giao diện | Next.js 15 | React 19 + Vite + TanStack Router, Query | Phần mềm nội bộ không cần dựng trang trên máy chủ; bớt một tiến trình, dựng nhẹ hơn |
+| Thành phần giao diện | Tự viết từng trang | Tailwind 4 + Radix, một bộ thành phần chung | Sửa một chỗ, mọi trang đổi theo |
 | Máy chủ | NestJS 11 | Fastify + Zod, TypeScript | Ít lớp trung gian; không còn loại lỗi chỉ hiện ra khi khởi động do cơ chế tiêm phụ thuộc |
 | Kiểu dữ liệu | Khai hai lần | Khai một lần, hai bên dùng chung | Sửa một đầu thì đầu kia báo lỗi ngay khi dựng |
 | CSDL | PostgreSQL 16 + Drizzle | PostgreSQL 18 + Drizzle | Giữ loại CSDL để chuyển dữ liệu an toàn |
-| Tác vụ nền | Redis + BullMQ | pg-boss (chạy trong PostgreSQL) | Bớt một dịch vụ |
+| Tác vụ nền | Redis + BullMQ | Chạy trong phần mềm, khoá bằng PostgreSQL | Bớt một dịch vụ |
 | Nhận diện khuôn mặt | Dịch vụ AI riêng | Giữ nguyên dịch vụ và mô hình | Đổi mô hình thì phải chụp lại toàn bộ khuôn mặt |
 | Biên dịch máy chủ | Có | Không cần, Node 24 chạy thẳng TypeScript | Bớt một bước khi cập nhật |
 | Phiên đăng nhập | JWT trong trình duyệt + Redis | Mã phiên trong cookie, lưu PostgreSQL | Mã trên trang không đọc được; thu hồi có hiệu lực ngay |
-| Kiểm thử | node:test | Vitest + Playwright | Kiểm cả quy tắc lẫn thao tác trên trình duyệt |
+| Kiểm thử | node:test | Vitest + PGlite | Kiểm quy tắc và cả đường dẫn máy chủ trên cơ sở dữ liệu thật |
 
 ## Cấu trúc
 - `apps/web` giao diện, `apps/api` máy chủ, `packages/contracts` kiểu dữ liệu dùng chung,
@@ -54,13 +54,10 @@ SQL Console, sơ đồ quan hệ CSDL, báo cáo tuỳ biến dạng thiết k�
 - Bản cũ giữ nguyên để quay lại khi cần.
 
 ## Tiến độ
-- [x] Khung dự án, bảng nền, đăng nhập, phân quyền, phạm vi theo khoa.
-- [x] Khung trang mẫu B: máy tính, điện thoại, nền sáng và tối.
-- [x] Trang Tổng quan, Tài khoản.
-- [x] Quản trị: người dùng, vai trò và quyền, quyền riêng có thời hạn, khoa phòng dạng cây, danh mục chung, nhật ký, cấu hình.
-- [x] Sao lưu tự động có phục hồi thử, phục hồi, tải về, đưa bản có sẵn vào.
-- [x] Đóng gói Docker, cài đặt, cập nhật có tự quay về, công cụ chuyển 17 bảng nền có đối chiếu nội dung.
-- [ ] Phân hệ nghiệp vụ (xem Thứ tự làm, từ bước 1).
+- [x] Nền: đăng nhập, nhân sự, vai trò, đơn vị, danh mục, nhật ký, cấu hình, sao lưu và phục hồi, triển khai.
+- [x] Lịch khám, vắng mặt và lịch học, đổi lịch, nhận phòng khám bằng khuôn mặt.
+- [x] Chấm công, tài sản, kiểm kê, hao mòn, BHYT, sửa hồ sơ bệnh án, công việc, báo cáo, quân số.
+- [ ] Đo tốc độ, soát giao diện, dùng thử trên dexx, rồi mới bàn chuyển máy qlbv.
 
 ## Nguyên tắc đã chốt trong phần nền
 - Không ai cấp được quyền, phạm vi, vai trò mà chính mình không có; không tự sửa quyền hoặc khoa của mình; luôn còn ít nhất một Quản trị tối cao dùng được.
@@ -70,9 +67,8 @@ SQL Console, sơ đồ quan hệ CSDL, báo cáo tuỳ biến dạng thiết k�
 - Phục hồi luôn nạp vào chỗ riêng, đối chiếu số dòng, rồi mới thay. Ngắt giữa chừng thì lần khởi động sau tự hoàn tất hoặc trả lại nguyên trạng.
 
 ## Chưa làm trong phần nền
-- Danh mục quyền ban đầu khi cài mới hoàn toàn (hiện lấy từ dữ liệu chuyển sang).
 - Tự đẩy bản sao lưu ra ngoài máy chủ, mã hoá bản sao lưu.
-- Nhập và xuất danh sách người dùng bằng Excel; HTTPS.
+- Nhập và xuất danh sách nhân sự bằng Excel.
 
 ## Chờ người dùng quyết định
 - 372/392 tài khoản đang bị đánh dấu phải đổi mật khẩu nhưng phần mềm cũ không áp dụng. Bản mới mặc định tắt (Cấu hình, mục Đăng nhập).

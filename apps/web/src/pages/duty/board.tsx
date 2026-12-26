@@ -65,7 +65,7 @@ function lines(posts: DutyPostItem[], x: BoardIndex): Line[] {
 }
 function Lines({ posts, x, q, me, onDragStart }: { posts: DutyPostItem[]; x: BoardIndex; q: string; me?: number; onDragStart?: (e: DragEvent, id: number) => void }) {
   return <>{lines(posts, x).map((l) => (
-    <span key={l.key} className="flex gap-1.5"><span className="w-7 shrink-0 pt-px font-hep text-sm text-mo">{l.codes.join(' ')}</span>
+    <span key={l.key} className="flex gap-1.5"><span className="min-w-7 shrink-0 pt-px font-hep text-sm whitespace-nowrap text-mo">{l.codes.join(' ')}</span>
       <span className="min-w-0 flex-1">{l.who.map((id) => { const u = x.person.get(id), hit = q.trim() && matches(u?.name ?? '', q), movable = onDragStart && u?.mine; return <span key={id} draggable={!!movable} onDragStart={movable ? (e) => onDragStart(e, id) : undefined} className={cx('block rounded-sm', movable && 'cursor-grab', hit ? 'bg-canh-nhat font-semibold text-canh' : id === me && 'font-semibold text-chinh-chu')}>{u?.name ?? 'Người đã xoá'}</span>; })}{l.short && <span className="block rounded-sm border border-dashed border-vien-o px-1.5 text-sm text-mo">{l.who.length ? 'thiếu người' : 'trống'}</span>}</span></span>))}</>;
 }
 const Cell = memo(function Cell({ posts, x, q, on, run, me, label, onPick, onDragStart, onDrop }: { posts: DutyPostItem[] | undefined; x: BoardIndex; q: string; on: boolean; run: boolean; me: number; label: string; onPick: () => void; onDragStart?: (e: DragEvent, id: number) => void; onDrop?: () => void }) {

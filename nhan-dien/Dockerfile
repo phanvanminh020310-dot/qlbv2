@@ -6,6 +6,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --only-binary=:all: -r requirements.txt
 COPY main.py .
 COPY models models
+# Giữ bộ nhớ ổn định khi nhiều người quét cùng lúc.
+ENV MALLOC_ARENA_MAX=2
 USER 65534:65534
 EXPOSE 8001
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=2s CMD ["python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8001/health', timeout=4)"]

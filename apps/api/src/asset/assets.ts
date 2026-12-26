@@ -76,7 +76,9 @@ export function registerAssets(app: FastifyInstance, db: Db) {
 
   app.get('/api/assets', view, async (req): Promise<AssetPage> => {
     const q = parse(AssetQuery, req.query), { me } = sessionOf(req), money = seesMoney(me), where = await assetWhere(db, me, q);
-    const [[n], rows] = await Promise.all([db.select({ n: count(), cost: sql<number>`coalesce(sum(${a.cost}), 0)`.mapWith(Number), left: sql<number>`coalesce(sum(${a.cost} - ${a.worn}), 0)`.mapWith(Number) }).from(a).where(where), list().where(where).orderBy(...assetOrder(q)).limit(q.pageSize).offset((q.page - 1) * q.pageSize)]);
+    const [[n], page] = await Promise.all([db.select({ n: count(), cost: sql<number>`coalesce(sum(${a.cost}), 0)`.mapWith(Number), left: sql<number>`coalesce(sum(${a.cost} - ${a.worn}), 0)`.mapWith(Number) }).from(a).where(where), db.select({ id: a.id }).from(a).innerJoin(g, eq(g.id, a.groupId)).leftJoin(units, eq(units.id, a.unitId)).leftJoin(pl, eq(pl.id, a.placeId)).where(where).orderBy(...assetOrder(q)).limit(q.pageSize).offset((q.page - 1) * q.pageSize)]);
+    // Xếp thứ tự trên cột hẹp trước, rồi mới lấy đủ thông tin của đúng một trang.
+    const at = new Map(page.map((r, i) => [r.id, i])), rows = page.length ? (await list().where(inArray(a.id, page.map((r) => r.id)))).sort((r, s) => at.get(r.x.id)! - at.get(s.x.id)!) : [];
     return { items: rows.map((r) => item(r, money)), total: n!.n, cost: money ? n!.cost : null, left: money ? n!.left : null, page: q.page, pageSize: q.pageSize };
   });
   /** Danh mục để chọn; tải một lần dùng cho mọi biểu mẫu tài sản. */

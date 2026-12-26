@@ -10,7 +10,7 @@ Mọi thứ khác thiết kế lại: bảng dữ liệu, vai trò, đường d�
 ## 2. Bản cũ rối ở đâu (số thật)
 | Nơi | Số liệu | Bản mới |
 |---|---|---|
-| Vai trò | 23 vai trò, 160 quyền; 113 người có quyền xếp lịch, 23 người từng xếp | 12 vai trò, khoảng 40 quyền, phạm vi gắn vào từng lần giao |
+| Vai trò | 23 vai trò, 160 quyền; 113 người có quyền xếp lịch, 23 người từng xếp | 12 vai trò, phạm vi gắn vào từng lần giao |
 | Phạm vi | Lấy phạm vi rộng nhất cho mọi việc | Mỗi quyền có phạm vi riêng |
 | Người vắng | Khai ở 4 nơi: nghỉ khám, lịch học, chấm công, quân số | Khai một lần ở Vắng mặt, nơi khác đọc lại |
 | Chấm công | Một ngày ghi 2 bảng, cấu hình 4 bảng | Một bảng ngày công, một bố cục có phiên bản |
@@ -32,32 +32,19 @@ Mọi thứ khác thiết kế lại: bảng dữ liệu, vai trò, đường d�
 8. **Không mất dấu:** sửa có mốc chống ghi đè, nhật ký cùng giao dịch, xoá là ẩn.
 
 ## 4. Dữ liệu
-Khoá chính số nguyên; bảng ghi liên tục dùng bigint. Người giữ mã số cũ để đối chiếu.
+Khoá chính số nguyên; bảng ghi liên tục dùng bigint. Người giữ mã số cũ để đối chiếu. Cột và chỉ mục xem `apps/api/src/db/schema/`, mỗi phân hệ một tệp.
 
-### Dùng chung
-- `units` đơn vị dạng cây · `catalog_items` danh mục chung (chức danh, chức vụ, loại nhân viên…) · `calendar_days` ngày lễ, ngày nghỉ, ngày làm bù, ngày phòng khám đóng: một lịch cho cả lịch khám và chấm công
-- `activities` dòng thời gian mọi phân hệ · `files` · `comments` · `signatures` chữ ký kèm vân tay nội dung · `notices` · `settings` · `doc_templates` mẫu in có phiên bản · `jobs` việc chạy nền
-### Người và quyền
-- `people` hồ sơ · `person_units` khoa theo từng thời gian · `person_positions` chức vụ kiêm nhiệm
-- `accounts` tài khoản (một người tối đa một) · `sessions` · `sign_ins`
-- `roles` (quyền là danh sách trong vai trò) · `grants` giao vai trò hoặc một quyền lẻ cho một người, kèm phạm vi, đơn vị, hạn dùng, lý do, người giao
-- `faces` ảnh và đặc trưng khuôn mặt, mã hoá
-### Lịch khám
-- `clinic_rooms` · `duty_shifts` · `duty_weeks` · `duty_posts` (phòng, ngày, ca đang mở) · `duty_assignments` · `duty_changes` xin đổi hoặc thay · `room_visits` nhận phòng bằng khuôn mặt hoặc mở khẩn cấp
-### Vắng mặt
-- `absences` nghỉ, học, công tác, bận: người, từ ngày, đến ngày, buổi, lý do, trạng thái duyệt
-### Chấm công
-- `time_codes` ký hiệu và cách tính · `time_entries` (người, ngày, ký hiệu) · `time_notes` · `time_layouts` cột báo cáo có phiên bản · `time_values` ô nhập tay theo tháng · `time_locks`
-### Tài sản
-- `asset_books` sổ · `asset_groups` nhóm · `asset_models` mẫu máy · `places` vị trí · `assets` · `asset_vouchers` và `asset_voucher_lines` chứng từ · `asset_care` bảo dưỡng, kiểm định, sửa chữa
-- `stocktakes`, `stocktake_lines`, `stocktake_scans` kiểm kê · `depreciation_policies`, `depreciation_runs`, `depreciation_lines` hao mòn · `suppliers`, `purchases`, `purchase_lines` mua sắm
-### Bảo hiểm y tế và hồ sơ
-- `claim_batches` đợt giám định · `claims` lượt điều trị · `claim_issues` lỗi của lượt · `icd10`
-- `record_requests` phiếu sửa hồ sơ · `record_flows` quy trình có phiên bản, người ký giao đích danh
-### Công việc, báo cáo, quân số
-- `tasks`, `task_people` (người làm, phối hợp, theo dõi), `task_steps` việc nhỏ
-- `report_forms` mẫu có phiên bản, `report_form_units`, `report_values`, `report_closings` chốt kỳ
-- `headcounts`, `headcount_lines` quân số ngày; người vắng lấy từ `absences`
+- **Dùng chung:** `units` đơn vị dạng cây · `catalog_items` danh mục chung · `calendar_days` ngày lễ, nghỉ, làm bù, phòng khám đóng · `activities` dòng thời gian mọi phân hệ · `files`, `file_data` tệp · `comments` trao đổi · `notices` thông báo · `settings` cấu hình · `doc_templates` mẫu văn bản
+- **Người và quyền:** `people` hồ sơ · `person_units` khoa theo từng thời gian · `person_positions` · `accounts` (một người tối đa một) · `sessions` · `sign_ins` · `roles` · `grants` giao vai trò hoặc quyền lẻ kèm phạm vi, hạn, lý do · `faces` ảnh và đặc trưng khuôn mặt, mã hoá
+- **Lịch khám:** `clinic_rooms` · `duty_shifts` · `duty_weeks` · `duty_posts` phòng, ngày, ca đang mở · `duty_assignments` · `duty_changes` nhường, đổi, thay
+- **Nhận phòng khám:** `room_visits` lượt nhận phòng · `kiosk_terminals` máy đã kết nối · `kiosk_unlocks` lần mở máy đang có hiệu lực, ai mở, lý do
+- **Vắng mặt:** `absences` nghỉ, học, công tác, bận
+- **Chấm công:** `time_codes` ký hiệu · `time_marks` ngày công · `time_notes` · `time_columns` cột và công thức · `time_values` ô nhập tay · `time_checks` kiểm tra số liệu · `time_months` nộp, khoá tháng kèm bản chụp số liệu
+- **Tài sản:** `asset_books` sổ, ô riêng của sổ · `asset_groups` · `asset_models` · `places` · `suppliers` · `assets` · `asset_dues` hạn bảo dưỡng, kiểm định · `vouchers`, `voucher_lines` chứng từ, giữ giá trị trước và sau · `stocktakes`, `stocktake_lines`, `stocktake_scans` kiểm kê · `wear_policies`, `wear_runs`, `wear_lines` hao mòn
+- **BHYT:** `claim_batches` đợt · `claims` lượt điều trị · `claim_issues` lỗi của lượt · `claim_sheets` cách đọc tệp HIS · `icd_codes`
+- **Sửa hồ sơ bệnh án:** `record_flows` quy trình · `record_requests` · `record_signs` chữ ký kèm vân tay nội dung
+- **Công việc:** `tasks` · `task_people` · `task_steps`
+- **Báo cáo, quân số:** `report_forms`, `report_rows` mẫu · số liệu, chốt kỳ, quân số ngày trong `schema/report.ts`; người vắng đọc từ `absences`
 
 ### Bảng cũ đi về đâu
 | Bảng cũ | Bảng mới |
@@ -73,32 +60,46 @@ Khoá chính số nguyên; bảng ghi liên tục dùng bigint. Người giữ m
 | duty_attendance_entries, _entry_codes, _codes, _code_groups, _daily_notes, _manual_values, _sections, _columns, _column_groups, _validations | time_* |
 | audit_logs, duty_logs, hsba_logs, task_logs, bhyt_case_events, asset_events, report_entry_audits, daily_strength_audits | activities |
 | login_logs | sign_ins |
-| *_attachments, *_comments, hsba_signatures | files, comments, signatures |
+| *_attachments, *_comments, hsba_signatures | files, comments, record_signs |
 | bhyt_sessions, bhyt_cases | claim_batches, claims, claim_issues |
 | report_templates, _sections, _blocks, _rows, _columns, report_entries, report_snapshots | report_* |
-| daily_strength_* | headcounts, headcount_lines, absences |
-| job_runs, scheduled_jobs, kiosk_global_releases, studio_*, legal_entities, sites, warehouses | Không mang: chỉ là vết chạy máy hoặc chưa dùng. Còn nguyên trong bản sao lưu của phần mềm cũ. |
+| daily_strength_* | quân số trong `schema/report.ts`, absences |
 
-Công cụ chuyển phải đếm và so từng bảng nguồn; dòng nào không mang phải nêu lý do. Không im lặng bỏ dòng.
+Công cụ chuyển đếm và so từng bảng nguồn. Bảng tưởng là trống mà có dòng thì dừng, không im lặng bỏ. `--bo-sung <phân hệ>` chỉ thêm phân hệ mới viết xong, không đụng phần đang có.
+
+**Có dữ liệu ở bản cũ mà không mang, và lý do** (còn nguyên trong bản sao lưu của phần mềm cũ):
+| Bảng cũ | Số dòng | Lý do |
+|---|---|---|
+| notifications | 5.357 | Thông báo đã qua; việc còn chờ tính lại từ trạng thái |
+| job_runs, scheduled_jobs | 27.082 · 10 | Vết chạy máy; bản mới có lịch việc nền riêng |
+| kiosk_biometric_terminal_leases, kiosk_global_releases | 611 · 224 | Trạng thái mở máy theo ca, hết ca là hết hiệu lực. Lượt nhận phòng đã mang đủ |
+| print_templates, print_template_versions | 9 · 6 | Mẫu kiểu cũ không dùng được với bộ in mới; mẫu đang dùng được dựng lại |
+| studio_dashboards, utilities | 12 · 5 | Lối tắt và bảng số liệu dựng sẵn của phần mềm cũ |
+| task_templates | 1 | Mẫu thử; bản mới dùng việc lặp lại |
+| daily_strength_audits | 1 | Vết lưu cấu hình cột |
+| duty_attendance_national_holiday_plans | 1 | Công thức sinh ngày nghỉ năm 2027; 16 ngày đã sinh nằm trong calendar_days |
+| legal_entities, sites, warehouses | 1 · 1 · 1 | Dòng mặc định, chưa ai dùng |
 
 ## 5. Vai trò
-Ai cũng có sẵn phần việc của **Nhân viên**; người có chức danh bác sĩ có thêm phần việc của **Bác sĩ**. Cả hai không phải giao. Chỉ giao thêm 10 vai trò còn lại khi có việc thêm.
+Ai cũng có sẵn phần việc của **Nhân viên**; người có chức danh bác sĩ có thêm phần việc của **Bác sĩ**. Cả hai không phải giao; chỉ giao thêm vai trò dưới đây khi có việc thêm.
 Phạm vi (khoa mình, một số khoa, toàn viện) chọn lúc giao và chỉ áp dụng cho vai trò đó.
 
 | Vai trò | Làm được | Thay cho vai trò cũ |
 |---|---|---|
-| Nhân viên (tự có) | Xem lịch khám, công của mình, lập và ký phiếu sửa hồ sơ, việc được giao, xin nghỉ | NHAP_LIEU, NHAN_VIEN_TRUC |
-| Bác sĩ (tự có theo chức danh) | Vào danh sách xếp khám, sửa lỗi BHYT của mình | BHYT_BS |
-| Xếp lịch khám | Xếp người, khai lịch học và vắng | NGUOI_XEP_LICH_TRUC_KHOA, DANG_KY_LICH_HOC |
+| Quản trị tối cao | Mọi việc, kể cả phục hồi dữ liệu | SUPER_ADMIN |
+| Quản trị phần mềm | Nhân sự, tài khoản, danh mục, cấu hình, sao lưu | (tách mới từ ADMIN) |
+| Điều hành chuyên môn | Mọi phân hệ chuyên môn toàn viện, không quản trị tài khoản | ADMIN |
+| Ban Giám đốc | Xem toàn viện, duyệt tài sản, giao việc | LANH_DAO, XEM_BAO_CAO |
+| Kế hoạch tổng hợp | Lập tuần khám, công bố, chốt; tổng hợp báo cáo, quân số | KHTB, DIEU_PHOI_TRUC, DIEU_PHOI_NHAP_BAO_CAO |
+| Trưởng khoa | Xem mọi việc của khoa, giao việc, kiểm kê | TRUONG_KHOA, QUAN_LY_CONG_VIEC |
 | Thư ký khoa | Chấm công, vắng mặt, báo cáo tuần, quân số | NHAP_CHAM_CONG, DIEU_PHOI_CHAM_CONG, NHAP_BAO_CAO |
-| Trưởng khoa | Xem mọi thứ của khoa, giao việc, đề nghị tài sản | TRUONG_KHOA, QUAN_LY_CONG_VIEC |
-| Kế hoạch tổng hợp | Lập tuần khám, công bố, chốt, tổng hợp báo cáo, quân số | KHTB, DIEU_PHOI_TRUC, DIEU_PHOI_NHAP_BAO_CAO |
+| Xếp lịch khám | Xếp người, khai lịch học và vắng | NGUOI_XEP_LICH_TRUC_KHOA, DANG_KY_LICH_HOC |
 | Bảo hiểm y tế | Đợt giám định, giao lỗi, đối chiếu, ICD-10 | BHYT, BAO_HIEM |
-| Tài chính | Hồ sơ liên quan thanh toán, giá trị tài sản, hao mòn | TAI_CHINH, KE_TOAN_TAI_SAN |
+| Tài chính | Xem phiếu sửa hồ sơ; ký khi được giao | TAI_CHINH |
+| Kế toán tài sản | Nguyên giá, hao mòn | KE_TOAN_TAI_SAN |
 | Quản lý tài sản | Sổ, chứng từ, kiểm kê, bảo dưỡng | QL_TAI_SAN, QL_TAI_SAN_THEO_KHOA |
-| Ban Giám đốc | Xem toàn viện, phê duyệt | LANH_DAO, XEM_BAO_CAO |
-| Quản trị phần mềm | Người dùng, danh mục, cấu hình, sao lưu | ADMIN |
-| Quản trị tối cao | Mọi thứ, gồm phục hồi | SUPER_ADMIN |
+
+Mọi người đi làm tự có phần việc của nhân viên (xem lịch, công của mình, xin nghỉ, lập phiếu sửa hồ sơ, việc được giao). Người có chức danh bác sĩ tự có thêm phần sửa lỗi BHYT của mình.
 
 - **Quyền ký giao đích danh** cho từng bước của quy trình, không đi kèm vai trò.
 - Giao tạm thời có ngày hết hạn, dùng khi uỷ quyền.
@@ -108,7 +109,8 @@ Phạm vi (khoa mình, một số khoa, toàn viện) chọn lúc giao và chỉ
 - Mỗi phân hệ một thư mục: `routes.ts` nhận yêu cầu, `service.ts` làm việc với dữ liệu, quy tắc thuần ở `packages/rules`.
 - Quyền hỏi bằng `reach(me, 'duty.arrange')`: trả về không có, chính mình, danh sách đơn vị, hoặc toàn viện. Mọi truy vấn lọc theo kết quả này.
 - Đường dẫn `/api/<phân hệ>/…`; lỗi luôn có câu tiếng Việt và ô sai.
-- Màn hình nhiều người cùng sửa (lịch khám, chấm công, kiểm kê) nhận thay đổi ngay qua một kênh sự kiện dựa trên LISTEN/NOTIFY của PostgreSQL.
+- Màn hình nhiều người cùng xem nhận thay đổi ngay qua kênh sự kiện (`/api/duty/live`); người lưu sau được báo khi có người vừa sửa, không ghi đè.
+- Dịch vụ nhận diện khuôn mặt (`nhan-dien/`) chạy riêng trong mạng nội bộ Docker, bắt buộc khoá, không lưu ảnh. Tắt nó thì phần mềm vẫn chạy.
 
 ## 7. Giao diện và thao tác
 Hướng thiết kế: **bảng trực của bệnh viện**. Lưới ngày và người là hình ảnh chủ đạo, vạch đánh dấu hôm nay xuyên suốt mọi phân hệ có lịch. Quyết định chi tiết ở `.interface-design/system.md`.
@@ -117,6 +119,7 @@ Hướng thiết kế: **bảng trực của bệnh viện**. Lưới ngày và 
 |---|---|---|
 | Hôm nay | Việc đang chờ mình, ca hôm nay, ai vắng trong khoa | Bấm một việc là vào đúng chỗ làm |
 | Lịch khám | Lưới phòng × ngày của tuần; ô thiếu người nổi lên | Bấm ô, gõ tên, Enter; kéo để đổi; chép tuần trước |
+| Máy phòng khám | Phòng nào đã có bác sĩ nhận, máy nào đang khoá | Mở một phòng hoặc mở khẩn cấp, có lý do |
 | Vắng mặt | Lưới người × ngày của khoa | Quét nhiều ngày, chọn lý do |
 | Chấm công | Lưới người × ngày của tháng | Gõ ký hiệu thẳng vào ô, dán từ Excel, điền nhanh cả hàng |
 | Tài sản | Ô tìm và quét mã; danh sách theo khoa | Chọn nhiều, lập một chứng từ |
@@ -130,6 +133,13 @@ Hướng thiết kế: **bảng trực của bệnh viện**. Lưới ngày và 
 - Tìm nhanh toàn phần mềm bằng Ctrl K. Điện thoại có thanh dưới và thao tác một tay.
 - Nút In ngay tại trang, có xem trước, PDF, Word, chỉnh mẫu.
 
+### Nhận phòng khám bằng khuôn mặt
+1. Máy phòng khám khoá màn hình và hiện mã QR khi phòng có ca. Bác sĩ quét bằng điện thoại, trang `/scan/<mã>` tự mở camera trước và tự gửi, không cần đăng nhập.
+2. Chỉ người đang có tên trong ca đã công bố mới mở được. Đổi người trực hoặc hết ca thì máy khoá lại. Ngày không phải quét đặt trong Cấu hình.
+3. Ảnh in, ảnh trên màn hình bị từ chối. Mã QR đổi liên tục, dùng một lần.
+4. Khi có sự cố: mã mở máy của phòng Công nghệ thông tin, mở khẩn cấp từ phần mềm, hoặc đặt máy ở chế độ không khoá. Mọi lần mở đều vào nhật ký. Mất liên lạc với máy chủ thì máy tự mở, không để bác sĩ mắc kẹt.
+5. Chương trình trên máy phòng khám của bản cũ dùng tiếp được, chỉ đổi địa chỉ máy chủ.
+
 ## 8. Bản in
 Hai mẫu giữ nguyên được dựng lại từ định nghĩa cũ và so từng trang ảnh với bản cũ. Mẫu khác thiết kế mới theo Nghị định 30/2020 về thể thức, chung một bộ khung đầu trang, chữ ký, chân trang, chỉnh được trên giao diện.
 
@@ -137,3 +147,7 @@ Hai mẫu giữ nguyên được dựng lại từ định nghĩa cũ và so t�
 - Đếm và so tổng sau mỗi lần chuyển; số công từng người từng tháng và hao mòn từng tài sản phải bằng bản cũ.
 - Đo với dữ liệu gấp 20 lần: danh sách dưới 200 ms, lưới tháng một khoa dưới 300 ms.
 - Đếm số lần bấm cho việc thường làm, so với bản cũ. Không nêu con số chưa đo.
+
+## 10. Không làm lại
+Dự án và ghi giờ trong Công việc, việc tiên quyết, nhắn Telegram, khấu hao theo tháng, mua sắm nhiều bước, phụ tùng, bút toán kế toán: bản cũ không ai dùng. Cần lại thì thêm phân hệ, không ảnh hưởng dữ liệu đang có.
+SQL Console, sơ đồ CSDL, báo cáo tuỳ biến: chờ chủ dự án quyết định.

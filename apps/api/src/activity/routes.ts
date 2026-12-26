@@ -22,6 +22,11 @@ export function changes(before: unknown, after: unknown): ActivityItem['changes'
 }
 
 export function registerActivity(app: FastifyInstance, db: Db) {
+  /** Bảng này lớn mãi nên không đếm từng dòng mỗi lần mở trang: đã lớn thì dùng số ước tính của cơ sở dữ liệu. */
+  const rowsIn = async <T>(q: SQL) => ((await db.execute(q)) as unknown as { rows: T[] }).rows;
+  const roughly = async () => { const [r] = await rowsIn<{ n: number }>(sql`select reltuples::int8::int n from pg_class where oid = 'activities'::regclass`); return r && r.n > 50_000 ? r.n : db.$count(a); };
+  /** Nhảy theo chỉ mục từng phân hệ thay vì đọc cả bảng. */
+  const areasUsed = async () => (await rowsIn<{ area: string }>(sql`with recursive k as ((select area from activities order by area limit 1) union all select (select x.area from activities x where x.area > k.area order by x.area limit 1) from k where k.area is not null) select area from k where area is not null`)).map((r) => r.area);
   /** Phạm vi khoa thì chỉ xem được việc do người của khoa mình làm. */
   const scope = (reach: Reach, me: number, col: AnyPgColumn) => reach === 'ALL' ? undefined : reach.length ? inArray(col, db.select({ id: people.id }).from(people).where(inArray(people.unitId, reach))) : eq(col, me);
   const range = (col: AnyPgColumn, from?: string, to?: string): (SQL | undefined)[] => [from ? gte(col, dayStart(from)) : undefined, to ? lt(col, dayStart(to, 1)) : undefined];
@@ -35,7 +40,7 @@ export function registerActivity(app: FastifyInstance, db: Db) {
       return { total: n?.n ?? 0, page: q.page, pageSize: SIZE, areas: [], items: rows.map(({ l, name }) => ({ id: l.id, at: l.at.toISOString(), who: name || l.username, area: 'account', action: l.ok ? 'SIGN_IN' : 'SIGN_IN_FAILED', summary: l.ok ? 'Đăng nhập' : l.reason || 'Đăng nhập không thành công', ip: l.ip, device: l.device, ok: l.ok, changes: [] })) };
     }
     const where = and(scope(reach, me.id, a.actorId), ...range(a.at, q.from, q.to), q.area ? eq(a.area, q.area) : undefined, q.q ? has(a.search, q.q) : undefined);
-    const [[n], rows, areas] = await Promise.all([db.select({ n: count() }).from(a).where(where), db.select().from(a).where(where).orderBy(desc(a.at), desc(a.id)).limit(SIZE).offset(offset), db.selectDistinct({ m: a.area }).from(a).orderBy(a.area)]);
-    return { total: n?.n ?? 0, page: q.page, pageSize: SIZE, areas: areas.map((m) => m.m), items: (await readable(db, rows)).map((r) => ({ id: r.id, at: r.at.toISOString(), who: r.actorName, area: r.area, action: r.action, summary: r.summary, ip: r.ip, device: r.device, ok: !/FAIL|DENIED/.test(r.action), changes: changes(r.before, r.after) })) };
+    const [n, rows, areas] = await Promise.all([where ? db.$count(a, where) : roughly(), db.select().from(a).where(where).orderBy(desc(a.at), desc(a.id)).limit(SIZE).offset(offset), areasUsed()]);
+    return { total: n, page: q.page, pageSize: SIZE, areas, items: (await readable(db, rows)).map((r) => ({ id: r.id, at: r.at.toISOString(), who: r.actorName, area: r.area, action: r.action, summary: r.summary, ip: r.ip, device: r.device, ok: !/FAIL|DENIED/.test(r.action), changes: changes(r.before, r.after) })) };
   });
 }

@@ -29,7 +29,7 @@ function filter(me: Me, q: Filter, skip: 'state' | 'error' | '' = ''): SQL | und
   return and(seen(me), q.batch ? eq(c.batchId, q.batch) : undefined, q.who === 'NONE' ? isNull(c.assigneeId) : q.who === 'ME' ? eq(c.assigneeId, me.id) : q.who ? eq(c.assigneeId, q.who) : undefined,
     skip === 'state' || !q.state || q.state === 'ALL' ? undefined : q.state === 'TODO' ? ne(c.state, 'CLOSED') : eq(c.state, q.state),
     skip === 'error' || !q.error ? undefined : sql`exists (select 1 from claim_issues i where i.claim_id = claims.id and i.error = ${q.error})`,
-    word ? sql`(lower(claims.code) like ${`%${word.replace(/[\\%_]/g, '\\$&')}%`} or fold_vi(claims.doctor) like ${`%${word.replace(/[\\%_]/g, '\\$&')}%`} or exists (select 1 from claim_issues where claim_issues.claim_id = claims.id and ${hit}))` : undefined);
+    word ? sql`(lower(claims.code) like ${`%${word.replace(/[\\%_]/g, '\\$&')}%`} or fold_vi(claims.doctor) like ${`%${word.replace(/[\\%_]/g, '\\$&')}%`} or claims.id in (select claim_id from claim_issues where ${hit}))` : undefined);
 }
 
 export function registerClaims(app: FastifyInstance, db: Db, conf: Settings) {

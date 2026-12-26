@@ -1,6 +1,6 @@
 # Phần mềm quản lý bệnh viện (bản viết mới)
 
-Đọc [PHUONG-AN.md](PHUONG-AN.md) trước: phạm vi, công nghệ, thứ tự làm, tiến độ.
+Đọc [THIET-KE.md](THIET-KE.md) trước: dữ liệu, vai trò, thao tác từng phân hệ. [PHUONG-AN.md](PHUONG-AN.md): công nghệ và tiến độ.
 
 ## Chạy trên máy lập trình
 Cần Node 24. Không cần cài PostgreSQL: bản thử dùng PGlite, dữ liệu ở `data/dev`.
@@ -28,7 +28,8 @@ Cần Docker. Trong thư mục mã nguồn:
 | Tạo tài khoản quản trị, hoặc lấy lại quyền khi quên mật khẩu | `docker compose exec app node apps/api/scripts/quan-tri.ts <tên đăng nhập>` |
 | Sao lưu ngay từ dòng lệnh | `docker compose exec app node apps/api/scripts/sao-luu.ts` |
 
-- `.env` chứa mật khẩu cơ sở dữ liệu, tự sinh khi cài, không đưa vào mã nguồn.
+- `.env` chứa mật khẩu cơ sở dữ liệu và khoá mã hoá khuôn mặt, tự sinh khi cài, không đưa vào mã nguồn. Cất một bản ở nơi khác: mất khoá là phải chụp lại toàn bộ khuôn mặt.
+- Quét khuôn mặt bằng điện thoại cần địa chỉ HTTPS: trình duyệt không cho dùng camera ở địa chỉ http.
 - Bản sao lưu nằm trong ổ `du-lieu` của Docker. Hằng ngày phải có một bản cất ở máy khác.
 - Nếu `QLBS_DIA_CHI` là địa chỉ Tailscale: sau khi khởi động lại máy, Docker có thể lên trước Tailscale nên phần mềm không mở được cổng. Khi đó chạy `docker compose up -d`.
 - Khi đã nhập liệu thật ở bản mới, thêm dòng `he_thong.da_van_hanh` vào bảng `settings`: lệnh chép từ phần mềm cũ sẽ từ chối ghi đè.
@@ -37,8 +38,9 @@ Cần Docker. Trong thư mục mã nguồn:
 - `packages/contracts`: kiểu dữ liệu giữa máy chủ và giao diện, chỉ khai ở đây.
 - `packages/rules`: quy tắc nghiệp vụ, hàm thuần, bắt buộc có kiểm thử.
 - Đường dẫn `/api` mặc định cần đăng nhập; mở công khai phải khai `config: { public: true }`.
-- Đổi bảng: sửa `apps/api/src/db/schema.ts` rồi `npm run db:generate -w @qlbs/api`. Không sửa tệp di trú đã phát hành.
-- Bảng mang từ phần mềm cũ giữ nguyên tên và cột; thêm vào `tools/chuyen-du-lieu/nguon.ts`.
+- Đổi bảng: sửa tệp của phân hệ trong `apps/api/src/db/schema/` rồi `npm run db:generate -w @qlbs/api`. Không sửa tệp di trú đã phát hành.
+- Cách đổi dữ liệu cũ sang bảng mới nằm ở `tools/chuyen-du-lieu/nguon.ts`.
+- `nhan-dien/models` giữ nguyên từng byte: đổi là khuôn mặt đã chụp không còn khớp.
 - Không sửa trạng thái cơ sở dữ liệu bằng tay khi đang có `phuc-hoi.json` trong ổ dữ liệu: phần mềm tự hoàn tất hoặc trả lại khi khởi động.
 - Không đưa tên thật, mật khẩu, dữ liệu thật vào mã nguồn hay kiểm thử.
 - Mục menu chưa làm xong không đặt `ready` trong `apps/web/src/lib/nav.ts`.

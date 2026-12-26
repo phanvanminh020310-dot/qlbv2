@@ -1,5 +1,5 @@
 /** Dựng bảng chấm công của một đơn vị trong một tháng. */
-import { and, asc, eq, exists, gte, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import type { TimeCodeItem, TimeColumnItem, TimeRow, TimeSheet } from '@qlbs/contracts';
 import { LIFETIME_METRICS, addMonths, awayOn, computeColumns, dayClass, dayLocked, evaluate, leaves, monthDays, monthLocked, refs, restCredits, round, timeMetrics, toNumber, today, unitOn, type LockPolicy, type Mark, type RestExpiry, type WorkCalendar } from '@qlbs/rules';
 import type { Db } from '../db/client.ts';
@@ -38,8 +38,8 @@ export const usesLifetime = (s: Setup) => [...s.columns.filter((x) => x.active).
 /** Người có mặt trên bảng: thuộc đơn vị trong tháng, hoặc đã có dữ liệu tại đơn vị trong tháng dù nay đã chuyển hay nghỉ. */
 async function staffOf(db: Reader, unitId: number, month: string, only?: number[]) {
   const from = `${month}-01`, to = `${addMonths(month, 1)}-01`, here = [
-    db.select({ x: m.personId }).from(m).where(and(eq(m.personId, p.id), eq(m.unitId, unitId), gte(m.day, from), lt(m.day, to))), db.select({ x: n.personId }).from(n).where(and(eq(n.personId, p.id), eq(n.unitId, unitId), gte(n.day, from), lt(n.day, to))), db.select({ x: val.personId }).from(val).where(and(eq(val.personId, p.id), eq(val.unitId, unitId), eq(val.month, month)))];
-  const kept = or(...here.map((q) => exists(q)))!, near = or(eq(p.unitId, unitId), exists(db.select({ x: pu.personId }).from(pu).where(and(eq(pu.personId, p.id), eq(pu.unitId, unitId), lt(pu.fromDay, to)))));
+    db.select({ x: m.personId }).from(m).where(and(eq(m.unitId, unitId), gte(m.day, from), lt(m.day, to))), db.select({ x: n.personId }).from(n).where(and(eq(n.unitId, unitId), gte(n.day, from), lt(n.day, to))), db.select({ x: val.personId }).from(val).where(and(eq(val.unitId, unitId), eq(val.month, month)))];
+  const kept = or(...here.map((q) => inArray(p.id, q)))!, near = or(eq(p.unitId, unitId), inArray(p.id, db.select({ x: pu.personId }).from(pu).where(and(eq(pu.unitId, unitId), lt(pu.fromDay, to)))));
   return db.select({ id: p.id, name: p.fullName, staffCode: p.staffCode, unitId: p.unitId, active: sql<boolean>`${p.active} and ${p.deletedAt} is null`, kept: sql<boolean>`${kept}`, professionId: p.professionId, typeId: p.employeeTypeId }).from(p).where(and(only ? inArray(p.id, only) : undefined, or(kept, and(near, eq(p.active, true), isNull(p.deletedAt)))));
 }
 export interface Context { setup: Setup; rules: TimeRules; cal: Awaited<ReturnType<typeof calendarOf>> }

@@ -3,9 +3,11 @@
 Chỉ tính toán: nhận một ảnh, trả về có phải người thật không và đặc trưng khuôn mặt. Không lưu ảnh, không ghi ảnh vào nhật ký.
 Hai tệp trong models/ và bốn mô hình .onnx giữ nguyên như bản cũ: đổi một chút là khuôn mặt đã chụp không còn khớp.
 """
+import base64
 import os
 import secrets
 import sys
+import threading
 from contextlib import asynccontextmanager
 
 os.environ.setdefault("OPENCV_IO_MAX_IMAGE_PIXELS", "40000000")  # chặn ảnh nhỏ giải nén ra khổng lồ
@@ -50,6 +52,23 @@ class Anh(BaseModel):
     image_base64: str = Field(min_length=100, max_length=8_000_000)
 
 
+CANH = 1280  # ảnh lớn hơn chỉ tốn bộ nhớ, không nhận đúng hơn
+mot_luot = threading.Lock()  # máy ít nhân: làm lần lượt nhanh hơn làm chen nhau và giữ bộ nhớ ổn định
+
+
+def vua(anh: str) -> str:
+    """Thu nhỏ ảnh quá lớn. Ảnh vừa cỡ giữ nguyên từng điểm ảnh; ảnh hỏng để bước sau báo lỗi."""
+    try:
+        a = cv2.imdecode(np.frombuffer(base64.b64decode(anh.split(",")[-1]), np.uint8), cv2.IMREAD_COLOR)
+    except (ValueError, cv2.error):
+        return anh
+    if a is None or max(a.shape[:2]) <= CANH:
+        return anh
+    k = CANH / max(a.shape[:2])
+    a = cv2.resize(a, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
+    return base64.b64encode(cv2.imencode(".jpg", a, [cv2.IMWRITE_JPEG_QUALITY, 95])[1]).decode()
+
+
 @app.get("/health")
 def health() -> dict:
     return {"ok": True}
@@ -58,17 +77,20 @@ def health() -> dict:
 @app.post("/api/ai/verify-and-extract", dependencies=[Depends(dung_khoa)])
 def kiem_tra(a: Anh) -> dict:
     """Người thật hay ảnh giả, rồi mới lấy đặc trưng khuôn mặt."""
-    that = anti_spoof_engine.analyze_image_base64(a.image_base64)
-    if not that["is_live"]:
-        return {"success": False, "is_live": False, "reason": that["reason"], "spoof_type": that["spoof_type"], "liveness_score": that["score"]}
-    mat = face_encoder.extract_embedding_from_base64(a.image_base64)
+    with mot_luot:
+        anh = vua(a.image_base64)
+        that = anti_spoof_engine.analyze_image_base64(anh)
+        if not that["is_live"]:
+            return {"success": False, "is_live": False, "reason": that["reason"], "spoof_type": that["spoof_type"], "liveness_score": that["score"]}
+        mat = face_encoder.extract_embedding_from_base64(anh)
     return {"success": mat["success"], "is_live": True, "reason": mat.get("error"), "liveness_score": that["score"], "embedding": mat["embedding"]}
 
 
 @app.post("/api/ai/extract-embedding", dependencies=[Depends(dung_khoa)])
 def dac_trung(a: Anh) -> dict:
     """Đặc trưng khuôn mặt của ảnh dùng làm mẫu."""
-    mat = face_encoder.extract_embedding_from_base64(a.image_base64)
+    with mot_luot:
+        mat = face_encoder.extract_embedding_from_base64(vua(a.image_base64))
     if not mat["success"]:
         raise HTTPException(400, mat["error"])
     return {"success": True, "embedding": mat["embedding"], "quality_score": mat["quality_score"]}

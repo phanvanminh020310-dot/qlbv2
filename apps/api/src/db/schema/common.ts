@@ -44,7 +44,7 @@ export const activities = pgTable('activities', {
   before: jsonb('before'), after: jsonb('after'), ip: word('ip'), device: word('device'),
   /** Bảng của phần mềm cũ, chỉ có ở dòng chuyển sang. */
   origin: word('origin'), search: folded(sql`fold_vi(summary || ' ' || actor_name)`),
-}, (t) => [index('activities_at_idx').on(t.at.desc(), t.id.desc()), index('activities_entity_idx').on(t.entity, t.entityId, t.id), index('activities_actor_idx').on(t.actorId, t.at), index('activities_area_idx').on(t.area, t.at), index('activities_search_idx').using('gin', sql`${t.search} gin_trgm_ops`)]);
+}, (t) => [index('activities_at_idx').on(t.at.desc().nullsFirst(), t.id.desc().nullsFirst()), index('activities_entity_idx').on(t.entity, t.entityId, t.id), index('activities_actor_idx').on(t.actorId, t.at), index('activities_area_idx').on(t.area, t.at), index('activities_search_idx').using('gin', sql`${t.search} gin_trgm_ops`)]);
 
 export const files = pgTable('files', {
   id: serial('id').primaryKey(), entity: text('entity').notNull(), entityId: integer('entity_id').notNull(), kind: word('kind'), name: text('name').notNull(), type: word('type'), size: integer('size').notNull(),

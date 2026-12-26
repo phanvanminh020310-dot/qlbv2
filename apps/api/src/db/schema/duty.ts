@@ -66,4 +66,4 @@ export const absences = pgTable('absences', {
 export const notices = pgTable('notices', {
   id: bigserial('id', { mode: 'number' }).primaryKey(), personId: integer('person_id').notNull().references(() => people.id, { onDelete: 'cascade' }), area: text('area').notNull(), title: text('title').notNull(), body: word('body'), link: word('link'),
   urgent: boolean('urgent').default(false).notNull(), createdAt: now('created_at'), readAt: at('read_at'),
-}, (t) => [index('notices_person_idx').on(t.personId, t.id.desc()), index('notices_unread_idx').on(t.personId).where(sql`${t.readAt} is null`)]);
+}, (t) => [index('notices_person_idx').on(t.personId, t.id.desc().nullsFirst()), index('notices_unread_idx').on(t.personId).where(sql`${t.readAt} is null`)]);
