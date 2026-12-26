@@ -7,7 +7,6 @@ CACH=(); case "${1:-}" in --ghi-de) CACH=(--ghi-de); shift ;; --bo-sung) CACH=(-
 CU=${1:-qlbs-postgres}; CU_APP=${2:-qlbs-api}
 bang=$(docker compose run --rm --no-deps -T -v "$PWD/tools:/app/tools:ro" app node -e "import('/app/tools/chuyen-du-lieu/nguon.ts').then(m=>console.log(m.BANG_CU.join(' ')))")
 [ -n "$bang" ] || loi "Không đọc được danh sách bảng"
-pg() { docker compose exec -T csdl psql -U qlbs -d postgres -v ON_ERROR_STOP=1 -qAt -c "$1"; }
 don() { pg 'drop database if exists qlbs_cu with (force)' || true; }
 tep=$(mktemp -d); trap 'don; rm -rf "$tep"' EXIT
 don; pg 'create database qlbs_cu template template0'

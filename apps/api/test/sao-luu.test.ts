@@ -26,3 +26,10 @@ it('liệt kê bản tốt, báo bản hỏng, bỏ qua bản đang ghi dở; t�
   const l = await b.items(); expect(l.map((i) => [i.name, !!i.problem])).toEqual([['20260102-010000-tu-dong', true], [name, false]]); expect(l[1]).toMatchObject({ rows: 2, tables: 1, size: data.length });
   await expect(b.download('../../etc')).rejects.toThrow('Không tìm thấy');
 });
+it('bản trong kho mã hoá: hiện phần đĩa tốn thêm, đúng lúc của dữ liệu; thiếu khoá thì báo rõ chứ không coi là bản hỏng', async () => {
+  const kho = '20260103-010000-thoi-diem', d = join(dir, 'sao-luu', kho); await mkdir(d);
+  await writeFile(join(d, 'manifest.json'), JSON.stringify({ format: 'qlbs-moi', kind: 'thoi-diem', createdAt: '2026-01-03T00:00:00.000Z', by: 'A', note: '', app: '1', migration: 1, counts: { users: 2 }, dump: { sha256: 'a'.repeat(64), size: 1000 }, files: null, filesSize: 50, testedAt: null, problem: '', snap: 'b'.repeat(64), added: 7, dataAt: '2026-01-02T08:30:00.000Z' }));
+  expect((await b.items())[0]).toMatchObject({ name: kho, size: 1050, added: 7, dataAt: '2026-01-02T08:30:00.000Z', problem: '' });
+  await expect(b.download(kho)).rejects.toThrow('KHOA_SAO_LUU'); expect((await b.items()).some((i) => i.name === kho)).toBe(true);
+  await rm(d, { recursive: true });
+});

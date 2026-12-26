@@ -25,7 +25,8 @@ RUN npm ci --omit=dev -w @qlbs/api -w @qlbs/chuyen-du-lieu --no-audit --no-fund
 
 FROM node:24-alpine
 # Cùng đời với máy chủ PostgreSQL: pg_dump cũ hơn sẽ từ chối sao lưu.
-RUN apk add --no-cache postgresql18-client tzdata && mkdir -p /du-lieu && chown node:node /du-lieu && chmod 700 /du-lieu
+LABEL vn.qlbs=moi
+RUN apk add --no-cache postgresql18-client restic tzdata && mkdir -p /du-lieu && chown node:node /du-lieu && chmod 700 /du-lieu
 WORKDIR /app
 ENV NODE_ENV=production TZ=Asia/Ho_Chi_Minh DATA_DIR=/du-lieu PORT=4000
 COPY --from=libs /app/node_modules node_modules

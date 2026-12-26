@@ -1,25 +1,64 @@
 # Mọi giá trị riêng của từng máy nằm trong .env (trien-khai/cai-dat.sh tự tạo).
 name: ${QLBS_TEN:-qlbs-moi}
+x-kho: &kho
+  # Kho sao lưu liên tục: mã hoá AES-256, nén zstd, chỉ lưu phần đổi, giữ 14 ngày.
+  PGBACKREST_STANZA: qlbs
+  PGBACKREST_PG1_PATH: /var/lib/postgresql/18/docker
+  PGBACKREST_PG1_USER: qlbs
+  PGBACKREST_PG1_DATABASE: postgres
+  PGBACKREST_REPO1_PATH: /kho
+  PGBACKREST_REPO1_CIPHER_TYPE: aes-256-cbc
+  PGBACKREST_REPO1_CIPHER_PASS: ${KHOA_SAO_LUU:?Chạy trien-khai/cap-nhat.sh}
+  PGBACKREST_REPO1_BUNDLE: y
+  PGBACKREST_REPO1_BLOCK: y
+  PGBACKREST_REPO1_RETENTION_FULL_TYPE: time
+  PGBACKREST_REPO1_RETENTION_FULL: "14"
+  PGBACKREST_COMPRESS_TYPE: zst
+  PGBACKREST_COMPRESS_LEVEL: "6"
+  PGBACKREST_START_FAST: y
+  # Kho hỏng hay đầy thì cơ sở dữ liệu vẫn chạy: quá mức này thì bỏ nhật ký chờ thay vì chất đầy đĩa.
+  PGBACKREST_ARCHIVE_PUSH_QUEUE_MAX: 2GiB
+  PGBACKREST_LOG_LEVEL_FILE: "off"
+  PGBACKREST_LOG_LEVEL_CONSOLE: warn
+  TZ: Asia/Ho_Chi_Minh
 services:
   csdl:
-    image: postgres:18-alpine
+    image: &csdl ${QLBS_TEN:-qlbs-moi}-csdl:18.7-1
+    build: csdl
     restart: unless-stopped
     environment:
+      <<: *kho
       POSTGRES_USER: qlbs
       POSTGRES_DB: qlbs
       POSTGRES_PASSWORD: ${CSDL_MAT_KHAU:?Chạy trien-khai/cai-dat.sh trước}
       POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale-provider=icu --icu-locale=vi-VN --locale=C.UTF-8 --data-checksums
-      TZ: Asia/Ho_Chi_Minh
-    command: postgres -c shared_buffers=160MB -c effective_cache_size=512MB -c work_mem=8MB -c maintenance_work_mem=64MB -c max_connections=40 -c log_min_duration_statement=1000
-    volumes: ["csdl:/var/lib/postgresql"]
+    # Cứ 2 phút đẩy nhật ký thay đổi sang kho một lần, nên mất máy chủ dữ liệu thì mất nhiều nhất khoảng 2 phút nhập liệu.
+    command: postgres -c archive_mode=on -c archive_command='pgbackrest archive-push %p' -c archive_timeout=120 -c wal_compression=zstd -c max_wal_size=512MB -c checkpoint_timeout=15min -c shared_buffers=160MB -c effective_cache_size=512MB -c work_mem=8MB -c maintenance_work_mem=64MB -c max_connections=40 -c log_min_duration_statement=1000
+    volumes: ["csdl:/var/lib/postgresql", "kho:/kho", "o-cam:/var/run/postgresql"]
     shm_size: 128m
     mem_limit: 640m
     stop_grace_period: 60s
     healthcheck: { test: ["CMD-SHELL", "pg_isready -U qlbs -d postgres"], interval: 10s, timeout: 5s, retries: 6, start_period: 60s, start_interval: 2s }
     logging: &log { driver: json-file, options: { max-size: 10m, max-file: "5" } }
     networks: [trong]
+  # Sao lưu liên tục và dựng lại dữ liệu ở một thời điểm. Tắt dịch vụ này thì phần mềm vẫn chạy.
+  sao-luu:
+    image: *csdl
+    restart: unless-stopped
+    init: true
+    user: postgres
+    entrypoint: ["sao-luu"]
+    depends_on: { csdl: { condition: service_healthy } }
+    environment: { <<: *kho }
+    volumes: ["csdl:/var/lib/postgresql:ro", "kho:/kho", "o-cam:/var/run/postgresql"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    stop_grace_period: 20s
+    logging: *log
+    networks: [trong]
   app:
-    image: qlbs-moi:${QLBS_BAN:-moi-nhat}
+    image: ${QLBS_TEN:-qlbs-moi}:${QLBS_BAN:-moi-nhat}
     build: .
     restart: unless-stopped
     init: true
@@ -27,6 +66,8 @@ services:
     environment:
       DATABASE_URL: postgres://qlbs:${CSDL_MAT_KHAU}@csdl:5432/qlbs
       KHOA_KHUON_MAT: ${KHOA_KHUON_MAT:?Chạy trien-khai/cai-dat.sh trước}
+      KHOA_SAO_LUU: ${KHOA_SAO_LUU}
+      SAO_LUU_LIEN_TUC: sao-luu:5433
       NHAN_DIEN_URL: http://nhan-dien:8001
       NHAN_DIEN_KHOA: ${NHAN_DIEN_KHOA:?Chạy trien-khai/cap-nhat.sh}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
@@ -43,7 +84,7 @@ services:
     networks: [trong, ngoai]
   # Tắt dịch vụ này thì phần mềm vẫn chạy, chỉ không quét được khuôn mặt.
   nhan-dien:
-    image: qlbs-moi-nhan-dien:${QLBS_BAN:-moi-nhat}
+    image: ${QLBS_TEN:-qlbs-moi}-nhan-dien:${QLBS_BAN:-moi-nhat}
     build: nhan-dien
     restart: unless-stopped
     init: true
@@ -55,7 +96,7 @@ services:
     mem_limit: 512m
     logging: *log
     networks: [trong]
-volumes: { csdl: {}, du-lieu: {} }
+volumes: { csdl: {}, du-lieu: {}, kho: {}, o-cam: {} }
 networks:
   trong: { internal: true }
   ngoai: {}

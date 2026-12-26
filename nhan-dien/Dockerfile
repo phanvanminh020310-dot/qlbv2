@@ -13,3 +13,4 @@ EXPOSE 8001
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=2s CMD ["python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8001/health', timeout=4)"]
 # Một tiến trình: mỗi tiến trình nạp riêng cả bộ mô hình vào bộ nhớ.
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8001", "--no-access-log"]
+LABEL vn.qlbs=moi

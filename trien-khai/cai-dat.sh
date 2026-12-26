@@ -14,8 +14,10 @@ ENV
   )
   bao "Đã tạo .env với mật khẩu cơ sở dữ liệu ngẫu nhiên"
 fi
-du_khoa_khuon_mat; du_khoa_nhan_dien
+du_khoa_khuon_mat; du_khoa_nhan_dien; du_khoa_sao_luu
 bao "Dựng phần mềm"; docker compose build
 bao "Bật phần mềm"; docker compose up -d
 doi_khoe || { docker compose logs --tail 40 app; loi "Phần mềm chưa chạy được, xem nhật ký ở trên"; }
+mkdir -p nhat-ky; cp docker-compose.yml nhat-ky/compose-dang-chay.yml
+bash trien-khai/hen-gio.sh || echo "Chưa hẹn được giờ dọn rác, chạy lại: bash trien-khai/hen-gio.sh"
 bao "Xong. $(docker compose port app 4000)"

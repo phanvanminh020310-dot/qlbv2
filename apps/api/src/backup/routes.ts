@@ -1,14 +1,15 @@
 import type { Readable } from 'node:stream';
 import type { FastifyInstance } from 'fastify';
-import { BackupInput, RestoreInput, type BackupStatus } from '@qlbs/contracts';
+import { BackupInput, MomentInput, RestoreInput, type BackupStatus } from '@qlbs/contracts';
 import { record } from '../activity/log.ts';
 import { need, sessionOf } from '../auth/plugin.ts';
 import type { AuthService } from '../auth/service.ts';
 import type { Db } from '../db/client.ts';
 import { AppError, parse } from '../lib/errors.ts';
+import type { Cleaner } from './clean.ts';
 import type { Backups } from './service.ts';
 
-export function registerBackup(app: FastifyInstance, db: Db, auth: AuthService, b: Backups) {
+export function registerBackup(app: FastifyInstance, db: Db, auth: AuthService, b: Backups, cleaner: Cleaner) {
   const nameOf = (req: { params: unknown }) => (req.params as { name: string }).name;
   // Trong lúc phục hồi không nhận thao tác nào, để không ai nhập liệu vào phần sắp bị thay.
   app.addHook('onRequest', async (req) => {
@@ -20,6 +21,20 @@ export function registerBackup(app: FastifyInstance, db: Db, auth: AuthService, 
     void b.start('backup', 'Đang chuẩn bị', async () => { const n = await b.create('thu-cong', me.fullName, note); await b.test(n); return 'Đã sao lưu xong và phục hồi thử thành công.'; });
     await record(db, req, { action: 'CREATE', area: 'system', entity: 'backup', summary: `Tạo bản sao lưu${note ? `: ${note}` : ''}` });
     return reply.status(202).send({ message: 'Đang sao lưu' });
+  });
+  // Không đụng dữ liệu đang dùng: chỉ tạo thêm một bản sao lưu mang dữ liệu của thời điểm đã chọn.
+  app.post('/api/backups/moment', { preHandler: need('backup.run') }, async (req, reply) => {
+    const { me } = sessionOf(req), at = new Date(parse(MomentInput, req.body).at), { live } = await b.live.read();
+    if (!live?.from || !live.to) throw new AppError(400, 'Sao lưu liên tục chưa sẵn sàng');
+    if (at.toISOString() < live.from || at.toISOString() > live.to) throw new AppError(400, 'Thời điểm nằm ngoài khoảng lấy lại được', { at: 'Thời điểm nằm ngoài khoảng lấy lại được' });
+    void b.start('moment', 'Đang chuẩn bị', () => b.moment(at, me.fullName));
+    await record(db, req, { action: 'CREATE', area: 'system', entity: 'backup', summary: `Lấy lại dữ liệu lúc ${new Date(at.getTime() + 7 * 3_600_000).toISOString().slice(0, 16).replace('T', ' ')} thành một bản sao lưu` });
+    return reply.status(202).send({ message: 'Đang lấy lại dữ liệu' });
+  });
+  app.post('/api/backups/clean', { preHandler: need('backup.run') }, async (req, reply) => {
+    void b.start('clean', 'Đang dọn dữ liệu tạm', async () => { await cleaner.run(); return ''; });
+    await record(db, req, { action: 'UPDATE', area: 'system', entity: 'backup', summary: 'Dọn dữ liệu tạm' });
+    return reply.status(202).send({ message: 'Đang dọn' });
   });
   app.post('/api/backups/:name/test', { preHandler: need('backup.run') }, async (req, reply) => { void b.start('test', 'Đang chuẩn bị', () => b.test(nameOf(req))); return reply.status(202).send({ message: 'Đang phục hồi thử' }); });
   app.post('/api/backups/:name/restore', { preHandler: need('backup.restore') }, async (req, reply) => {

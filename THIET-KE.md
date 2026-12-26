@@ -112,6 +112,29 @@ Mọi người đi làm tự có phần việc của nhân viên (xem lịch, c�
 - Màn hình nhiều người cùng xem nhận thay đổi ngay qua kênh sự kiện (`/api/duty/live`); người lưu sau được báo khi có người vừa sửa, không ghi đè.
 - Dịch vụ nhận diện khuôn mặt (`nhan-dien/`) chạy riêng trong mạng nội bộ Docker, bắt buộc khoá, không lưu ảnh. Tắt nó thì phần mềm vẫn chạy.
 
+### Sao lưu, dọn dẹp, cập nhật
+| Lớp | Cách làm | Dùng khi |
+|---|---|---|
+| Liên tục | pgBackRest: PostgreSQL đẩy nhật ký thay đổi sang kho mỗi 2 phút; Chủ nhật bản đủ, ngày khác chỉ phần đổi; giữ 14 ngày | Cần về đúng một phút, hoặc mất dữ liệu giữa ngày |
+| Hằng ngày | Bản chép độc lập với đời PostgreSQL, cất vào kho restic; giữ theo ngày, tuần, tháng trong Cấu hình | Cần bản cũ hơn 14 ngày, hoặc chuyển sang máy khác |
+
+- Cả hai kho mã hoá AES-256. Bản hằng ngày để nguyên không nén trước khi vào kho, để kho gộp được phần trùng.
+- Bản nào cũng được nạp thử và đếm lại từng bảng mới tính là tốt. Chỗ nạp thử dùng bảng không ghi nhật ký nên không làm phình kho liên tục.
+- Lấy lại dữ liệu theo giờ không đụng dữ liệu đang dùng: dựng ở chỗ riêng, cất thành một bản sao lưu, muốn phục hồi thì phục hồi như mọi bản khác.
+- Mỗi Chủ nhật tự soát cả hai kho và tự diễn tập dựng lại dữ liệu.
+- Kho liên tục hỏng hoặc đầy thì phần mềm vẫn chạy; nhật ký chờ quá 2 GB thì bỏ và báo lỗi, không chất đầy đĩa.
+- Tự dọn mỗi đêm: phiên hết hạn, lịch sử đăng nhập và thông báo quá hạn, bản dữ liệu bị thay sau phục hồi quá 14 ngày, ảnh Docker cũ, bộ đệm dựng. Không bao giờ tự xoá dữ liệu nghiệp vụ và nhật ký thao tác.
+- Sao lưu trễ, kho lỗi, đĩa quá 85%, lịch dọn không chạy: báo khẩn cho người có quyền sao lưu, mỗi việc một lần mỗi ngày.
+- Cập nhật: bản mới phải chạy được trên bản sao dữ liệu thật và trả lời mọi trang đọc rồi mới được thay bản đang dùng. Có đổi dữ liệu thì chụp nguyên trạng ngay trước khi chuyển, hỏng thì trả về đúng nguyên trạng đó.
+
+Khi phần mềm không mở được mà cần dữ liệu (chạy trong thư mục mã nguồn, máy phải còn `.env`):
+1. Xem kho còn những bản nào: `docker compose run --rm --entrypoint pgbackrest sao-luu info`.
+2. Hỏng riêng dữ liệu PostgreSQL, chạy lần lượt (đã thử bằng cách xoá sạch thư mục dữ liệu):
+   - `docker compose stop app sao-luu csdl`
+   - `docker compose run --rm --no-deps --user postgres --entrypoint pgbackrest csdl --delta restore` để về lúc mới nhất. Muốn về một thời điểm thì thêm trước chữ `restore`: `--type=time --target="2026-12-26 14:05:00+07" --target-action=promote`
+   - `docker compose up -d`. PostgreSQL chạy nốt nhật ký thêm vài phút; phần mềm tự lên khi xong.
+3. Mất cả máy: cài lại bằng mã nguồn và đúng tệp `.env` cũ, chép lại hai ổ `kho` và `du-lieu`, rồi làm bước 2.
+
 ## 7. Giao diện và thao tác
 Hướng thiết kế: **bảng trực của bệnh viện**. Lưới ngày và người là hình ảnh chủ đạo, vạch đánh dấu hôm nay xuyên suốt mọi phân hệ có lịch. Quyết định chi tiết ở `.interface-design/system.md`.
 

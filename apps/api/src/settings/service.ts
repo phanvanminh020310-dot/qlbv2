@@ -55,6 +55,8 @@ export const DEFS: Def[] = [
   def('Sao lưu', 'backup.keepDaily', 'number', 'Giữ mỗi ngày một bản, số ngày', 7, { min: 0, max: 90 }),
   def('Sao lưu', 'backup.keepWeekly', 'number', 'Giữ mỗi tuần một bản, số tuần', 4, { min: 0, max: 52 }),
   def('Sao lưu', 'backup.keepMonthly', 'number', 'Giữ mỗi tháng một bản, số tháng', 6, { min: 0, max: 60 }),
+  def('Dọn dẹp', 'clean.signInMonths', 'number', 'Giữ lịch sử đăng nhập, số tháng', 24, { min: 6, max: 120, hint: 'Nhật ký thao tác luôn được giữ, không tự xoá' }),
+  def('Dọn dẹp', 'clean.noticeMonths', 'number', 'Giữ thông báo đã đọc, số tháng', 6, { min: 1, max: 60 }),
 ];
 
 export function readImage(v: string): { type: string; data: Buffer } | null {

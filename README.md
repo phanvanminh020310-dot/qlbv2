@@ -23,16 +23,21 @@ Cần Docker. Trong thư mục mã nguồn:
 | Việc | Lệnh |
 |---|---|
 | Cài lần đầu | `QLBS_DIA_CHI=<địa chỉ máy chủ> bash trien-khai/cai-dat.sh` |
-| Cập nhật (tự sao lưu trước, hỏng thì tự quay về) | `bash trien-khai/cap-nhat.sh` |
+| Cập nhật (sao lưu, diễn tập trên bản sao dữ liệu, hỏng thì tự quay về nguyên trạng, xong thì dọn rác) | `bash trien-khai/cap-nhat.sh` |
+| Dọn rác Docker ngay (bình thường tự chạy 03:30 mỗi đêm và sau mỗi lần cập nhật) | `bash trien-khai/don-rac.sh` |
+| Hẹn giờ dọn rác, thêm `--go` để gỡ | `bash trien-khai/hen-gio.sh` |
 | Chép dữ liệu từ phần mềm cũ cùng máy | `bash trien-khai/chuyen-tu-ban-cu.sh` |
 | Soát khuôn mặt có khớp ảnh đã lưu không | `docker compose exec app node tools/chuyen-du-lieu/soat-khuon-mat.ts` (thêm `--sua` để tính lại mẫu sai do ảnh quá lớn) |
 | Tạo tài khoản quản trị, hoặc lấy lại quyền khi quên mật khẩu | `docker compose exec app node apps/api/scripts/quan-tri.ts <tên đăng nhập>` |
 | Sao lưu ngay từ dòng lệnh | `docker compose exec app node apps/api/scripts/sao-luu.ts` |
 
-- `.env` chứa mật khẩu cơ sở dữ liệu và khoá mã hoá khuôn mặt, tự sinh khi cài, không đưa vào mã nguồn. Cất một bản ở nơi khác: mất khoá là phải chụp lại toàn bộ khuôn mặt.
+- `.env` chứa mật khẩu cơ sở dữ liệu, khoá mã hoá khuôn mặt và khoá kho sao lưu, tự sinh khi cài, không đưa vào mã nguồn. **Cất một bản ở máy khác**: mất khoá kho là không mở được bản sao lưu nào, mất khoá khuôn mặt là phải chụp lại toàn bộ.
+- `GIOI_HAN_DEM` trong `.env`: mức tối đa của bộ đệm dựng Docker, mặc định `10GB`. Bộ đệm này dùng chung cho mọi phần mềm trên máy.
 - Quét khuôn mặt bằng điện thoại cần địa chỉ HTTPS: trình duyệt không cho dùng camera ở địa chỉ http.
   Dùng Tailscale thì chạy một lần, cần mật khẩu quản trị máy: `sudo tailscale serve --bg --https=8443 http://<QLBS_DIA_CHI>:4200`, rồi đặt `TRUST_PROXY` trong `.env` đúng bằng `QLBS_DIA_CHI` (Tailscale gọi vào từ chính máy đó) và chạy `docker compose up -d app`. Gỡ bằng `sudo tailscale serve --https=8443 off`.
-- Bản sao lưu nằm trong ổ `du-lieu` của Docker. Hằng ngày phải có một bản cất ở máy khác.
+- Có hai lớp sao lưu, cùng mã hoá bằng `KHOA_SAO_LUU`: bản hằng ngày ở ổ `du-lieu` (thư mục `kho`), sao lưu liên tục ở ổ `kho`. Cả hai nằm trên cùng máy chủ nên vẫn phải có bản cất ở máy khác.
+- Mất dữ liệu mà phần mềm không mở được: xem mục Sao lưu trong [THIET-KE.md](THIET-KE.md).
+- Ổ `kho` và `du-lieu` còn mà danh sách bản sao lưu trống: phần mềm tự đọc kho để dựng lại danh sách lúc khởi động.
 - Nếu `QLBS_DIA_CHI` là địa chỉ Tailscale: sau khi khởi động lại máy, Docker có thể lên trước Tailscale nên phần mềm không mở được cổng. Khi đó chạy `docker compose up -d`.
 - Khi đã nhập liệu thật ở bản mới, thêm dòng `he_thong.da_van_hanh` vào bảng `settings`: lệnh chép từ phần mềm cũ sẽ từ chối ghi đè.
 

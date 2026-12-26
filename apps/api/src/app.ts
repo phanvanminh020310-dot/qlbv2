@@ -15,6 +15,7 @@ import { registerWear } from './asset/wear.ts';
 import { registerAuth } from './auth/plugin.ts';
 import { AuthService } from './auth/service.ts';
 import { registerBackup } from './backup/routes.ts';
+import { Cleaner } from './backup/clean.ts';
 import { Backups } from './backup/service.ts';
 import { registerClaims } from './claim/claims.ts';
 import { registerIcd } from './claim/icd.ts';
@@ -55,10 +56,12 @@ import { registerTimeMonths } from './time/months.ts';
 import { registerTimePrint } from './time/print.ts';
 import { registerTimeSetup } from './time/setup.ts';
 
-export type App = FastifyInstance & { backups: Backups };
+export type App = FastifyInstance & { backups: Backups; cleaner: Cleaner; /** Mọi đường dẫn chỉ đọc không cần tham số, để diễn tập cập nhật gọi thử. */ reads: string[] };
 const startedAt = new Date().toISOString();
 export async function buildApp(db: Db, cfg: Config, opt: { logger?: boolean; restart?: () => Promise<void> } = {}): Promise<App> {
   const app = Fastify({ logger: opt.logger ?? false, trustProxy: cfg.trustProxy, bodyLimit: 1_048_576 });
+  const reads: string[] = [];
+  app.addHook('onRoute', (r) => { if (r.url.startsWith('/api/') && !r.url.includes(':') && (r.method === 'GET' || (Array.isArray(r.method) && r.method.includes('GET')))) reads.push(r.url); });
   await app.register(cookie);
   registerCompress(app);
   await app.register(helmet, {
@@ -78,7 +81,8 @@ export async function buildApp(db: Db, cfg: Config, opt: { logger?: boolean; res
   app.get('/api/health', { config: { public: true }, logLevel: 'warn' }, async () => { await db.execute(sql`select 1`); return { ok: true, version: cfg.version, startedAt }; });
   const conf = new Settings(db), auth = new AuthService(db, cfg, conf);
   const backups = new Backups(cfg, conf, { info: (m) => app.log.info(m), error: (e, m) => app.log.error(e, m) }, opt.restart ?? (async () => undefined));
-  registerBackup(app, db, auth, backups); // đứng trước để chặn được mọi yêu cầu trong lúc phục hồi
+  const cleaner = new Cleaner(db, conf, backups, cfg.databaseUrl, cfg.dataDir);
+  registerBackup(app, db, auth, backups, cleaner); // đứng trước để chặn được mọi yêu cầu trong lúc phục hồi
   registerAuth(app, auth, cfg);
   registerSettings(app, db, conf, cfg.version);
   await seedRoles(db);
@@ -95,5 +99,5 @@ export async function buildApp(db: Db, cfg: Config, opt: { logger?: boolean; res
   if (web) await app.register(serveStatic, { root: cfg.webDist, preCompressed: true, setHeaders: (res, path) => { res.header('cache-control', /[\\/]assets[\\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache'); } });
   app.setNotFoundHandler((req, reply) => web && req.method === 'GET' && !req.url.startsWith('/api/') && !req.url.startsWith('/assets/')
     ? reply.sendFile('index.html') : reply.status(404).send({ message: 'Không tìm thấy' }));
-  return Object.assign(app as FastifyInstance, { backups });
+  return Object.assign(app as FastifyInstance, { backups, cleaner, reads });
 }

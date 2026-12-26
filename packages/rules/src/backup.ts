@@ -1,6 +1,6 @@
 /** Lịch và cách giữ bản sao lưu, mang nguyên từ phần mềm cũ. Giờ Việt Nam, không có giờ mùa hè. */
 const VN = 7 * 3_600_000, DAY = 86_400_000;
-export type BackupKind = 'tu-dong' | 'thu-cong' | 'truoc-phuc-hoi' | 'tai-len';
+export type BackupKind = 'tu-dong' | 'thu-cong' | 'truoc-phuc-hoi' | 'tai-len' | 'thoi-diem';
 export interface Kept { name: string; kind: BackupKind; at: number }
 export interface Retention { last: number; daily: number; weekly: number; monthly: number }
 
