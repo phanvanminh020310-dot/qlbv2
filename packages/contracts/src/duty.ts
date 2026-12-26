@@ -39,8 +39,10 @@ export const DutyEdited = z.object({ message: z.string(), warnings: z.array(z.st
 export const ChangeKind = z.enum(['REPLACE', 'GIVE', 'SWAP']);
 export const ChangeInput = z.object({ kind: ChangeKind, postId: id, outId: id, inId: id.nullable(), otherPostId: id.nullable(), urgent: z.boolean(), reason: need('lý do', 500) });
 export const ChangeAnswer = z.object({ action: z.enum(['accept', 'decline', 'approve', 'reject', 'cancel']), inId: id.nullable().optional(), answer: text(500).default(''), anyway: z.boolean().default(false) });
-const slot = z.object({ postId: z.number(), day: z.string(), room: z.string(), shift: z.string() });
-export const ChangeItem = z.object({ id: z.number(), kind: ChangeKind, state: z.enum(['PEER', 'REVIEW', 'DONE', 'REJECTED', 'CANCELLED']), slot, other: slot.nullable(), asker: z.string(), outId: z.number(), out: z.string(), inId: z.number().nullable(), in: z.string(), urgent: z.boolean(), reason: z.string(), answer: z.string(), at: z.string(), decidedAt: z.string().nullable(), decidedBy: z.string(), can: z.array(z.enum(['accept', 'decline', 'approve', 'reject', 'cancel'])) });
+export const Doctor = z.object({ id: z.number(), name: z.string(), unit: z.string() });
+export type Doctor = z.infer<typeof Doctor>;
+export const SlotRef = z.object({ postId: z.number(), day: z.string(), room: z.string(), shift: z.string() });
+export const ChangeItem = z.object({ id: z.number(), kind: ChangeKind, state: z.enum(['PEER', 'REVIEW', 'DONE', 'REJECTED', 'CANCELLED']), slot: SlotRef, other: SlotRef.nullable(), asker: z.string(), outId: z.number(), out: z.string(), inId: z.number().nullable(), in: z.string(), urgent: z.boolean(), reason: z.string(), answer: z.string(), at: z.string(), decidedAt: z.string().nullable(), decidedBy: z.string(), can: z.array(z.enum(['accept', 'decline', 'approve', 'reject', 'cancel'])) });
 export const ChangeQuery = z.object({ show: z.enum(['open', 'done']).default('open'), page });
 export const ChangePage = paged(ChangeItem);
 export const DutyLogItem = z.object({ id: z.number(), at: z.string(), who: z.string(), action: z.string(), summary: z.string(), reason: z.string() });
@@ -60,6 +62,7 @@ export const AwayClash = z.object({ postId: z.number(), personId: z.number(), pe
 export const NoticeItem = z.object({ id: z.number(), area: z.string(), title: z.string(), body: z.string(), link: z.string(), urgent: z.boolean(), at: z.string(), read: z.boolean() });
 export const NoticeList = z.object({ unread: z.number(), items: z.array(NoticeItem) });
 
+export type SlotRef = z.infer<typeof SlotRef>;
 export type RoomInput = z.infer<typeof RoomInput>; export type RoomItem = z.infer<typeof RoomItem>; export type ShiftInput = z.infer<typeof ShiftInput>; export type ShiftItem = z.infer<typeof ShiftItem>; export type ClosedDay = z.infer<typeof ClosedDay>;
 export type WeekItem = z.infer<typeof WeekItem>; export type DutyPostItem = z.infer<typeof DutyPostItem>; export type DutyPerson = z.infer<typeof DutyPerson>; export type DutyBoard = z.infer<typeof DutyBoard>; export type DutyEdit = z.infer<typeof DutyEdit>;
 export type ChangeInput = z.infer<typeof ChangeInput>; export type ChangeItem = z.infer<typeof ChangeItem>; export type ChangeAnswer = z.infer<typeof ChangeAnswer>; export type ChangePage = z.infer<typeof ChangePage>; export type MyDuty = z.infer<typeof MyDuty>; export type LiveRoom = z.infer<typeof LiveRoom>; export type DutyLogItem = z.infer<typeof DutyLogItem>;

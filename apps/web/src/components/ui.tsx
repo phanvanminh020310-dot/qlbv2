@@ -1,6 +1,6 @@
 import { ChevronLeft, ChevronRight, Loader2, RotateCw, Search, TriangleAlert, X } from 'lucide-react';
 import { AlertDialog } from 'radix-ui';
-import { useId, useState, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ComponentProps, type ReactNode } from 'react';
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
@@ -108,3 +108,15 @@ export function Dock({ title, note, children, onClose }: { title: string; note: 
   );
 }
 export const when = (iso: string | null) => iso ? new Date(iso).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : 'Chưa đăng nhập';
+/** Kết quả vừa làm, kèm nút làm lại như cũ. Tự ẩn, nhưng dừng lại khi đang trỏ vào. */
+export function Toast({ children, action, onAction, onClose }: { children: ReactNode; action?: string; onAction?: () => void; onClose: () => void }) {
+  const [hold, setHold] = useState(false);
+  useEffect(() => { if (hold) return; const t = setTimeout(onClose, 8_000); return () => clearTimeout(t); }, [hold, onClose, children]);
+  return <div role="status" onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)} onFocus={() => setHold(true)} onBlur={() => setHold(false)} className="fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-50 mx-auto flex w-fit max-w-xl items-center gap-2 rounded-[0.875rem] bg-thanh py-2 pr-2 pl-4 text-white shadow-2xl lg:bottom-5"><div className="min-w-0 py-1">{children}</div>{action && <Button kind="dock" onClick={onAction}>{action}</Button>}<button type="button" onClick={onClose} aria-label="Đóng thông báo" className="grid size-9 shrink-0 place-items-center rounded-md hover:bg-white/15"><X size={17} aria-hidden /></button></div>;
+}
+export function Area({ label, error, hint, ...p }: ComponentProps<'textarea'> & { label: string; error?: string; hint?: string }) {
+  const id = useId();
+  return <div><label htmlFor={id} className="mb-1.5 block font-medium">{label}</label><textarea id={id} rows={2} aria-invalid={!!error} className={cx('w-full rounded-md border bg-mat px-3 py-2', error ? 'border-gap' : 'border-vien-o')} {...p} />{(error || hint) && <p className={cx('mt-1 text-sm', error ? 'text-gap' : 'text-mo')}>{error ?? hint}</p>}</div>;
+}
+export const menuRow = 'flex min-h-11 cursor-pointer items-center gap-2.5 rounded px-2.5 outline-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 data-[highlighted]:bg-chim lg:min-h-9';
+export const menuBox = 'z-50 min-w-56 rounded-md border border-vien bg-mat p-1.5 shadow-xl';

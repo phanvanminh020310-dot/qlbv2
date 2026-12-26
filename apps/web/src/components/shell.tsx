@@ -6,6 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Branding, Me } from '@qlbs/contracts';
 import { api, brandingQuery, meQuery, queryClient } from '../lib/api.ts';
 import { locate, matches, navFor, type NavItem } from '../lib/nav.ts';
+import { NoticeBell } from './notices.tsx';
 import { cx } from './ui.tsx';
 
 type Mod = ReturnType<typeof navFor>[number];
@@ -139,6 +140,7 @@ export function Shell() {
             {mods.map((m) => <Link key={m.id} to={m.items[0]!.to} aria-current={m.id === mod?.id ? 'true' : undefined} className={cx('flex items-center border-b-[3px] px-2 pt-[3px] text-sm whitespace-nowrap xl:px-3 xl:text-base', m.id === mod?.id ? 'border-chinh font-semibold' : 'border-transparent text-mo hover:bg-mat2 hover:text-chu')}>{m.label}</Link>)}
           </nav>
           <button type="button" className={icon} aria-label="Tìm chức năng" title="Tìm chức năng (Ctrl K)" onClick={() => setFinder(true)}><Search size={20} /></button>
+          <NoticeBell />
           <div className="hidden items-center gap-1 lg:flex">
             <button type="button" className={icon} aria-label="Đổi nền sáng, tối" onClick={toggleTheme}><Moon size={19} className="dark:hidden" /><Sun size={19} className="not-dark:hidden" /></button>
             <UserMenu me={me} />

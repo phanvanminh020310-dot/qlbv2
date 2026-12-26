@@ -9,10 +9,10 @@ export interface NavModule { id: string; label: string; icon: LucideIcon; about:
 export const NAV: NavModule[] = [
   { id: 'hom-nay', label: 'Hôm nay', icon: Home, about: '', items: [{ to: '/', label: 'Hôm nay', ready: true }] },
   { id: 'lich-kham', label: 'Lịch khám', icon: CalendarDays, about: 'Bác sĩ ngồi phòng khám theo tuần, ai vắng, ai đi học', items: [
-    { to: '/lich-kham', label: 'Lịch tuần' },
-    { to: '/lich-kham/vang-mat', label: 'Vắng mặt, lịch học' },
-    { to: '/lich-kham/doi-lich', label: 'Đổi lịch' },
-    { to: '/lich-kham/phong-ca', label: 'Phòng và ca', need: ['duty.run'], setup: true }] },
+    { to: '/lich-kham', label: 'Lịch tuần', ready: true },
+    { to: '/lich-kham/vang-mat', label: 'Vắng mặt, lịch học', ready: true },
+    { to: '/lich-kham/doi-lich', label: 'Đổi lịch', ready: true },
+    { to: '/lich-kham/phong-ca', label: 'Phòng và ca', need: ['duty.run'], ready: true, setup: true }] },
   { id: 'cham-cong', label: 'Chấm công', icon: Clock, about: 'Bảng công tháng, trực, nghỉ bù, phép', items: [
     { to: '/cham-cong', label: 'Bảng công tháng', need: ['time.view', 'time.edit'] },
     { to: '/cham-cong/cua-toi', label: 'Công của tôi' },

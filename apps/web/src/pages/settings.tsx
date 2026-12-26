@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import type { SettingItem } from '@qlbs/contracts';
-import { Alert, Button, Check, Done, Failed, Field, Loading, PageHeader, buttonClass } from '../components/ui.tsx';
+import { Alert, Button, Check, Done, Failed, Field, Loading, PageHeader, Pick, buttonClass } from '../components/ui.tsx';
 import { HttpError, api, brandingQuery, refresh, settingsQuery } from '../lib/api.ts';
 import { groupBy } from '../lib/labels.ts';
 
@@ -25,6 +25,7 @@ export function SettingsPage() {
               const x = v[s.key] ?? s.value;
               if (s.type === 'boolean') return <div key={s.key} className="sm:col-span-2"><Check label={s.label} note={s.hint} checked={x === true} onChange={(e) => put(s.key, e.target.checked)} /></div>;
               if (s.type === 'image') return <div key={s.key} className="flex flex-wrap items-center gap-4 sm:col-span-2"><img src={typeof x === 'string' && x ? x : v[s.key] === '' ? '' : brand.logoUrl} alt="Logo đang dùng" className="size-20 rounded-full bg-white object-contain" /><div><label className={buttonClass('plain', 'cursor-pointer has-focus-visible:outline-2')}>Đổi logo<input type="file" accept="image/png,image/jpeg,image/webp" className="sr-only" onChange={(e) => pickLogo(e.target.files?.[0], s.key)} /></label><p className={`mt-1.5 text-sm ${err[s.key] ? 'text-gap' : 'text-mo'}`}>{err[s.key] ?? s.hint}</p></div></div>;
+              if (s.type === 'choice') return <Pick key={s.key} label={s.label} hint={s.hint} error={err[s.key]} value={String(x)} onChange={(e) => put(s.key, e.target.value)}>{s.options!.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</Pick>;
               return <Field key={s.key} label={s.label} hint={s.hint || (s.type === 'number' ? `Từ ${s.min} đến ${s.max}` : undefined)} error={err[s.key]} type={s.type === 'number' ? 'number' : s.type === 'time' ? 'time' : 'text'} min={s.type === 'number' ? s.min : undefined} max={s.type === 'number' ? s.max : undefined} value={String(x)} onChange={(e) => put(s.key, s.type === 'number' ? Number(e.target.value) : e.target.value)} />;
             })}</div>
           </section>))}

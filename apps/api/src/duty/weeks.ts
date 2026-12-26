@@ -196,7 +196,8 @@ export function registerDutyWeeks(app: FastifyInstance, db: Db, conf: Settings) 
       await record(tx, req, { area: 'duty', action: v.anyway && res.forced.length ? 'OVERRIDE' : !res.out.length ? 'ASSIGN' : !res.in.length ? 'UNASSIGN' : 'MOVE', entity: 'duty_week', entityId: id, summary: `${text.charAt(0).toUpperCase()}${text.slice(1)}${res.forced.length ? `. Vượt quy định: ${res.forced.join('; ')}` : ''}${v.reason ? `. Lý do: ${v.reason}` : ''}`, unitId: who[0]?.unitId });
       await tell(tx, x, res, me.id, v.reason); return res;
     });
-    return { message: r.in.length ? (r.out.length ? 'Đã đổi' : 'Đã xếp') : 'Đã bỏ khỏi lịch', warnings: [...r.forced, ...r.warnings] };
+    const text = editText(r);
+    return { message: text.length < 120 ? `Đã ${text}` : r.in.length ? (r.out.length ? 'Đã đổi lịch' : 'Đã xếp vào lịch') : 'Đã bỏ khỏi lịch', warnings: [...r.forced, ...r.warnings] };
   });
 
   /** Bác sĩ tự nhận ca trống, tự bỏ ca mình đã nhận. */

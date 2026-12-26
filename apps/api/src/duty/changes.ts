@@ -2,7 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import { and, count, desc, eq, inArray, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
-import { ChangeAnswer, ChangeInput, ChangeQuery, type ChangeItem, type ChangePage, type Me } from '@qlbs/contracts';
+import { ChangeAnswer, ChangeInput, ChangeQuery, type ChangeItem, type ChangePage, type Doctor, type Me } from '@qlbs/contracts';
 import { isLocked, monday } from '@qlbs/rules';
 import { record } from '../activity/log.ts';
 import { sessionOf } from '../auth/plugin.ts';
@@ -98,6 +98,8 @@ export function registerDutyChanges(app: FastifyInstance, db: Db, conf: Settings
     });
     return { message };
   });
+  /** Danh sách bác sĩ đang làm việc, để chọn người nhận ca hay người thay. */
+  app.get('/api/duty/doctors', async (): Promise<Doctor[]> => (await peopleBy(db, 'DOCTORS')).map((x) => ({ id: x.id, name: x.name, unit: x.unit })));
   /** Các ca sắp tới của một bác sĩ khác, để chọn ca muốn đổi lấy. */
   app.get('/api/duty/people/:id/posts', async (req) => {
     const id = idOf(req), rows = await db.select({ id: a.postId }).from(a).innerJoin(t.dutyPosts, eq(t.dutyPosts.id, a.postId)).innerJoin(w, eq(w.id, t.dutyPosts.weekId)).where(and(eq(a.personId, id), sql`${w.state} <> 'DRAFT'`, sql`${w.startDay} >= ${monday(new Date(Date.now() + 25_200_000).toISOString().slice(0, 10))}`));
