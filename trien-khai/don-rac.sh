@@ -9,7 +9,7 @@ cho_khoa 600
 ten=$(lay QLBS_TEN qlbs-moi) dang=$(lay QLBS_BAN) truoc=$(lay QLBS_BAN_TRUOC) gioi_han=$(lay GIOI_HAN_DEM 10GB) hong=()
 thu() { "$@" >/dev/null 2>&1 || hong+=("$*"); }
 trong() { df -Pk . | awk 'NR==2{print $4*1024}'; }
-dau=$(trong); bao "Dọn rác $(date '+%F %T')"
+dau=$(trong); bao "Dọn rác $(TZ=Asia/Ho_Chi_Minh date '+%F %T')"
 
 # 1. Bản cũ của phần mềm: chỉ giữ bản đang chạy và bản ngay trước.
 [ -n "$dang" ] && for a in "$ten" "$ten-nhan-dien"; do
