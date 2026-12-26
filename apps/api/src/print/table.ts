@@ -2,7 +2,7 @@
 import ExcelJS from 'exceljs';
 import { dmyy } from '@qlbs/rules';
 
-export interface Column { key: string; label: string; type: 'text' | 'number' | 'money' | 'date'; width: number }
+export interface Column { key: string; label: string; type: 'text' | 'number' | 'money' | 'date'; width: number; align?: 'right' }
 export type Cell = string | number | null | undefined;
 export interface TableReport { title: string; note: string; columns: Column[]; rows: Record<string, Cell>[]; total: Record<string, number> }
 export interface Letterhead { parent: string; hospital: string; place: string }
@@ -17,7 +17,7 @@ export function addTable(wb: ExcelJS.Workbook, name: string, r: TableReport, h?:
   const ws = wb.addWorksheet(name.replace(/[\\/?*[\]:]/g, ' ').slice(0, 31), { pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } }), n = r.columns.length, wide = (t: string, font: Partial<ExcelJS.Font>, align: 'left' | 'center') => { const i = ws.addRow([t]).number; if (n > 1) ws.mergeCells(i, 1, i, n); ws.getCell(i, 1).font = { name: FONT, size: 11, ...font }; ws.getCell(i, 1).alignment = { horizontal: align, wrapText: true, vertical: 'middle' }; };
   if (h) wide(h.hospital, { bold: true }, 'left'); wide(r.title, { bold: true, size: 14 }, 'center'); if (r.note) wide(r.note, { italic: true }, 'center'); ws.addRow([]);
   const top = ws.addRow(r.columns.map((c) => c.label)); top.height = 32; top.eachCell((c) => { c.font = { name: FONT, size: 11, bold: true }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } }; c.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; c.border = BORDER; });
-  const put = (v: (Cell | Date)[], bold: boolean) => { const row = ws.addRow(v); r.columns.forEach((c, i) => { const x = row.getCell(i + 1); x.font = { name: FONT, size: 11, bold }; x.border = BORDER; x.alignment = { horizontal: right(c) ? 'right' : c.type === 'date' ? 'center' : 'left', vertical: 'middle', wrapText: true }; if (right(c)) x.numFmt = Number.isInteger(Number(x.value ?? 0)) ? '#,##0' : '#,##0.00'; if (c.type === 'date') x.numFmt = 'dd/mm/yyyy'; }); };
+  const put = (v: (Cell | Date)[], bold: boolean) => { const row = ws.addRow(v); r.columns.forEach((c, i) => { const x = row.getCell(i + 1); x.font = { name: FONT, size: 11, bold }; x.border = BORDER; x.alignment = { horizontal: right(c) || c.align ? 'right' : c.type === 'date' ? 'center' : 'left', vertical: 'middle', wrapText: true }; if (right(c)) x.numFmt = Number.isInteger(Number(x.value ?? 0)) ? '#,##0' : '#,##0.00'; if (c.type === 'date') x.numFmt = 'dd/mm/yyyy'; }); };
   for (const x of r.rows) put(r.columns.map((c) => { const v = x[c.key]; return v == null || v === '' ? null : c.type === 'date' ? new Date(`${String(v)}T00:00:00Z`) : right(c) ? Number(v) : String(v); }), false);
   if (Object.keys(r.total).length) put(r.columns.map((c, i) => (c.key in r.total ? r.total[c.key]! : i ? null : 'Cộng')), true);
   r.columns.forEach((c, i) => { ws.getColumn(i + 1).width = c.width; }); ws.views = [{ state: 'frozen', ySplit: top.number }]; ws.pageSetup.printTitlesRow = `${top.number}:${top.number}`; if (r.rows.length) ws.autoFilter = { from: { row: top.number, column: 1 }, to: { row: top.number + r.rows.length, column: n } };
@@ -30,7 +30,7 @@ export const docHead = (h: Letterhead) => ({ columns: [{ width: '*', stack: [{ t
 export const dayText = (h: Letterhead, day: string) => `${h.place ? `${h.place}, ngày` : 'Ngày'} ${day.slice(8)} tháng ${day.slice(5, 7)} năm ${day.slice(0, 4)}`;
 export const signRow = (l: { title: string; name?: string }[]) => ({ columns: l.map((s) => ({ width: '*', alignment: 'center', stack: [{ text: s.title.toUpperCase(), bold: true }, { text: '(Ký, ghi rõ họ tên)', italics: true, fontSize: 10 }, { text: s.name ?? '', bold: true, margin: [0, 52, 0, 0] }] })), columnGap: 8, margin: [0, 14, 0, 0], unbreakable: true });
 export function pdfTable(r: Pick<TableReport, 'columns' | 'rows' | 'total'>, wide: number, size = 9.5) {
-  const sum = r.columns.reduce((n, c) => n + c.width, 0), at = (c: Column) => (right(c) ? 'right' : c.type === 'date' ? 'center' : 'left'), room = wide - r.columns.length * 6.5, lead = Math.max(1, r.columns.findIndex((c) => c.key in r.total));
+  const sum = r.columns.reduce((n, c) => n + c.width, 0), at = (c: Column) => (right(c) || c.align ? 'right' : c.type === 'date' ? 'center' : 'left'), room = wide - r.columns.length * 6.5, lead = Math.max(1, r.columns.findIndex((c) => c.key in r.total));
   return { fontSize: size, layout: plainLine, table: { headerRows: 1, dontBreakRows: true, widths: r.columns.map((c) => (c.width / sum) * room), body: [r.columns.map((c) => ({ text: c.label, bold: true, alignment: 'center', fillColor: '#e2e8f0' })), ...r.rows.map((x) => r.columns.map((c) => ({ text: show(c, x[c.key]), alignment: at(c) }))), ...(Object.keys(r.total).length ? [r.columns.map((c, i) => (i && i < lead ? {} : { text: c.key in r.total ? money(r.total[c.key]!) : i ? '' : 'Cộng', bold: true, alignment: i ? at(c) : lead > 1 ? 'center' : 'left', ...(i ? {} : { colSpan: lead }) }))] : [])] } };
 }
 export function tableDoc(r: TableReport, h: Letterhead, day: string, signs = ['Người lập', 'Kế toán', 'Thủ trưởng đơn vị']) {

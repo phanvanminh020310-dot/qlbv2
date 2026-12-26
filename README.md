@@ -25,6 +25,7 @@ Cần Docker. Trong thư mục mã nguồn:
 | Cài lần đầu | `QLBS_DIA_CHI=<địa chỉ máy chủ> bash trien-khai/cai-dat.sh` |
 | Cập nhật (tự sao lưu trước, hỏng thì tự quay về) | `bash trien-khai/cap-nhat.sh` |
 | Chép dữ liệu từ phần mềm cũ cùng máy | `bash trien-khai/chuyen-tu-ban-cu.sh` |
+| Soát khuôn mặt có khớp ảnh đã lưu không | `docker compose exec app node tools/chuyen-du-lieu/soat-khuon-mat.ts` (thêm `--sua` để tính lại mẫu sai do ảnh quá lớn) |
 | Tạo tài khoản quản trị, hoặc lấy lại quyền khi quên mật khẩu | `docker compose exec app node apps/api/scripts/quan-tri.ts <tên đăng nhập>` |
 | Sao lưu ngay từ dòng lệnh | `docker compose exec app node apps/api/scripts/sao-luu.ts` |
 

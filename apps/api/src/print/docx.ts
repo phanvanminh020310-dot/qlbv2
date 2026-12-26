@@ -21,8 +21,10 @@ import {
   AlignmentType,
   BorderStyle,
   Document,
+  Footer,
   LineRuleType,
   Packer,
+  PageNumber,
   PageOrientation, ShadingType,
   Paragraph,
   Table,
@@ -192,8 +194,9 @@ function convertTable(node: Rec, style: Style, width: number): Table[] {
   const layout = isRec(node.layout) ? (node.layout as Record<string, unknown>) : {};
   const num = (key: string, fallback: number) => (typeof layout[key] === 'function' ? Number((layout[key] as (i: number) => number)(0)) : fallback);
   const widths = columnWidths(Array.isArray(table.widths) ? (table.widths as unknown[]) : Array.from({ length: colCount }, () => '*'), width, tw(num('paddingLeft', 4)) + tw(num('paddingRight', 4)));
-  const line = { style: BorderStyle.SINGLE, size: Math.max(2, Math.round(num('hLineWidth', 1) * 8)), color: '000000' };
-  const borders = { top: line, bottom: line, left: line, right: line };
+  const ink = typeof layout.hLineColor === 'function' ? String((layout.hLineColor as (i: number) => string)(0)).replace('#', '') : '000000';
+  const line = { style: BorderStyle.SINGLE, size: Math.max(2, Math.round(num('hLineWidth', 1) * 8)), color: ink };
+  const bare = node.layout === 'noBorders', borders = bare ? NO_BORDERS : { top: line, bottom: line, left: line, right: line };
   const pad = { left: tw(num('paddingLeft', 4)), right: tw(num('paddingRight', 4)), top: tw(num('paddingTop', 2)), bottom: tw(num('paddingBottom', 2)) };
   const headerRows = Number(table.headerRows ?? 0);
 
@@ -226,13 +229,24 @@ function convertTable(node: Rec, style: Style, width: number): Table[] {
     return new TableRow({ tableHeader: r < headerRows, cantSplit: Boolean(table.dontBreakRows), children: cells });
   });
 
-  return [new Table({ width: { size: widths.reduce((a, b) => a + b, 0), type: WidthType.DXA }, columnWidths: widths, layout: TableLayoutType.FIXED, rows })];
+  return [new Table({ width: { size: widths.reduce((a, b) => a + b, 0), type: WidthType.DXA }, columnWidths: widths, layout: TableLayoutType.FIXED, ...(bare ? { borders: NO_BORDERS } : {}), rows })];
 }
 
 export interface PdfmakeDocxOptions {
   /** Tên font pdfmake → tên font Word, vd { TimesNewRoman: 'Times New Roman' } */
   fonts?: Record<string, string>;
   creator?: string;
+}
+
+/** Chân trang pdfmake là hàm (trang, tổng): gọi thử với hai số lạ rồi thay chúng bằng ô số trang tự tính của Word. */
+function footerOf(make: unknown, style: Style, bottom: number) {
+  if (typeof make !== 'function') return null;
+  const call = make as (p: number, n: number) => unknown, HERE = 987001, ALL = 987002, f = call(HERE, ALL); if (!isRec(f) || typeof f.text !== 'string' || !f.text) return null;
+  const s = inherit(style, f), m = margins(f.margin), one = call(1, 1), size = Math.round(s.fontSize * 2);
+  const parts = f.text.split(new RegExp(`(${HERE}|${ALL})`)).filter(Boolean).map((t) => (t === String(HERE) ? PageNumber.CURRENT : t === String(ALL) ? PageNumber.TOTAL_PAGES : t));
+  const footer = new Footer({ children: [new Paragraph({ alignment: align(s.alignment), children: [new TextRun({ font: s.font, size, bold: s.bold, italics: s.italics, children: parts })] })] });
+  // Bản một trang không đánh số thì trang đầu để trống.
+  return { footer, quietFirst: !isRec(one) || !one.text, edge: Math.max(8, bottom - m[1] - s.fontSize * 1.2) };
 }
 
 /** Dựng Word từ định nghĩa tài liệu pdfmake. */
@@ -248,7 +262,10 @@ export async function pdfmakeToDocx(doc: Rec, options: PdfmakeDocxOptions = {}):
   const contentWidth = tw((landscape ? ph : pw) - pm[0] - pm[2]);
   const info = isRec(doc.info) ? doc.info : {};
 
+  const foot = footerOf(doc.footer, style, pm[3]);
+
   const document = new Document({
+    compatibility: { version: 15 },
     creator: options.creator ?? 'QLBS',
     title: typeof info.title === 'string' ? info.title : undefined,
     styles: { default: { document: { run: { font, size: Math.round(style.fontSize * 2) }, paragraph: { spacing: { before: 0, after: 0 } } } } },
@@ -257,9 +274,11 @@ export async function pdfmakeToDocx(doc: Rec, options: PdfmakeDocxOptions = {}):
         page: {
           // Truyền kích thước KHỔ DỌC; docx tự đổi chỗ khi LANDSCAPE.
           size: { width: tw(pw), height: tw(ph), orientation: landscape ? PageOrientation.LANDSCAPE : PageOrientation.PORTRAIT },
-          margin: { left: tw(pm[0]), top: tw(pm[1]), right: tw(pm[2]), bottom: tw(pm[3]), header: 0, footer: 0 },
+          margin: { left: tw(pm[0]), top: tw(pm[1]), right: tw(pm[2]), bottom: tw(pm[3]), header: 0, footer: foot ? tw(foot.edge) : 0 },
         },
+        titlePage: foot?.quietFirst || undefined,
       },
+      footers: foot ? { default: foot.footer, ...(foot.quietFirst ? { first: new Footer({ children: [new Paragraph({ children: [] })] }) } : {}) } : undefined,
       children: ensure(convert(doc.content, style, contentWidth)),
     }],
   });

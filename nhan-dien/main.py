@@ -52,7 +52,7 @@ class Anh(BaseModel):
     image_base64: str = Field(min_length=100, max_length=8_000_000)
 
 
-CANH = 1280  # ảnh lớn hơn chỉ tốn bộ nhớ, không nhận đúng hơn
+CANH, THU = 1280, 960  # ảnh lớn hơn CANH làm bộ dò bắt nhầm chỗ không phải mặt, nên đưa về THU
 mot_luot = threading.Lock()  # máy ít nhân: làm lần lượt nhanh hơn làm chen nhau và giữ bộ nhớ ổn định
 
 
@@ -64,7 +64,7 @@ def vua(anh: str) -> str:
         return anh
     if a is None or max(a.shape[:2]) <= CANH:
         return anh
-    k = CANH / max(a.shape[:2])
+    k = THU / max(a.shape[:2])
     a = cv2.resize(a, None, fx=k, fy=k, interpolation=cv2.INTER_AREA)
     return base64.b64encode(cv2.imencode(".jpg", a, [cv2.IMWRITE_JPEG_QUALITY, 95])[1]).decode()
 
