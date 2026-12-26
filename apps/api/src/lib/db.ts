@@ -1,7 +1,10 @@
 import { sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { FastifyRequest } from 'fastify';
+import type { Db } from '../db/client.ts';
 import { AppError } from './errors.ts';
+
+export type Tx = Parameters<Parameters<Db['transaction']>[0]>[0];
 
 export function idOf(req: FastifyRequest): number {
   const n = Number((req.params as { id?: string }).id);

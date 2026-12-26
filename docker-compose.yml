@@ -26,6 +26,7 @@ services:
     depends_on: { csdl: { condition: service_healthy } }
     environment:
       DATABASE_URL: postgres://qlbs:${CSDL_MAT_KHAU}@csdl:5432/qlbs
+      KHOA_KHUON_MAT: ${KHOA_KHUON_MAT:?Chạy trien-khai/cai-dat.sh trước}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       TRUST_PROXY: ${TRUST_PROXY:-}
     ports: ["${QLBS_DIA_CHI:-127.0.0.1}:${QLBS_CONG:-4200}:4000"]

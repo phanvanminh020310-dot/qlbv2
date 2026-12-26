@@ -1,49 +1,47 @@
-/** Quy tắc phân quyền, mang nguyên từ phần mềm cũ. Hàm thuần, không đụng cơ sở dữ liệu. */
-export type Scope = 'OWN' | 'DEPT' | 'ALL';
-export const SUPER_ADMIN = 'SUPER_ADMIN';
-const RANK: Record<Scope, number> = { OWN: 1, DEPT: 2, ALL: 3 };
+/** Quy tắc phân quyền. Mỗi quyền có phạm vi riêng: rộng ở việc này không làm rộng việc khác. Hàm thuần. */
+import { PERMISSIONS, isPermission, type GrantScope, type Permission } from './permissions.ts';
 
-export const widestScope = (scopes: Scope[]): Scope =>
-  scopes.reduce<Scope>((a, b) => (RANK[b] > RANK[a] ? b : a), 'OWN');
+/** `'ALL'` toàn viện; danh sách đơn vị; danh sách rỗng là chỉ của chính mình. */
+export type Reach = 'ALL' | number[];
+export type Access = Partial<Record<Permission, Reach>>;
+export interface Grant { permissions: readonly string[]; scope: GrantScope; unitIds: number[]; expiresAt?: Date | null }
 
-const live = (expiresAt: Date | null | undefined, now: Date) => !expiresAt || expiresAt > now;
+const union = (a: Reach | undefined, b: Reach): Reach => a === 'ALL' || b === 'ALL' ? 'ALL' : [...new Set([...(a ?? []), ...b])].sort((x, y) => x - y);
+export const scopeReach = (scope: GrantScope, unitIds: number[], homeUnitId: number | null): Reach =>
+  scope === 'ALL' ? 'ALL' : scope === 'UNITS' ? [...new Set(unitIds)] : scope === 'HOME' && homeUnitId ? [homeUnitId] : [];
 
-/** Cấp thêm trước, thu hồi sau: thu hồi luôn thắng. Ngoại lệ hết hạn thì bỏ qua. */
-export function effectivePermissions(
-  base: string[], overrides: { code: string; effect: 'GRANT' | 'DENY'; expiresAt?: Date | null }[], now = new Date(),
-): string[] {
-  const out = new Set(base);
-  const active = overrides.filter((o) => live(o.expiresAt, now));
-  for (const o of active) if (o.effect === 'GRANT') out.add(o.code);
-  for (const o of active) if (o.effect === 'DENY') out.delete(o.code);
-  return [...out].sort();
+export function resolveAccess(grants: Grant[], homeUnitId: number | null, now = new Date()): Access {
+  const out: Access = {};
+  for (const g of grants) {
+    if (g.expiresAt && g.expiresAt <= now) continue;
+    const reach = scopeReach(g.scope, g.unitIds, homeUnitId);
+    for (const p of g.permissions) {
+      if (!isPermission(p)) continue;
+      if (PERMISSIONS[p].wholeOnly && reach !== 'ALL') continue;
+      out[p] = union(out[p], reach);
+    }
+  }
+  return out;
 }
+export const fullAccess = (): Access => Object.fromEntries(Object.keys(PERMISSIONS).map((p) => [p, 'ALL'])) as Access;
 
-/** Ngoại lệ phạm vi còn hạn thay hẳn phạm vi của vai trò; quản trị tối cao luôn toàn viện. */
-export function effectiveScope(input: {
-  scope: Scope; departmentIds: number[]; isSuperAdmin?: boolean;
-  override?: { scope: Scope; departmentIds?: number[] | null; expiresAt?: Date | null } | null; now?: Date;
-}): { scope: Scope; departmentIds: number[] } {
-  const base = [...new Set(input.departmentIds)];
-  if (input.isSuperAdmin) return { scope: 'ALL', departmentIds: base };
-  const o = input.override;
-  if (!o || !live(o.expiresAt, input.now ?? new Date())) return { scope: input.scope, departmentIds: base };
-  if (o.scope === 'OWN') return { scope: 'OWN', departmentIds: [] };
-  if (o.scope === 'ALL') return { scope: 'ALL', departmentIds: base };
-  const listed = [...new Set((o.departmentIds ?? []).filter((id) => Number.isInteger(id) && id > 0))];
-  return { scope: 'DEPT', departmentIds: listed.length ? listed : base };
+export const covers = (mine: Reach | undefined, want: Reach): boolean => mine === 'ALL' || (mine !== undefined && want !== 'ALL' && want.every((u) => mine.includes(u)));
+
+export interface Holder { id: number; isSuperAdmin: boolean; access: Access }
+/**
+ * Người giao quyền có thể giao việc chuyên môn mà mình không làm (tách người quản trị với người làm việc),
+ * nhưng chỉ cho đơn vị trong phạm vi mình. Quyền quản trị thì phải đang có mới giao được.
+ */
+export function grantProblem(me: Holder, give: { permissions: readonly string[]; reach: Reach; toId?: number }): string | null {
+  if (me.isSuperAdmin) return null;
+  if (give.toId === me.id) return 'Bạn không thể tự giao quyền cho chính mình. Hãy nhờ người quản trị khác.';
+  if (!covers(me.access['people.grant'], give.reach)) return 'Phạm vi này rộng hơn phạm vi bạn được giao quyền';
+  const missing = give.permissions.filter((p) => isPermission(p) && PERMISSIONS[p].guarded && !covers(me.access[p as Permission], give.reach));
+  return missing.length ? `Bạn chưa có quyền "${PERMISSIONS[missing[0] as Permission].label}" nên không giao được` : null;
 }
-
-export interface Holder { isSuperAdmin: boolean; permissions: string[]; dataScope: Scope; departmentIds: number[] }
-/** Không ai cấp được cho người khác thứ mình không có. Trả về lý do, hoặc null nếu được phép. */
-export function grantProblem(actor: Holder, give: { permissions?: string[]; scope?: Scope; departmentIds?: number[] }): string | null {
-  if (actor.isSuperAdmin) return null;
-  if ((give.permissions ?? []).some((p) => !actor.permissions.includes(p))) return 'Bạn không thể cấp quyền mà chính bạn chưa có';
-  if (give.scope && RANK[give.scope] > RANK[actor.dataScope]) return 'Bạn không thể cấp phạm vi rộng hơn phạm vi của chính bạn';
-  if (actor.dataScope !== 'ALL' && (give.departmentIds ?? []).some((d) => !actor.departmentIds.includes(d))) return 'Bạn không thể giao khoa nằm ngoài phạm vi của chính bạn';
-  return null;
+/** Đổi mật khẩu hay khoá người có quyền quản trị mà mình không có là một cách chiếm quyền. */
+export function outranks(target: Holder, me: Holder): boolean {
+  if (me.isSuperAdmin) return false;
+  if (target.isSuperAdmin) return true;
+  return Object.entries(target.access).some(([p, r]) => PERMISSIONS[p as Permission].guarded && !covers(me.access[p as Permission], r));
 }
-
-export const DUTY_STAFF_ROLE = 'NHAN_VIEN_TRUC';
-/** Danh mục có cả "Bác sĩ" và "Bác Sỹ"; đúng chức danh này thì luôn có vai trò trực khám. */
-export const isDoctor = (title: string) => ['bac si', 'bac sy'].includes(title.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim());

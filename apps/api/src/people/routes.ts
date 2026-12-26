@@ -1,0 +1,152 @@
+import type { FastifyInstance } from 'fastify';
+import { and, asc, count, desc, eq, exists, gt, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { NewPersonInput, PeopleQuery, PersonInput, type AccountState, type Me, type PeoplePage, type PersonDetail } from '@qlbs/contracts';
+import { PERMISSIONS, outranks, type Permission } from '@qlbs/rules';
+import { diff, record } from '../activity/log.ts';
+import { need, sessionOf } from '../auth/plugin.ts';
+import { hashPassword, temporaryPassword, usernameIs, type AuthService } from '../auth/service.ts';
+import type { Db } from '../db/client.ts';
+import * as t from '../db/schema/index.ts';
+import { assertFresh, idOf, pgCode, type Tx } from '../lib/db.ts';
+import { AppError, parse } from '../lib/errors.ts';
+import { can, canIn, within } from '../lib/reach.ts';
+import { has, plain, today } from '../lib/text.ts';
+import { keepOneSuper, lockPerson, moveUnit, unitNames, uniq } from './service.ts';
+
+const { people: p, accounts: a, units, catalogItems: c, personPositions: pp, grants: g, roles, faces, sessions } = t;
+const TAKEN = 'Tên đăng nhập này đã có người dùng';
+export const usernameTaken = (e: unknown): never => { if (pgCode(e) === '23505') throw new AppError(409, TAKEN, { username: TAKEN }); throw e; };
+export const stateOf = (x: { active: boolean; lockedUntil: Date | null } | null): AccountState => !x ? 'NONE' : !x.active ? 'LOCKED' : x.lockedUntil && x.lockedUntil > new Date() ? 'PAUSED' : 'OPEN';
+
+export function registerPeople(app: FastifyInstance, db: Db, auth: AuthService) {
+  /** Kiểm tra mục chọn từ danh mục; mục đang dùng từ trước thì được giữ dù danh mục đã ngừng. */
+  async function check(tx: Tx, me: Me, v: PersonInput, old: { unitId: number | null; professionId: number | null; employeeTypeId: number | null; positionIds: number[] }) {
+    const bad = (field: string, m: string) => new AppError(400, m, { [field]: m });
+    if (v.unitId !== old.unitId || v.unitId === null) {
+      if (!canIn(me, 'people.edit', v.unitId)) { const m = v.unitId ? 'Đơn vị này ngoài phạm vi của bạn' : 'Chọn đơn vị'; throw new AppError(v.unitId ? 403 : 400, m, { unitId: m }); }
+      if (v.unitId && !(await tx.select({ id: units.id }).from(units).where(and(eq(units.id, v.unitId), eq(units.active, true), isNull(units.deletedAt))).limit(1)).length) throw bad('unitId', 'Đơn vị không còn dùng');
+    }
+    const picks: [string, t.CatalogKind, (number | null)[], (number | null)[], string][] = [
+      ['professionId', 'PROFESSION', [v.professionId], [old.professionId], 'Chức danh không còn dùng'], ['employeeTypeId', 'EMPLOYEE_TYPE', [v.employeeTypeId], [old.employeeTypeId], 'Loại nhân viên không còn dùng'], ['positionIds', 'POSITION', v.positionIds, old.positionIds, 'Chức vụ không còn dùng']];
+    for (const [field, kind, now, before, m] of picks) {
+      const fresh = uniq(now.filter((x): x is number => x !== null && !before.includes(x)));
+      if (fresh.length && (await tx.select({ id: c.id }).from(c).where(and(inArray(c.id, fresh), eq(c.kind, kind), eq(c.active, true)))).length !== fresh.length) throw bad(field, m);
+    }
+  }
+  const row = (v: PersonInput) => ({ staffCode: v.staffCode, fullName: v.fullName, professionId: v.professionId, employeeTypeId: v.employeeTypeId, unitId: v.unitId, phone: v.phone, email: v.email, note: v.note, active: v.active });
+  /** Bản ghi nhật ký dùng tên thay cho mã số để người đọc hiểu được. */
+  async function readable(tx: Tx, v: Omit<ReturnType<typeof row>, never> & { positionIds: number[] }) {
+    const ids = [v.professionId, v.employeeTypeId, ...v.positionIds].filter((x): x is number => x !== null);
+    const names = new Map(ids.length ? (await tx.select({ id: c.id, n: c.name }).from(c).where(inArray(c.id, ids))).map((x) => [x.id, x.n]) : []), un = v.unitId ? (await unitNames(tx, [v.unitId])).get(v.unitId) : '';
+    return { staffCode: v.staffCode, fullName: v.fullName, profession: names.get(v.professionId ?? 0) ?? '', employeeType: names.get(v.employeeTypeId ?? 0) ?? '', unit: un ?? '', positions: uniq(v.positionIds).map((x) => names.get(x) ?? '').join(', '), phone: v.phone, email: v.email, note: v.note, working: v.active };
+  }
+  const setPositions = async (tx: Tx, id: number, ids: number[]) => { await tx.delete(pp).where(eq(pp.personId, id)); if (ids.length) await tx.insert(pp).values(uniq(ids).map((positionId) => ({ personId: id, positionId }))); };
+
+  app.get('/api/people', { preHandler: need('people.view') }, async (req): Promise<PeoplePage> => {
+    const q = parse(PeopleQuery, req.query), { me } = sessionOf(req), reach = me.access['people.view'];
+    if (q.show === 'deleted' && !can(me, 'people.edit')) throw new AppError(403, `Bạn chưa được giao quyền "${PERMISSIONS['people.edit'].label}"`);
+    const show: Record<typeof q.show, SQL | undefined> = {
+      working: eq(p.active, true), 'no-account': and(eq(p.active, true), isNull(a.personId)), locked: or(eq(a.active, false), gt(a.lockedUntil, new Date())), left: eq(p.active, false), deleted: undefined };
+    const where = and(q.show === 'deleted' ? isNotNull(p.deletedAt) : isNull(p.deletedAt), within(reach, p.unitId, { col: p.id, id: me.id }), show[q.show], q.unitId ? eq(p.unitId, q.unitId) : undefined,
+      q.roleId ? exists(db.select({ x: sql`1` }).from(g).where(and(eq(g.personId, p.id), eq(g.roleId, q.roleId)))) : undefined,
+      q.q ? or(has(p.search, q.q), sql`position(${plain(q.q)} in lower(${a.username})) > 0`, sql`fold_vi(${c.name}) like ${`%${plain(q.q).replace(/[\\%_]/g, '\\$&')}%`}`) : undefined);
+    const [[total], rows] = await Promise.all([
+      db.select({ n: count() }).from(p).leftJoin(a, eq(a.personId, p.id)).leftJoin(c, eq(c.id, p.professionId)).where(where),
+      db.select({ id: p.id, staffCode: p.staffCode, fullName: p.fullName, phone: p.phone, unitId: p.unitId, active: p.active, unitName: units.name, profession: c.name, username: a.username, accActive: a.active, lockedUntil: a.lockedUntil, last: a.lastSignInAt, hasFace: sql<boolean>`exists(select 1 from faces f where f.person_id = ${p.id})` })
+        .from(p).leftJoin(a, eq(a.personId, p.id)).leftJoin(units, eq(units.id, p.unitId)).leftJoin(c, eq(c.id, p.professionId)).where(where)
+        .orderBy(asc(units.sortOrder), asc(units.name), asc(p.fullName), asc(p.id)).limit(q.pageSize).offset((q.page - 1) * q.pageSize)]);
+    const ids = rows.map((r) => r.id);
+    const [own, pos] = ids.length ? await Promise.all([
+      db.select({ id: g.personId, n: roles.name }).from(g).innerJoin(roles, eq(roles.id, g.roleId)).where(and(inArray(g.personId, ids), or(isNull(g.expiresAt), gt(g.expiresAt, new Date())))).orderBy(asc(roles.sortOrder)),
+      db.select({ id: pp.personId, n: c.name }).from(pp).innerJoin(c, eq(c.id, pp.positionId)).where(inArray(pp.personId, ids)).orderBy(asc(c.sortOrder), asc(c.name))]) : [[], []];
+    return { total: total?.n ?? 0, page: q.page, pageSize: q.pageSize, items: rows.map((r) => ({
+      id: r.id, staffCode: r.staffCode, fullName: r.fullName, phone: r.phone, unitId: r.unitId, unitName: r.unitName ?? '', profession: r.profession ?? '', username: r.username ?? '', account: stateOf(r.username ? { active: !!r.accActive, lockedUntil: r.lockedUntil } : null),
+      hasFace: r.hasFace, active: r.active, lastSignInAt: r.last?.toISOString() ?? null, roles: own.filter((o) => o.id === r.id).map((o) => o.n), positions: pos.filter((o) => o.id === r.id).map((o) => o.n) })) };
+  });
+
+  app.get('/api/people/:id', { preHandler: need('people.view') }, async (req): Promise<PersonDetail> => {
+    const { me } = sessionOf(req), id = idOf(req);
+    const [r] = await db.select({ p, a, unitName: units.name, face: { enrolledAt: faces.enrolledAt, updatedAt: faces.updatedAt } }).from(p).leftJoin(a, eq(a.personId, p.id)).leftJoin(units, eq(units.id, p.unitId)).leftJoin(faces, eq(faces.personId, p.id)).where(and(eq(p.id, id), within(me.access['people.view'], p.unitId, { col: p.id, id: me.id }))).limit(1);
+    if (!r || (r.p.deletedAt && !can(me, 'people.edit'))) throw new AppError(404, 'Không tìm thấy người này trong phạm vi của bạn');
+    const by = db.$with('by').as(db.select({ bid: sql<number>`${p.id}`.as('bid'), bname: sql<string>`${p.fullName}`.as('bname') }).from(p));
+    const [pos, gr, [ses], history, holder] = await Promise.all([
+      db.select({ id: pp.positionId }).from(pp).where(eq(pp.personId, id)),
+      db.with(by).select({ g, role: roles.name, by: by.bname }).from(g).leftJoin(roles, eq(roles.id, g.roleId)).leftJoin(by, eq(by.bid, g.grantedBy)).where(eq(g.personId, id)).orderBy(asc(roles.sortOrder), asc(g.id)),
+      db.select({ n: count() }).from(sessions).where(and(eq(sessions.personId, id), gt(sessions.expiresAt, new Date()))),
+      db.select({ name: units.name, from: t.personUnits.fromDay }).from(t.personUnits).innerJoin(units, eq(units.id, t.personUnits.unitId)).where(eq(t.personUnits.personId, id)).orderBy(desc(t.personUnits.fromDay)),
+      auth.holder(id)]);
+    const names = await unitNames(db, gr.flatMap((x) => x.g.unitIds)), x = r.p, reachable = (k: Permission) => canIn(me, k, x.unitId) && (id === me.id || !outranks(holder, me));
+    return {
+      id, staffCode: x.staffCode, fullName: x.fullName, professionId: x.professionId, employeeTypeId: x.employeeTypeId, unitId: x.unitId, unitName: r.unitName ?? '', positionIds: uniq(pos.map((y) => y.id)), phone: x.phone, email: x.email, note: x.note,
+      active: x.active, deleted: !!x.deletedAt, createdAt: x.createdAt.toISOString(), updatedAt: x.updatedAt.toISOString(),
+      account: r.a && { username: r.a.username, state: stateOf(r.a), lockedUntil: stateOf(r.a) === 'PAUSED' ? r.a.lockedUntil!.toISOString() : null, lastSignInAt: r.a.lastSignInAt?.toISOString() ?? null, sessions: ses?.n ?? 0, passwordChange: r.a.passwordChange },
+      isSuperAdmin: holder.isSuperAdmin, access: holder.access, face: r.face?.enrolledAt ? { enrolledAt: r.face.enrolledAt.toISOString(), updatedAt: r.face.updatedAt.toISOString() } : null, units: history,
+      grants: gr.map(({ g: y, role, by: who }) => ({ id: y.id, roleId: y.roleId, permission: y.permission, name: role ?? PERMISSIONS[y.permission as Permission]?.label ?? y.permission!, scope: y.scope, unitIds: y.unitIds, units: y.unitIds.map((u) => names.get(u) ?? `#${u}`), expiresAt: y.expiresAt?.toISOString() ?? null, expired: !!y.expiresAt && y.expiresAt <= new Date(), reason: y.reason, grantedBy: who ?? '', createdAt: y.createdAt.toISOString() })),
+      canEdit: reachable('people.edit'), canAccount: reachable('people.account'), canGrant: reachable('people.grant') && (me.isSuperAdmin || id !== me.id), canFace: canIn(me, 'face.manage', x.unitId),
+    };
+  });
+
+  app.post('/api/people', { preHandler: need('people.edit') }, async (req, reply) => {
+    const { me } = sessionOf(req), v = parse(NewPersonInput, req.body), password = v.username ? temporaryPassword() : undefined, passwordHash = password && await hashPassword(password);
+    const id = await db.transaction(async (tx) => {
+      await check(tx, me, v, { unitId: null, professionId: null, employeeTypeId: null, positionIds: [] });
+      if (v.username && !canIn(me, 'people.account', v.unitId)) throw new AppError(403, 'Bạn chưa được giao quyền mở tài khoản', { username: 'Bạn chưa được giao quyền mở tài khoản' });
+      if (v.username && (await tx.select({ id: a.personId }).from(a).where(usernameIs(v.username)).limit(1)).length) throw new AppError(409, TAKEN, { username: TAKEN });
+      const [n] = await tx.insert(p).values(row(v)).returning({ id: p.id });
+      await setPositions(tx, n!.id, v.positionIds);
+      if (v.unitId) await tx.insert(t.personUnits).values({ personId: n!.id, unitId: v.unitId, fromDay: v.unitFrom ?? today(), createdBy: me.id });
+      if (passwordHash) await tx.insert(a).values({ personId: n!.id, username: v.username!, passwordHash, passwordChange: 'REQUIRED' });
+      await record(tx, req, { area: 'people', action: 'CREATE', entity: 'person', entityId: n!.id, summary: `Thêm ${v.fullName}${v.username ? `, mở tài khoản ${v.username}` : ''}`, after: await readable(tx, { ...row(v), positionIds: v.positionIds }), unitId: v.unitId });
+      return n!.id;
+    }).catch(usernameTaken);
+    return reply.status(201).send({ id, message: `Đã thêm ${v.fullName}`, temporaryPassword: password });
+  });
+
+  app.put('/api/people/:id', { preHandler: need('people.edit') }, async (req) => {
+    const { me } = sessionOf(req), id = idOf(req), v = parse(PersonInput, req.body);
+    await db.transaction(async (tx) => {
+      const { p: old, holder } = await lockPerson(tx, auth, me, id, 'people.edit');
+      assertFresh(old, v.updatedAt);
+      const positionIds = uniq((await tx.select({ id: pp.positionId }).from(pp).where(eq(pp.personId, id))).map((x) => x.id));
+      if (v.unitId !== old.unitId || v.professionId !== old.professionId || positionIds.join() !== uniq(v.positionIds).join() || v.employeeTypeId !== old.employeeTypeId) await check(tx, me, v, { ...old, positionIds });
+      // Vai trò "khoa mình" đi theo khoa, nên tự chuyển khoa cũng là tự mở rộng quyền.
+      if (id === me.id && !me.isSuperAdmin && v.unitId !== old.unitId) throw new AppError(403, 'Bạn không thể tự đổi đơn vị của mình. Hãy nhờ người quản trị khác.');
+      if (id === me.id && !v.active) throw new AppError(400, 'Bạn không thể tự đánh dấu mình đã nghỉ việc');
+      const d = diff(await readable(tx, { ...old, positionIds }), await readable(tx, { ...row(v), positionIds: v.positionIds })); if (!d.changed) return;
+      if (holder.isSuperAdmin && old.active && !v.active) await keepOneSuper(tx, id);
+      if (v.unitId && v.unitId !== old.unitId) await moveUnit(tx, id, me.id, old.unitId, v.unitId, v.unitFrom ?? today());
+      await tx.update(p).set({ ...row(v), updatedAt: new Date() }).where(eq(p.id, id));
+      await setPositions(tx, id, v.positionIds);
+      if (old.active && !v.active) await tx.delete(sessions).where(eq(sessions.personId, id));
+      await record(tx, req, { area: 'people', action: 'UPDATE', entity: 'person', entityId: id, summary: `Sửa hồ sơ ${v.fullName}`, before: d.before, after: d.after, unitId: v.unitId });
+    });
+    return { id, message: `Đã lưu ${v.fullName}` };
+  });
+
+  // Xoá là ẩn hồ sơ và gỡ tài khoản; lịch, công, chứng từ cũ vẫn giữ tên người đó.
+  app.delete('/api/people/:id', { preHandler: need('people.edit') }, async (req) => {
+    const { me } = sessionOf(req), id = idOf(req);
+    if (id === me.id) throw new AppError(400, 'Bạn không thể tự xoá hồ sơ của mình');
+    const name = await db.transaction(async (tx) => {
+      const { p: old, holder } = await lockPerson(tx, auth, me, id, 'people.edit');
+      if (holder.isSuperAdmin) await keepOneSuper(tx, id);
+      const [acc] = await tx.delete(a).where(eq(a.personId, id)).returning({ u: a.username });
+      await tx.delete(g).where(eq(g.personId, id));
+      await tx.update(p).set({ active: false, deletedAt: new Date(), updatedAt: new Date() }).where(eq(p.id, id));
+      await record(tx, req, { area: 'people', action: 'DELETE', entity: 'person', entityId: id, summary: `Xoá hồ sơ ${old.fullName}${acc ? `, gỡ tài khoản ${acc.u}` : ''}`, before: { roles: holder.roles }, unitId: old.unitId });
+      return old.fullName;
+    });
+    return { id, message: `Đã xoá ${name}` };
+  });
+  app.post('/api/people/:id/restore', { preHandler: need('people.edit') }, async (req) => {
+    const { me } = sessionOf(req), id = idOf(req);
+    const name = await db.transaction(async (tx) => {
+      const { p: old } = await lockPerson(tx, auth, me, id, 'people.edit', { deleted: true });
+      if (!old.deletedAt) throw new AppError(400, 'Hồ sơ này chưa bị xoá');
+      await tx.update(p).set({ active: true, deletedAt: null, updatedAt: new Date() }).where(eq(p.id, id));
+      await record(tx, req, { area: 'people', action: 'RESTORE', entity: 'person', entityId: id, summary: `Phục hồi hồ sơ ${old.fullName}`, unitId: old.unitId });
+      return old.fullName;
+    });
+    return { id, message: `Đã phục hồi ${name}. Hãy mở tài khoản mới nếu cần.` };
+  });
+}

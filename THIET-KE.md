@@ -82,13 +82,13 @@ Khoá chính số nguyên; bảng ghi liên tục dùng bigint. Người giữ m
 Công cụ chuyển phải đếm và so từng bảng nguồn; dòng nào không mang phải nêu lý do. Không im lặng bỏ dòng.
 
 ## 5. Vai trò
-Mỗi người đi làm đều là **Nhân viên**, không phải giao. Chỉ giao thêm khi có việc thêm.
+Ai cũng có sẵn phần việc của **Nhân viên**; người có chức danh bác sĩ có thêm phần việc của **Bác sĩ**. Cả hai không phải giao. Chỉ giao thêm 10 vai trò còn lại khi có việc thêm.
 Phạm vi (khoa mình, một số khoa, toàn viện) chọn lúc giao và chỉ áp dụng cho vai trò đó.
 
 | Vai trò | Làm được | Thay cho vai trò cũ |
 |---|---|---|
 | Nhân viên (tự có) | Xem lịch khám, công của mình, lập và ký phiếu sửa hồ sơ, việc được giao, xin nghỉ | NHAP_LIEU, NHAN_VIEN_TRUC |
-| Bác sĩ | Sửa lỗi BHYT của mình | BHYT_BS |
+| Bác sĩ (tự có theo chức danh) | Vào danh sách xếp khám, sửa lỗi BHYT của mình | BHYT_BS |
 | Xếp lịch khám | Xếp người, khai lịch học và vắng | NGUOI_XEP_LICH_TRUC_KHOA, DANG_KY_LICH_HOC |
 | Thư ký khoa | Chấm công, vắng mặt, báo cáo tuần, quân số | NHAP_CHAM_CONG, DIEU_PHOI_CHAM_CONG, NHAP_BAO_CAO |
 | Trưởng khoa | Xem mọi thứ của khoa, giao việc, đề nghị tài sản | TRUONG_KHOA, QUAN_LY_CONG_VIEC |

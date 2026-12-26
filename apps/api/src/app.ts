@@ -4,18 +4,21 @@ import helmet from '@fastify/helmet';
 import serveStatic from '@fastify/static';
 import { sql } from 'drizzle-orm';
 import Fastify, { type FastifyInstance } from 'fastify';
+import { registerActivity } from './activity/routes.ts';
 import { registerAuth } from './auth/plugin.ts';
 import { AuthService } from './auth/service.ts';
-import { registerAudit } from './audit/routes.ts';
 import { registerBackup } from './backup/routes.ts';
 import { Backups } from './backup/service.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db/client.ts';
 import { AppError } from './lib/errors.ts';
 import { registerCatalogs } from './org/catalogs.ts';
-import { registerDepartments } from './org/departments.ts';
-import { registerRoles } from './org/roles.ts';
-import { registerUsers } from './org/users.ts';
+import { registerRoles, seedRoles } from './org/roles.ts';
+import { registerUnits } from './org/units.ts';
+import { registerAccounts } from './people/account.ts';
+import { registerFaces } from './people/faces.ts';
+import { registerPeople } from './people/routes.ts';
+import { FaceVault } from './people/vault.ts';
 import { registerSettings } from './settings/routes.ts';
 import { Settings } from './settings/service.ts';
 
@@ -42,7 +45,9 @@ export async function buildApp(db: Db, cfg: Config, opt: { logger?: boolean; res
   registerBackup(app, db, auth, backups); // đứng trước để chặn được mọi yêu cầu trong lúc phục hồi
   registerAuth(app, auth, cfg);
   registerSettings(app, db, conf, cfg.version);
-  registerUsers(app, db, auth); registerRoles(app, db); registerDepartments(app, db); registerCatalogs(app, db); registerAudit(app, db);
+  await seedRoles(db);
+  registerPeople(app, db, auth); registerAccounts(app, db, auth); registerFaces(app, db, new FaceVault(cfg.faceKey));
+  registerRoles(app, db); registerUnits(app, db); registerCatalogs(app, db); registerActivity(app, db);
 
   const web = existsSync(cfg.webDist);
   if (web) await app.register(serveStatic, { root: cfg.webDist, setHeaders: (res, path) => { res.header('cache-control', /[\\/]assets[\\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache'); } });

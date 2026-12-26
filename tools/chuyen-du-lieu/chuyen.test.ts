@@ -1,45 +1,72 @@
+import { createCipheriv } from 'node:crypto';
+import { resolve } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
+import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
-import { resolve } from 'node:path';
 import { afterAll, beforeAll, expect, it } from 'vitest';
+import { DEFAULT_ROLES } from '../../packages/rules/src/index.ts';
+import { FaceVault, unpackVector } from '../../apps/api/src/people/vault.ts';
 import { chuyen, type Khach } from './chuyen.ts';
+import { khoaCu } from './khuon-mat.ts';
+import { DOI_VAI_TRO } from './quyen.ts';
 
-const moBang = async () => {
-  const p = await PGlite.create({ parsers: { 1184: (v: string) => v } });
-  await migrate(drizzle(p), { migrationsFolder: resolve(import.meta.dirname, '../../apps/api/drizzle') });
-  return p;
-};
-let cu: PGlite, moi: PGlite;
+const ketCu = khoaCu('khoa-cu'), ket = new FaceVault('khoa-moi-du-dai-de-thu-nghiem-1234567890'), vec = Array.from({ length: 512 }, (_, i) => Math.cos(i) / 9), anh = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff]), Buffer.from('anh thu')]);
+const maHoaCu = (v: number[]) => { const iv = Buffer.alloc(12, 7), c = createCipheriv('aes-256-gcm', ketCu, iv), d = Buffer.concat([c.update(JSON.stringify(v), 'utf8'), c.final()]); return [iv, c.getAuthTag(), d].map((x) => x.toString('hex')).join(':'); };
+const at = 'created_at timestamptz not null default now()', up = `${at}, updated_at timestamptz not null default now()`, dm = `(id serial primary key, code text, name text, sort_order int default 0, active boolean default true, note text default '', ${up})`;
+const parsers = { 1082: (v: string) => v, 1184: (v: string) => v };
+let cu: PGlite, moi: PGlite; const chay = (ghiDe = false) => chuyen(cu as Khach, moi as Khach, { ketCu, ket, ghiDe });
 beforeAll(async () => {
-  [cu, moi] = await Promise.all([moBang(), moBang()]);
-  await cu.exec(`alter table users add column cot_cu text default 'x';
-    insert into departments(id,code,name) values (7,'NOI','Khoa Nội');
-    insert into users(id,username,password_hash,full_name,department_id,created_at) values (41,'a','$2b$x','Trần Quốc Bảo',7,'2026-01-02 03:04:05.123456+07'),(42,'b','$2b$y','Đỗ ''Lan'' Anh',null,now());
-    insert into roles(id,code,name,data_scope) values (3,'TK','Trưởng khoa','DEPT'); insert into user_roles(user_id,role_id) values (41,3);
-    insert into user_scope_overrides(user_id,scope,department_ids) values (41,'DEPT','[7]');
-    insert into settings(key,value) values ('hospital.name','"BỆNH VIỆN THỬ"'),('smtp.password','"bi-mat"');`);
+  [cu, moi] = await Promise.all([PGlite.create({ parsers }), PGlite.create({ parsers, extensions: { pg_trgm } })]);
+  await Promise.all([migrate(drizzle(moi), { migrationsFolder: resolve(import.meta.dirname, '../../apps/api/drizzle') }), cu.exec(`
+    create table departments (id serial primary key, code text, name text, short_name text default '', kind text default 'KHOA', parent_id int, head_name text default '', phone text default '', email text default '', note text default '', sort_order int default 0, active boolean default true, ${up}, deleted_at timestamptz);
+    create table job_titles ${dm}; create table management_positions ${dm}; create table employee_types ${dm};
+    create table users (id serial primary key, username text, password_hash text, full_name text, title text default '', email text default '', phone text default '', department_id int, must_change_password boolean default false, last_login_at timestamptz, active boolean default true, note text default '', ${up}, deleted_at timestamptz, telegram_chat_id text, manv text default '', task_digest_enabled boolean default true, employee_type_id int);
+    create table duty_attendance_department_assignments (id serial, user_id int, department_id int, effective_from date, created_by int, ${at}); create table user_management_positions (user_id int, management_position_id int);
+    create table login_logs (id serial, user_id int, username text, success boolean, reason text default '', ip text default '', user_agent text default '', ${at});
+    create table audit_logs (id serial, user_id int, username text default '', full_name text default '', action text, module text, entity text default '', entity_id text default '', description text default '', before_data jsonb, after_data jsonb, department_id int, ip text default '', user_agent text default '', ${at});
+    create table settings (key text primary key, value jsonb, updated_by int, updated_at timestamptz not null default now());
+    create table roles (id serial primary key, code text, data_scope text, active boolean default true); create table permissions (id serial primary key, code text); create table role_permissions (role_id int, permission_id int); create table user_roles (user_id int, role_id int);
+    create table user_department_scopes (user_id int, department_id int); create table user_permission_overrides (id serial); create table user_scope_overrides (id serial);
+    create table user_biometrics (user_id int, face_descriptor text, avatar_data text, sample_count int default 3, enrolled_at timestamptz default now(), updated_at timestamptz default now());
+    insert into departments(id, code, name, parent_id) values (7, 'NOI', 'Khoa Nội', 9), (9, 'BV', 'Bệnh viện', null), (8, 'NGOAI', 'Khoa Ngoại', 9);
+    insert into job_titles(id, code, name) values (8, 'BS', 'Bác Sỹ'), (6, 'KTV', 'KTV GMHS'); insert into management_positions(id, code, name) values (1, 'GD', 'Giám đốc'); insert into employee_types(id, code, name) values (1, 'SQ', 'Sỹ quan');
+    insert into users(id, username, password_hash, full_name, title, department_id, created_at, must_change_password, employee_type_id) values (41, 'a', '$2b$x', 'Trần Quốc Bảo', 'bác sỹ', 7, '2026-01-02 03:04:05.123456+07', true, 1), (42, 'b', '$2b$y', 'Đỗ ''Lan'' Anh', 'KTV', 7, now(), false, null), (43, 'c', 'h', 'Lý Diệp', 'Chức lạ', 8, now(), false, null), (45, 'd', 'h', 'Hồ Sơn', '', 8, now(), false, null);
+    insert into users(id, username, password_hash, full_name, title, deleted_at, active) values (44, 'a', 'h', 'Đã Xoá', '', now(), false);
+    insert into duty_attendance_department_assignments(user_id, department_id, effective_from) values (41, 7, '1900-01-01'); insert into user_management_positions values (41, 1);
+    insert into audit_logs(user_id, username, action, module, entity, entity_id, description, before_data) values (41, 'a', 'UPDATE', 'ADMIN', 'user', '42', 'Sửa hồ sơ Đỗ Lan Anh', '{"x": 1}'); insert into login_logs(user_id, username, success) values (41, 'a', true);
+    insert into settings(key, value) values ('hospital.name', '"BỆNH VIỆN THỬ"'), ('smtp.password', '"bi-mat"');
+    insert into roles(id, code, data_scope) values (1, 'NGUOI_XEP_LICH_TRUC_KHOA', 'DEPT'), (2, 'BHYT_BS', 'OWN'), (3, 'DIEU_PHOI_CHAM_CONG', 'ALL'), (4, 'QUAN_LY_CONG_VIEC', 'DEPT'); insert into permissions(id, code) values (1, 'duty.manage'), (2, 'bhyt.doctor'), (3, 'duty-attendance.update'), (4, 'task.manage');
+    insert into role_permissions values (1, 1), (2, 2), (3, 3), (4, 4); insert into user_roles values (41, 1), (41, 2), (41, 3), (42, 2), (43, 1), (45, 4); insert into user_department_scopes values (43, 7);`)]);
+  await cu.query('insert into user_biometrics(user_id, face_descriptor, avatar_data) values ($1, $2, $3), (44, $2, $3)', [42, maHoaCu(vec), `data:image/jpeg;base64,${anh.toString('base64')}`]);
 });
-afterAll(() => Promise.all([cu.close(), moi.close()]));
+afterAll(() => Promise.all([cu?.close(), moi?.close()]));
 
-it('chép đủ, giữ mã số, micro giây và nội dung; chạy lại không nhân đôi', async () => {
-  for (let i = 0; i < 2; i++) {
-    const kq = await chuyen(cu as Khach, moi as Khach);
-    expect(kq.every((k) => k.khop)).toBe(true); expect(kq.find((k) => k.bang === 'users')).toMatchObject({ cu: 2, moi: 2, cotBoLai: ['cot_cu'] });
-  }
-  expect((await moi.query(`select id, password_hash, to_char(created_at at time zone 'UTC','US') us from users order by id`)).rows[0]).toEqual({ id: 41, password_hash: '$2b$x', us: '123456' });
-  expect((await moi.query(`insert into users(username,password_hash,full_name) values ('c','h','C') returning id`)).rows).toEqual([{ id: 43 }]);
+it('chuyển đủ, giữ mã số, micro giây và nội dung; chạy lại không nhân đôi', async () => {
+  for (let i = 0; i < 2; i++) { const kq = await chay(); expect(kq.bang.every((k) => k.khop)).toBe(true); expect(kq.bang.find((k) => k.bang === 'people')).toMatchObject({ cu: 5, moi: 5 }); }
+  expect((await moi.query(`select p.id, a.password_hash, a.password_change, to_char(p.created_at at time zone 'UTC', 'US') us, c.name, c.flags, e.name loai from people p join accounts a on a.person_id = p.id left join catalog_items c on c.id = p.profession_id left join catalog_items e on e.id = p.employee_type_id where p.id = 41`)).rows).toEqual([{ id: 41, password_hash: '$2b$x', password_change: 'ADVISED', us: '123456', name: 'Bác Sỹ', flags: { doctor: true }, loai: 'Sỹ quan' }]);
+  expect((await moi.query('select p.id, c.name, c.active from people p left join catalog_items c on c.id = p.profession_id where p.id > 41 order by p.id')).rows).toEqual([{ id: 42, name: 'KTV GMHS', active: true }, { id: 43, name: 'Chức lạ', active: false }, { id: 44, name: null, active: null }, { id: 45, name: null, active: null }]);
+  expect((await moi.query('select person_id from accounts order by 1')).rows.map((r) => (r as { person_id: number }).person_id)).toEqual([41, 42, 43, 45]);
+  expect((await moi.query(`select area, entity, entity_id, actor_name, before from activities where search like '%do lan anh%'`)).rows).toEqual([{ area: 'people', entity: 'person', entity_id: '42', actor_name: 'a', before: { x: 1 } }]);
+  expect((await moi.query(`insert into people(full_name) values ('C') returning id`)).rows).toEqual([{ id: 46 }]); await moi.query('delete from people where id = 46');
 });
-it('không mang cấu hình bí mật sang', async () =>
-  expect((await moi.query('select key from settings')).rows).toEqual([{ key: 'hospital.name' }]));
-it('lỗi giữa chừng thì bản mới giữ nguyên, bản cũ không bị ghi', async () => {
-  await moi.exec(`alter table user_roles add constraint chan check (user_id < 0) not valid`);
-  await expect(chuyen(cu as Khach, moi as Khach)).rejects.toThrow();
-  expect((await moi.query('select count(*)::int n from users')).rows).toEqual([{ n: 3 }]);
-  await moi.exec('alter table user_roles drop constraint chan');
-  await expect(cu.query('select count(*)::int n from users')).resolves.toMatchObject({ rows: [{ n: 2 }] });
+it('đổi vai trò: không ai thiếu việc, phạm vi theo từng việc, thêm khoa phụ trách thì theo', async () => {
+  const { soQuyen, giao } = await chay(); expect(giao).toBe(7); expect(soQuyen.filter((s) => s.thieu.length)).toEqual([]); expect(soQuyen.find((s) => s.nguoi === 41)!.rong).toEqual(['Xếp người vào lịch khám']);
+  const g = (await moi.query(`select g.person_id p, coalesce(r.code, g.permission) x, g.scope s, g.unit_ids u from grants g left join roles r on r.id = g.role_id order by 1, 2`)).rows;
+  expect(g).toEqual([{ p: 41, x: 'XEP_LICH', s: 'HOME', u: [] }, { p: 41, x: 'duty.arrange', s: 'ALL', u: [] }, { p: 41, x: 'time.edit', s: 'ALL', u: [] }, { p: 41, x: 'time.view', s: 'ALL', u: [] }, { p: 42, x: 'claim.fix', s: 'SELF', u: [] }, { p: 43, x: 'XEP_LICH', s: 'UNITS', u: [7, 8] }, { p: 45, x: 'task.assign', s: 'HOME', u: [] }]);
+  const co = new Set(DEFAULT_ROLES.map((r) => r.code)); for (const x of Object.values(DOI_VAI_TRO).flat()) if (x.vaiTro) expect(co.has(x.vaiTro)).toBe(true);
 });
-it('bản mới đã dùng thật thì từ chối ghi đè', async () => {
-  await moi.exec(`insert into settings(key,value) values ('he_thong.da_van_hanh','true')`);
-  await expect(chuyen(cu as Khach, moi as Khach)).rejects.toThrow(/đã dùng thật/);
+it('khuôn mặt mở được bằng khoá mới, đúng người, bỏ người đã xoá; sai khoá cũ thì dừng và giữ nguyên', async () => {
+  const { khuonMat } = await chay(); expect(khuonMat).toMatchObject({ cu: 1, moi: 1 });
+  const [f] = (await moi.query('select * from faces')).rows as { person_id: number; photo: Uint8Array; vector: Uint8Array; samples: number }[]; expect(f).toMatchObject({ person_id: 42, samples: 3 });
+  expect(ket.open(Buffer.from(f!.photo), 42, 'photo').equals(anh)).toBe(true); expect(unpackVector(ket.open(Buffer.from(f!.vector), 42, 'vector'))[5]).toBeCloseTo(vec[5]!, 6);
+  await expect(chuyen(cu as Khach, moi as Khach, { ketCu: khoaCu('sai'), ket })).rejects.toThrow(/Không mang được 1\/1/); expect((await moi.query('select count(*)::int n from faces')).rows).toEqual([{ n: 1 }]);
+});
+it('không mang cấu hình bí mật sang; vai trò cũ lạ thì dừng, không đoán', async () => {
+  expect((await moi.query('select key from settings')).rows).toEqual([{ key: 'hospital.name' }]);
+  await cu.exec(`insert into roles(id, code, data_scope) values (9, 'LA', 'ALL'); insert into user_roles values (45, 9)`); await expect(chay()).rejects.toThrow(/LA/); await cu.exec('delete from user_roles where role_id = 9');
+});
+it('bản mới đã có người thao tác thì phải xác nhận; đã dùng thật thì từ chối hẳn', async () => {
+  await moi.exec(`insert into activities(actor_id, area, action) values (41, 'people', 'UPDATE')`); await expect(chay()).rejects.toThrow(/1 thao tác/); expect((await chay(true)).bang.every((b) => b.khop)).toBe(true);
+  await moi.exec(`insert into settings(key, value) values ('he_thong.da_van_hanh', 'true')`); await expect(chay(true)).rejects.toThrow(/đã dùng thật/);
 });

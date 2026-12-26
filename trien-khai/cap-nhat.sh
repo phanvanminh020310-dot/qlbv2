@@ -2,6 +2,7 @@
 # Cập nhật: sao lưu và phục hồi thử trước, dựng bản mới, bật lên; bản mới không khoẻ thì tự quay về bản cũ.
 source "$(dirname "$0")/chung.sh"
 [ -f .env ] || loi "Chưa cài đặt. Chạy trien-khai/cai-dat.sh"
+du_khoa_khuon_mat
 cu=$(sed -n 's/^QLBS_BAN=//p' .env); moi=${1:-$(date +%Y%m%d-%H%M%S)}
 [ "$cu" != "$moi" ] || loi "Bản $moi đang chạy rồi"
 dat() { sed -i "s/^QLBS_BAN=.*/QLBS_BAN=$1/" .env; }

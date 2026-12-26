@@ -14,6 +14,7 @@ ENV
   )
   bao "Đã tạo .env với mật khẩu cơ sở dữ liệu ngẫu nhiên"
 fi
+du_khoa_khuon_mat
 bao "Dựng phần mềm"; docker compose build
 bao "Bật phần mềm"; docker compose up -d
 doi_khoe || { docker compose logs --tail 40 app; loi "Phần mềm chưa chạy được, xem nhật ký ở trên"; }

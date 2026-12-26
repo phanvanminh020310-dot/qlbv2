@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest, preHandlerAsyncHookHandler } from 'fastify';
 import { ChangePasswordInput, LoginInput } from '@qlbs/contracts';
-import { writeAudit } from '../audit/log.ts';
+import { PERMISSIONS, type Permission } from '@qlbs/rules';
+import { record } from '../activity/log.ts';
 import type { Config } from '../config.ts';
 import { AppError, parse } from '../lib/errors.ts';
 import type { AuthService, Session } from './service.ts';
@@ -11,12 +12,12 @@ declare module 'fastify' {
 }
 export const COOKIE = 'qlbs_phien';
 export const sessionOf = (req: FastifyRequest): Session => { if (!req.session) throw new AppError(401, 'Bạn chưa đăng nhập'); return req.session; };
-const client = (req: FastifyRequest) => ({ ip: req.ip, userAgent: req.headers['user-agent'] ?? '' });
+const client = (req: FastifyRequest) => ({ ip: req.ip, device: req.headers['user-agent'] ?? '' });
 
 /** Có một trong các quyền là được vào. */
-export const need = (...codes: string[]): preHandlerAsyncHookHandler => async (req) => {
+export const need = (...codes: Permission[]): preHandlerAsyncHookHandler => async (req) => {
   const { me } = sessionOf(req);
-  if (!me.isSuperAdmin && !codes.some((c) => me.permissions.includes(c))) throw new AppError(403, 'Bạn chưa được cấp quyền dùng chức năng này');
+  if (!codes.some((c) => me.access[c] !== undefined)) throw new AppError(403, `Bạn chưa được giao quyền "${PERMISSIONS[codes[0]!].label}"`);
 };
 
 export function registerAuth(app: FastifyInstance, auth: AuthService, cfg: Config) {
@@ -46,5 +47,5 @@ export function registerAuth(app: FastifyInstance, auth: AuthService, cfg: Confi
   app.post('/api/auth/logout', async (req, reply) => { await auth.logout(sessionOf(req).id); reply.clearCookie(COOKIE, cookie); return { ok: true }; });
   app.get('/api/auth/sessions', async (req) => { const s = sessionOf(req); return auth.sessions(s.me.id, s.id); });
   app.post('/api/auth/logout-others', async (req) => { const s = sessionOf(req); await auth.logoutOthers(s.me.id, s.id); return { ok: true }; });
-  app.post('/api/auth/password', async (req) => { const s = sessionOf(req); await auth.changePassword(s.me.id, s.id, parse(ChangePasswordInput, req.body), (tx) => writeAudit(tx, req, { action: 'UPDATE', module: 'AUTH', entity: 'user', entityId: s.me.id, description: 'Đổi mật khẩu của mình' })); return { ok: true }; });
+  app.post('/api/auth/password', async (req) => { const s = sessionOf(req); await auth.changePassword(s.me.id, s.id, parse(ChangePasswordInput, req.body), (tx) => record(tx, req, { area: 'account', action: 'CHANGE_PASSWORD', entity: 'person', entityId: s.me.id, summary: 'Đổi mật khẩu của mình' })); return { ok: true }; });
 }

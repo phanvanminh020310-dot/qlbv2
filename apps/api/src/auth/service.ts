@@ -1,136 +1,114 @@
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import { and, count, desc, eq, gt, isNull, lt, ne, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, isNull, lt, ne, sql } from 'drizzle-orm';
 import type { ChangePasswordInput, LoginInput, Me, SessionItem } from '@qlbs/contracts';
-import { SUPER_ADMIN, effectivePermissions, effectiveScope, widestScope } from '@qlbs/rules';
+import { DOCTOR_PERMISSIONS, SUPER_ADMIN, fullAccess, resolveAccess, type Holder } from '@qlbs/rules';
 import type { Config } from '../config.ts';
 import type { Db } from '../db/client.ts';
-import * as t from '../db/schema.ts';
+import * as t from '../db/schema/index.ts';
 import { AppError } from '../lib/errors.ts';
 import type { Settings } from '../settings/service.ts';
 
-export interface Client { ip: string; userAgent: string }
+export interface Client { ip: string; device: string }
 export interface Session { id: number; me: Me }
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 const DUMMY = bcrypt.hashSync('khong-dung', 10);
 const WRONG = 'Sai tên đăng nhập hoặc mật khẩu';
 /** Cả bệnh viện có thể ra mạng bằng một địa chỉ, nên mức này phải rộng; từng tài khoản đã có khoá riêng. */
 const IP_LIMIT = 100;
+export const usernameIs = (v: string) => sql`lower(btrim(${t.accounts.username})) = ${v.trim().toLowerCase()}`;
 
 export class AuthService {
   private readonly db: Db; private readonly cfg: Config; private readonly conf: Settings;
   constructor(db: Db, cfg: Config, conf: Settings) { this.db = db; this.cfg = cfg; this.conf = conf; }
 
   async login(input: LoginInput, client: Client): Promise<{ token: string; expiresAt: Date }> {
-    const since = new Date(Date.now() - 15 * 60_000);
-    const [fails] = await this.db.select({ n: count() }).from(t.loginLogs)
-      .where(and(eq(t.loginLogs.ip, client.ip), eq(t.loginLogs.success, false), gt(t.loginLogs.createdAt, since)));
+    const { accounts: a, signIns: l } = t;
+    const [fails] = await this.db.select({ n: count() }).from(l).where(and(eq(l.ip, client.ip), eq(l.ok, false), gt(l.at, new Date(Date.now() - 15 * 60_000))));
     if ((fails?.n ?? 0) >= IP_LIMIT) throw new AppError(429, 'Máy này đăng nhập sai quá nhiều lần. Hãy thử lại sau 15 phút.');
 
-    const [user] = await this.db.select().from(t.users).where(and(eq(t.users.username, input.username), isNull(t.users.deletedAt))).limit(1);
+    const [row] = await this.db.select({ a, working: t.people.active }).from(a).innerJoin(t.people, and(eq(t.people.id, a.personId), isNull(t.people.deletedAt))).where(usernameIs(input.username)).limit(1);
+    const acc = row?.a;
     // Luôn so mật khẩu để thời gian trả lời không cho biết tài khoản có tồn tại hay không.
-    const ok = await bcrypt.compare(input.password, user?.passwordHash ?? DUMMY);
-    const log = (success: boolean, reason = '') => this.db.insert(t.loginLogs)
-      .values({ userId: user?.id ?? null, username: input.username, success, reason, ip: client.ip.slice(0, 64), userAgent: client.userAgent.slice(0, 400) });
+    const ok = await bcrypt.compare(input.password, acc?.passwordHash ?? DUMMY);
+    const log = (good: boolean, reason = '') => this.db.insert(l).values({ personId: acc?.personId ?? null, username: input.username, ok: good, reason, ip: client.ip.slice(0, 64), device: client.device.slice(0, 400) });
 
-    if (!user) { await log(false, 'Không có tài khoản'); throw new AppError(401, WRONG); }
-    if (user.lockedUntil && user.lockedUntil > new Date()) {
-      const m = Math.ceil((user.lockedUntil.getTime() - Date.now()) / 60_000);
-      throw new AppError(403, `Tài khoản tạm khoá do đăng nhập sai nhiều lần. Hãy thử lại sau ${m} phút.`);
+    if (!acc) { await log(false, 'Không có tài khoản'); throw new AppError(401, WRONG); }
+    if (acc.lockedUntil && acc.lockedUntil > new Date()) {
+      throw new AppError(403, `Tài khoản tạm khoá do đăng nhập sai nhiều lần. Hãy thử lại sau ${Math.ceil((acc.lockedUntil.getTime() - Date.now()) / 60_000)} phút.`);
     }
     if (!ok) {
       // Tăng ngay trong câu lệnh để nhiều lần thử cùng lúc không đếm thiếu.
-      const [row] = await this.db.update(t.users).set({ failedLoginCount: sql`${t.users.failedLoginCount} + 1` })
-        .where(eq(t.users.id, user.id)).returning({ n: t.users.failedLoginCount });
+      const [n] = await this.db.update(a).set({ failedCount: sql`${a.failedCount} + 1` }).where(eq(a.personId, acc.personId)).returning({ n: a.failedCount });
       await log(false, 'Sai mật khẩu');
-      if ((row?.n ?? 0) >= this.cfg.maxFailedLogins) {
-        await this.db.update(t.users).set({ failedLoginCount: 0, lockedUntil: new Date(Date.now() + this.cfg.lockMinutes * 60_000) }).where(eq(t.users.id, user.id));
+      if ((n?.n ?? 0) >= this.cfg.maxFailedLogins) {
+        await this.db.update(a).set({ failedCount: 0, lockedUntil: new Date(Date.now() + this.cfg.lockMinutes * 60_000) }).where(eq(a.personId, acc.personId));
         throw new AppError(403, `Sai mật khẩu ${this.cfg.maxFailedLogins} lần nên tài khoản tạm khoá ${this.cfg.lockMinutes} phút.`);
       }
       throw new AppError(401, WRONG);
     }
-    if (!user.active) { await log(false, 'Tài khoản đã khoá'); throw new AppError(403, 'Tài khoản đã bị khoá. Hãy liên hệ quản trị phần mềm.'); }
+    if (!acc.active || !row.working) { await log(false, 'Tài khoản đã khoá'); throw new AppError(403, 'Tài khoản đã bị khoá. Hãy liên hệ quản trị phần mềm.'); }
 
     const token = randomBytes(32).toString('base64url');
     const expiresAt = new Date(Date.now() + (await this.conf.get<number>('system.sessionHours')) * 3_600_000);
     await this.db.transaction(async (tx) => {
       await tx.delete(t.sessions).where(lt(t.sessions.expiresAt, new Date()));
-      await tx.insert(t.sessions).values({ tokenHash: hash(token), userId: user.id, ip: client.ip.slice(0, 64), userAgent: client.userAgent.slice(0, 400), expiresAt });
-      await tx.update(t.users).set({ failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() }).where(eq(t.users.id, user.id));
+      await tx.insert(t.sessions).values({ tokenHash: hash(token), personId: acc.personId, ip: client.ip.slice(0, 64), device: client.device.slice(0, 400), expiresAt });
+      await tx.update(a).set({ failedCount: 0, lockedUntil: null, lastSignInAt: new Date() }).where(eq(a.personId, acc.personId));
     });
     await log(true);
     return { token, expiresAt };
   }
 
+  /** Đọc lại quyền ở mỗi yêu cầu nên đổi vai trò hay khoá tài khoản có hiệu lực ngay. Hai câu truy vấn cho mỗi yêu cầu. */
   async resolve(token: string | undefined): Promise<Session | null> {
     if (!token) return null;
-    const [s] = await this.db.select({ id: t.sessions.id, userId: t.sessions.userId, seen: t.sessions.lastSeenAt }).from(t.sessions)
-      .where(and(eq(t.sessions.tokenHash, hash(token)), gt(t.sessions.expiresAt, new Date()))).limit(1);
-    if (!s) return null;
-    const me = await this.loadMe(s.userId);
-    if (!me) return null;
-    if (Date.now() - s.seen.getTime() > 60_000) await this.db.update(t.sessions).set({ lastSeenAt: new Date() }).where(eq(t.sessions.id, s.id));
-    return { id: s.id, me };
+    const { sessions: s, people: p, accounts: a, units: u, catalogItems: c } = t;
+    const [r] = await this.db.select({
+      sid: s.id, seen: s.seenAt, id: p.id, username: a.username, fullName: p.fullName, unitId: p.unitId, unitName: u.name, profession: c.name, flags: c.flags, passwordChange: a.passwordChange,
+      hasFace: sql<boolean>`exists(select 1 from faces f where f.person_id = ${p.id})`,
+    }).from(s).innerJoin(a, and(eq(a.personId, s.personId), eq(a.active, true))).innerJoin(p, and(eq(p.id, a.personId), eq(p.active, true), isNull(p.deletedAt)))
+      .leftJoin(u, eq(u.id, p.unitId)).leftJoin(c, eq(c.id, p.professionId)).where(and(eq(s.tokenHash, hash(token)), gt(s.expiresAt, new Date()))).limit(1);
+    if (!r) return null;
+    const h = await this.holder(r.id);
+    if (Date.now() - r.seen.getTime() > 60_000) await this.db.update(s).set({ seenAt: new Date() }).where(eq(s.id, r.sid));
+    return { id: r.sid, me: {
+      id: r.id, username: r.username, fullName: r.fullName, profession: r.profession ?? '', isDoctor: !!r.flags?.doctor, unitId: r.unitId, unitName: r.unitName ?? '', roles: h.roles, access: h.access, isSuperAdmin: h.isSuperAdmin, hasFace: r.hasFace,
+      mustChangePassword: r.passwordChange === 'REQUIRED' || (r.passwordChange === 'ADVISED' && await this.conf.get<boolean>('system.forcePasswordChange')),
+    } };
   }
 
-  /** Quyền và phạm vi đang có hiệu lực. Trong giao dịch thì phải truyền `db` của giao dịch đó. */
-  async loadHolder(userId: number, db: Pick<Db, 'select' | 'selectDistinct'> = this.db) {
-    const [u] = await db.select({ d: t.users.departmentId }).from(t.users).where(eq(t.users.id, userId)).limit(1);
-    const [roles, granted, overrides, scopes, [scopeOverride]] = await Promise.all([
-      db.select({ code: t.roles.code, name: t.roles.name, scope: t.roles.dataScope }).from(t.userRoles)
-        .innerJoin(t.roles, eq(t.roles.id, t.userRoles.roleId)).where(and(eq(t.userRoles.userId, userId), eq(t.roles.active, true))).orderBy(t.roles.priority),
-      db.selectDistinct({ code: t.permissions.code }).from(t.userRoles)
-        .innerJoin(t.roles, and(eq(t.roles.id, t.userRoles.roleId), eq(t.roles.active, true)))
-        .innerJoin(t.rolePermissions, eq(t.rolePermissions.roleId, t.roles.id))
-        .innerJoin(t.permissions, eq(t.permissions.id, t.rolePermissions.permissionId)).where(eq(t.userRoles.userId, userId)),
-      db.select({ code: t.permissions.code, effect: t.userPermissionOverrides.effect, expiresAt: t.userPermissionOverrides.expiresAt })
-        .from(t.userPermissionOverrides).innerJoin(t.permissions, eq(t.permissions.id, t.userPermissionOverrides.permissionId)).where(eq(t.userPermissionOverrides.userId, userId)),
-      db.select({ id: t.userDepartmentScopes.departmentId }).from(t.userDepartmentScopes).where(eq(t.userDepartmentScopes.userId, userId)),
-      db.select().from(t.userScopeOverrides).where(eq(t.userScopeOverrides.userId, userId)).limit(1),
-    ]);
-    const isSuperAdmin = roles.some((r) => r.code === SUPER_ADMIN);
-    const permissions = isSuperAdmin
-      ? (await db.select({ code: t.permissions.code }).from(t.permissions).orderBy(t.permissions.code)).map((p) => p.code)
-      : effectivePermissions(granted.map((p) => p.code), overrides);
-    const eff = effectiveScope({
-      scope: widestScope(roles.map((r) => r.scope)), isSuperAdmin, override: scopeOverride,
-      departmentIds: [...(u?.d ? [u.d] : []), ...scopes.map((s) => s.id)],
-    });
-    return { roles: roles.map(({ code, name }) => ({ code, name })), permissions, dataScope: eff.scope, departmentIds: eff.departmentIds, isSuperAdmin };
-  }
-  /** Đọc lại quyền ở mỗi yêu cầu nên đổi vai trò hay khoá tài khoản có hiệu lực ngay. */
-  private async loadMe(userId: number): Promise<Me | null> {
-    const [u] = await this.db.select({
-      id: t.users.id, username: t.users.username, fullName: t.users.fullName, title: t.users.title, departmentId: t.users.departmentId,
-      departmentName: t.departments.name, mustChangePassword: t.users.mustChangePassword, tempPassword: t.users.tempPassword,
-    }).from(t.users).leftJoin(t.departments, eq(t.departments.id, t.users.departmentId))
-      .where(and(eq(t.users.id, userId), eq(t.users.active, true), isNull(t.users.deletedAt))).limit(1);
-    if (!u) return null;
-    const { tempPassword, ...who } = u;
-    return { ...who, ...await this.loadHolder(userId), departmentName: u.departmentName ?? '', mustChangePassword: tempPassword || (u.mustChangePassword && await this.conf.get<boolean>('system.forcePasswordChange')) };
+  /** Quyền đang có hiệu lực của một người. Trong giao dịch thì phải truyền `db` của giao dịch đó. */
+  async holder(id: number, db: Pick<Db, 'select'> = this.db): Promise<Holder & { roles: string[] }> {
+    const { grants: g, roles: r, people: p, catalogItems: c } = t;
+    const rows = await db.select({ unitId: p.unitId, flags: c.flags, grantId: g.id, scope: g.scope, unitIds: g.unitIds, expiresAt: g.expiresAt, permission: g.permission, code: r.code, name: r.name, active: r.active, permissions: r.permissions })
+      .from(p).leftJoin(c, eq(c.id, p.professionId)).leftJoin(g, eq(g.personId, p.id)).leftJoin(r, eq(r.id, g.roleId)).where(eq(p.id, id)).orderBy(asc(r.sortOrder), asc(g.id));
+    const now = new Date(), live = rows.filter((x) => x.grantId && x.active !== false && (!x.expiresAt || x.expiresAt > now)), isSuperAdmin = live.some((x) => x.code === SUPER_ADMIN);
+    const list = live.map((x) => ({ permissions: x.permission ? [x.permission] : x.permissions ?? [], scope: x.scope!, unitIds: x.unitIds! }));
+    if (rows[0]?.flags?.doctor) list.push({ permissions: DOCTOR_PERMISSIONS, scope: 'SELF', unitIds: [] });
+    return { id, isSuperAdmin, roles: live.flatMap((x) => (x.name ? [x.name] : [])), access: isSuperAdmin ? fullAccess() : resolveAccess(list, rows[0]?.unitId ?? null, now) };
   }
 
   async logout(sessionId: number) { await this.db.delete(t.sessions).where(eq(t.sessions.id, sessionId)); }
-
-  async sessions(userId: number, current: number): Promise<SessionItem[]> {
-    const rows = await this.db.select().from(t.sessions).where(and(eq(t.sessions.userId, userId), gt(t.sessions.expiresAt, new Date()))).orderBy(desc(t.sessions.lastSeenAt));
-    return rows.map((s) => ({ id: s.id, current: s.id === current, ip: s.ip, userAgent: s.userAgent, createdAt: s.createdAt.toISOString(), lastSeenAt: s.lastSeenAt.toISOString() }));
+  async sessions(personId: number, current: number): Promise<SessionItem[]> {
+    const rows = await this.db.select().from(t.sessions).where(and(eq(t.sessions.personId, personId), gt(t.sessions.expiresAt, new Date()))).orderBy(desc(t.sessions.seenAt));
+    return rows.map((s) => ({ id: s.id, current: s.id === current, ip: s.ip, device: s.device, createdAt: s.createdAt.toISOString(), seenAt: s.seenAt.toISOString() }));
   }
   /** Đăng xuất mọi thiết bị khác của chính người này. */
-  async logoutOthers(userId: number, current: number) { await this.db.delete(t.sessions).where(and(eq(t.sessions.userId, userId), ne(t.sessions.id, current))); }
+  async logoutOthers(personId: number, current: number) { await this.db.delete(t.sessions).where(and(eq(t.sessions.personId, personId), ne(t.sessions.id, current))); }
 
-  async checkPassword(userId: number, password: string): Promise<boolean> {
-    const [u] = await this.db.select({ h: t.users.passwordHash }).from(t.users).where(eq(t.users.id, userId)).limit(1);
+  async checkPassword(personId: number, password: string): Promise<boolean> {
+    const [u] = await this.db.select({ h: t.accounts.passwordHash }).from(t.accounts).where(eq(t.accounts.personId, personId)).limit(1);
     return bcrypt.compare(password, u?.h ?? DUMMY);
   }
-  async changePassword(userId: number, current: number, input: ChangePasswordInput, done: (tx: Pick<Db, 'insert'>) => Promise<void>) {
+  async changePassword(personId: number, current: number, input: ChangePasswordInput, done: (tx: Pick<Db, 'insert'>) => Promise<void>) {
     const min = await this.conf.get<number>('system.passwordMinLength');
     if (input.newPassword.length < min) throw new AppError(400, `Mật khẩu mới cần ít nhất ${min} ký tự`, { newPassword: `Mật khẩu mới cần ít nhất ${min} ký tự` });
-    if (!(await this.checkPassword(userId, input.currentPassword))) throw new AppError(400, 'Mật khẩu hiện tại chưa đúng', { currentPassword: 'Mật khẩu hiện tại chưa đúng' });
-    const passwordHash = await bcrypt.hash(input.newPassword, 12);
+    if (!(await this.checkPassword(personId, input.currentPassword))) throw new AppError(400, 'Mật khẩu hiện tại chưa đúng', { currentPassword: 'Mật khẩu hiện tại chưa đúng' });
+    const passwordHash = await hashPassword(input.newPassword);
     await this.db.transaction(async (tx) => {
-      await tx.update(t.users).set({ passwordHash, mustChangePassword: false, tempPassword: false, updatedAt: new Date() }).where(eq(t.users.id, userId));
-      await tx.delete(t.sessions).where(and(eq(t.sessions.userId, userId), ne(t.sessions.id, current)));
+      await tx.update(t.accounts).set({ passwordHash, passwordChange: 'NONE', updatedAt: new Date() }).where(eq(t.accounts.personId, personId));
+      await tx.delete(t.sessions).where(and(eq(t.sessions.personId, personId), ne(t.sessions.id, current)));
       await done(tx);
     });
   }

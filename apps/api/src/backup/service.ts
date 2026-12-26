@@ -4,6 +4,7 @@
  * Phục hồi vào một cơ sở dữ liệu riêng, đối chiếu đủ rồi mới đổi tên thế chỗ. Lỗi ở bất kỳ bước nào trước đó thì dữ liệu đang dùng không bị đụng tới.
  */
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createWriteStream, readFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, stat, statfs, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -14,7 +15,7 @@ import { keepBackups, lastSlot, type BackupKind } from '@qlbs/rules';
 import { z } from 'zod';
 import type { Config } from '../config.ts';
 import { openDb } from '../db/client.ts';
-import { auditLogs } from '../db/schema.ts';
+import { activities } from '../db/schema/index.ts';
 import { AppError } from '../lib/errors.ts';
 import type { Settings } from '../settings/service.ts';
 import { allowConnections, counts, createDb, dbName, dropDb, dump, flush, listDbs, load, run, sha256, swapDb, withClient, withDb } from './pg.ts';
@@ -25,6 +26,8 @@ const Part = z.object({ sha256: z.string().regex(/^[0-9a-f]{64}$/), size: z.numb
 const Manifest = z.object({
   format: z.literal('qlbs-moi'), kind: z.enum(['tu-dong', 'thu-cong', 'truoc-phuc-hoi', 'tai-len']), createdAt: z.iso.datetime(), by: z.string(), note: z.string(), app: z.string(),
   migration: z.number(), counts: z.record(z.string(), z.number()), dump: Part, files: Part.nullable(), testedAt: z.string().nullable(), problem: z.string(),
+  /** Dấu nhận biết khoá khuôn mặt, để báo trước khi mang bản sao lưu sang máy có khoá khác. */
+  faceKey: z.string().default(''),
 });
 type Manifest = z.infer<typeof Manifest>;
 type JobKind = NonNullable<BackupStatus['job']>['kind'];
@@ -107,12 +110,13 @@ export class Backups {
       const d = await dump(this.url, join(tmp, DUMP));
       let files: Manifest['files'] = null;
       if ((await readdir(this.files).catch(() => [])).length) { this.step('Đang chép tệp'); await run('tar', ['-czf', join(tmp, FILES), '-C', this.files, '.']); files = await this.part(join(tmp, FILES)); }
-      const m: Manifest = { format: 'qlbs-moi', kind, createdAt: now.toISOString(), by, note, app: this.cfg.version, migration: d.migration, counts: d.counts, dump: await this.part(join(tmp, DUMP)), files, testedAt: null, problem: '' };
+      const m: Manifest = { format: 'qlbs-moi', kind, createdAt: now.toISOString(), by, note, app: this.cfg.version, migration: d.migration, counts: d.counts, dump: await this.part(join(tmp, DUMP)), files, testedAt: null, problem: '', faceKey: this.faceKeyMark() };
       await this.writeManifest(tmp, m);
       await rename(tmp, join(this.dir, name));
       return name;
     } catch (e) { await rm(tmp, { recursive: true, force: true }); throw e; }
   }
+  private faceKeyMark() { return createHash('sha256').update(`dau-khoa:${this.cfg.faceKey}`).digest('hex').slice(0, 12); }
   private async part(file: string) { await flush(file); return { sha256: await sha256(file), size: (await stat(file)).size }; }
   private async writeManifest(dir: string, m: Manifest) { const f = join(dir, MANIFEST); await writeFile(`${f}.tam`, JSON.stringify(m, null, 1), { mode: 0o600 }); await flush(`${f}.tam`); await rename(`${f}.tam`, f); }
 
@@ -144,7 +148,7 @@ export class Backups {
   // ---------- phục hồi thật ----------
   private get journal() { return join(this.cfg.dataDir, 'phuc-hoi.json'); }
   private get result() { return join(this.cfg.dataDir, 'phuc-hoi-ket-qua.json'); }
-  async restore(name: string, who: { id: number; username: string; fullName: string; ip: string }): Promise<string> {
+  async restore(name: string, who: { id: number; fullName: string; ip: string }): Promise<string> {
     const main = dbName(this.url), stamp = Date.now(), fresh = `${main}_moi`, old = `${main}_truoc_${stamp}`, newFiles = join(this.cfg.dataDir, 'tep-moi'), oldFiles = join(this.cfg.dataDir, `tep-truoc-${stamp}`);
     this.restoring = true; let locked = false;
     try {
@@ -152,7 +156,7 @@ export class Backups {
       this.step('Đang sao lưu dữ liệu hiện tại'); const safe = await this.create('truoc-phuc-hoi', who.fullName, `Tự tạo trước khi phục hồi bản ${name}`);
       this.step('Đang nạp bản sao lưu'); await this.loadInto(name, m, fresh);
       const { db, close } = await openDb(withDb(this.url, fresh)); // chạy tiếp các bước di trú còn thiếu
-      try { await db.insert(auditLogs).values({ userId: who.id, username: who.username, fullName: who.fullName, ip: who.ip, action: 'RESTORE', module: 'SYSTEM', entity: 'backup', entityId: name, description: `Phục hồi dữ liệu từ bản sao lưu ${name}. Dữ liệu ngay trước đó nằm ở bản ${safe}.` }); } finally { await close(); }
+      try { await db.insert(activities).values({ actorId: who.id, actorName: who.fullName, ip: who.ip, area: 'system', action: 'RESTORE', entity: 'backup', entityId: name, summary: `Phục hồi dữ liệu từ bản sao lưu ${name}. Dữ liệu ngay trước đó nằm ở bản ${safe}.` }); } finally { await close(); }
       await rm(newFiles, { recursive: true, force: true }); await mkdir(newFiles, { recursive: true, mode: 0o700 });
       if (m.files) { this.step('Đang nạp tệp'); await run('tar', ['-xzf', join(this.path(name), FILES), '-C', newFiles]); }
       for (const n of await listDbs(this.url)) if (n.startsWith(`${main}_truoc_`)) await dropDb(this.url, n); // chỉ giữ một bản thế chỗ gần nhất

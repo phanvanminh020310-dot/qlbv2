@@ -5,6 +5,8 @@ const num = (v: string | undefined, d: number) => (v && Number.isFinite(Number(v
 export interface Config {
   port: number; host: string; databaseUrl: string; production: boolean; trustProxy: string | false; webDist: string; dataDir: string; version: string;
   maxFailedLogins: number; lockMinutes: number; secureCookie: boolean;
+  /** Khoá mã hoá khuôn mặt. Mất khoá này là mất toàn bộ khuôn mặt, phải chụp lại. */
+  faceKey: string;
 }
 const root = resolve(import.meta.dirname, '../../..');
 const version = (JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as { version: string }).version;
@@ -12,7 +14,9 @@ const version = (JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8'))
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const production = env.NODE_ENV === 'production';
   if (production && !env.DATABASE_URL) throw new Error('Thiếu DATABASE_URL');
+  if (production && !env.KHOA_KHUON_MAT) throw new Error('Thiếu KHOA_KHUON_MAT');
   return {
+    faceKey: env.KHOA_KHUON_MAT ?? 'khoa-khuon-mat-chi-dung-tren-may-lap-trinh',
     port: num(env.PORT, 4100), host: env.HOST ?? (production ? '0.0.0.0' : '127.0.0.1'),
     databaseUrl: env.DATABASE_URL ?? `pglite:${resolve(root, 'data/dev')}`,
     production, version,

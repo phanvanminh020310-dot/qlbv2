@@ -1,6 +1,6 @@
 import type { SettingItem } from '@qlbs/contracts';
 import type { Db } from '../db/client.ts';
-import { settings } from '../db/schema.ts';
+import { settings } from '../db/schema/index.ts';
 
 /** Chỉ khai cấu hình mà phần mềm thật sự dùng. Giá trị trong bảng sai kiểu hoặc ngoài khoảng thì dùng giá trị an toàn gần nhất. */
 type Def = Omit<SettingItem, 'value'> & { value: string | number | boolean };

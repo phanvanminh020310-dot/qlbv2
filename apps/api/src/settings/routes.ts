@@ -3,10 +3,10 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { SettingsInput, type Branding, type SettingItem } from '@qlbs/contracts';
-import { diff, writeAudit } from '../audit/log.ts';
+import { diff, record } from '../activity/log.ts';
 import { need, sessionOf } from '../auth/plugin.ts';
 import type { Db } from '../db/client.ts';
-import { settings } from '../db/schema.ts';
+import { settings } from '../db/schema/index.ts';
 import { AppError, parse } from '../lib/errors.ts';
 import { DEFS, problem, readImage, type Settings } from './service.ts';
 
@@ -24,8 +24,8 @@ export function registerSettings(app: FastifyInstance, db: Db, conf: Settings, v
     return reply.type(type).header('cache-control', 'public, max-age=86400').send(data);
   });
 
-  app.get('/api/settings', { preHandler: need('setting.view') }, async (): Promise<SettingItem[]> => conf.all());
-  app.put('/api/settings', { preHandler: need('setting.update') }, async (req) => {
+  app.get('/api/settings', { preHandler: need('settings.edit') }, async (): Promise<SettingItem[]> => conf.all());
+  app.put('/api/settings', { preHandler: need('settings.edit') }, async (req) => {
     const { values } = parse(SettingsInput, req.body), fields: Record<string, string> = {}, put: { d: (typeof DEFS)[number]; v: string | number | boolean }[] = [];
     for (const [k, raw] of Object.entries(values)) {
       const d = DEFS.find((x) => x.key === k); if (!d) throw new AppError(400, `Không có cấu hình ${k}`);
@@ -38,8 +38,8 @@ export function registerSettings(app: FastifyInstance, db: Db, conf: Settings, v
     if (!d.changed) return { message: 'Không có gì thay đổi' };
     const by = sessionOf(req).me.id;
     await db.transaction(async (tx) => {
-      for (const { d: x, v } of put) if (x.key in d.after) await tx.insert(settings).values({ key: x.key, value: v, group: x.key.split('.')[0]!, label: x.label, valueType: x.type, updatedBy: by }).onConflictDoUpdate({ target: settings.key, set: { value: v, updatedBy: by, updatedAt: new Date() } });
-      await writeAudit(tx, req, { action: 'UPDATE', module: 'SYSTEM', entity: 'setting', description: `Sửa cấu hình: ${put.filter((p) => p.d.key in d.after).map((p) => p.d.label).join(', ')}`, before: d.before, after: d.after });
+      for (const { d: x, v } of put) if (x.key in d.after) await tx.insert(settings).values({ key: x.key, value: v, updatedBy: by }).onConflictDoUpdate({ target: settings.key, set: { value: v, updatedBy: by, updatedAt: new Date() } });
+      await record(tx, req, { area: 'system', action: 'UPDATE', entity: 'setting', summary: `Sửa cấu hình: ${put.filter((p) => p.d.key in d.after).map((p) => p.d.label).join(', ')}`, before: d.before, after: d.after });
     });
     conf.clear();
     return { message: 'Đã lưu cấu hình' };

@@ -1,0 +1,40 @@
+import { z } from 'zod';
+import { Day, page, paged, text } from './base.ts';
+
+export const ActivityQuery = z.object({
+  kind: z.enum(['thao-tac', 'dang-nhap']).default('thao-tac'), q: z.string().trim().max(100).default(''), area: z.string().max(60).default(''),
+  from: Day.optional(), to: Day.optional(), page,
+});
+export type ActivityQuery = z.infer<typeof ActivityQuery>;
+export const ActivityItem = z.object({
+  id: z.number(), at: z.string(), who: z.string(), area: z.string(), action: z.string(), summary: z.string(), ip: z.string(), device: z.string(), ok: z.boolean(),
+  changes: z.array(z.object({ field: z.string(), before: z.string(), after: z.string() })),
+});
+export type ActivityItem = z.infer<typeof ActivityItem>;
+export const ActivityPage = paged(ActivityItem).extend({ areas: z.array(z.string()) });
+export type ActivityPage = z.infer<typeof ActivityPage>;
+
+export const SettingItem = z.object({
+  key: z.string(), group: z.string(), label: z.string(), hint: z.string(), type: z.enum(['text', 'number', 'boolean', 'time', 'image']),
+  value: z.union([z.string(), z.number(), z.boolean()]), min: z.number().optional(), max: z.number().optional(),
+});
+export type SettingItem = z.infer<typeof SettingItem>;
+export const SettingsInput = z.object({ values: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])) });
+
+export const BackupKind = z.enum(['tu-dong', 'thu-cong', 'truoc-phuc-hoi', 'tai-len']);
+export const BackupItem = z.object({
+  name: z.string(), kind: BackupKind, createdAt: z.string(), by: z.string(), note: z.string(), size: z.number(), tables: z.number(), rows: z.number(),
+  /** Lúc phục hồi thử gần nhất thành công; null là chưa thử. */
+  testedAt: z.string().nullable(), problem: z.string(),
+});
+export type BackupItem = z.infer<typeof BackupItem>;
+export const BackupStatus = z.object({
+  available: z.boolean(), reason: z.string(), items: z.array(BackupItem),
+  job: z.object({ kind: z.enum(['backup', 'test', 'restore', 'upload']), step: z.string(), startedAt: z.string() }).nullable(),
+  last: z.object({ ok: z.boolean(), message: z.string(), at: z.string() }).nullable(),
+  auto: z.boolean(), nextAt: z.string().nullable(), overdue: z.boolean(), freeBytes: z.number(), usedBytes: z.number(), databaseBytes: z.number(),
+});
+export type BackupStatus = z.infer<typeof BackupStatus>;
+export const RESTORE_WORD = 'PHUC HOI';
+export const RestoreInput = z.object({ confirm: z.string().trim().refine((v) => v === RESTORE_WORD, `Gõ đúng ${RESTORE_WORD}`), password: z.string().min(1, 'Nhập mật khẩu của bạn').max(200) });
+export const BackupInput = z.object({ note: text(200).default('') });
