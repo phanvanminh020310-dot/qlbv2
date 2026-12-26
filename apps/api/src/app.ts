@@ -5,6 +5,13 @@ import serveStatic from '@fastify/static';
 import { sql } from 'drizzle-orm';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { registerActivity } from './activity/routes.ts';
+import { registerAssets } from './asset/assets.ts';
+import { registerAssetPrint } from './asset/print.ts';
+import { registerAssetReports } from './asset/reports.ts';
+import { registerAssetSetup } from './asset/setup.ts';
+import { registerStocktakes } from './asset/stocktakes.ts';
+import { registerVouchers } from './asset/vouchers.ts';
+import { registerWear } from './asset/wear.ts';
 import { registerAuth } from './auth/plugin.ts';
 import { AuthService } from './auth/service.ts';
 import { registerBackup } from './backup/routes.ts';
@@ -60,6 +67,7 @@ export async function buildApp(db: Db, cfg: Config, opt: { logger?: boolean; res
   registerRoles(app, db); registerUnits(app, db); registerCatalogs(app, db); registerActivity(app, db); registerNotices(app, db);
   registerDutySetup(app, db); registerDutyWeeks(app, db, conf); registerDutyChanges(app, db, conf); registerAway(app, db, conf); registerDutyPrint(app, db, conf);
   registerTimeMonths(app, db, conf); registerTimeMarks(app, db, conf); registerTimeSetup(app, db); registerTimePrint(app, db, conf);
+  registerAssetSetup(app, db); registerAssetReports(app, db, conf); registerAssets(app, db); registerVouchers(app, db, conf); registerStocktakes(app, db, conf); registerWear(app, db); registerAssetPrint(app, db, conf);
 
   const web = existsSync(cfg.webDist);
   if (web) await app.register(serveStatic, { root: cfg.webDist, setHeaders: (res, path) => { res.header('cache-control', /[\\/]assets[\\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache'); } });

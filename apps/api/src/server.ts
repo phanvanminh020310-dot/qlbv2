@@ -1,3 +1,4 @@
+import { remindDues } from './asset/reports.ts';
 import { Backups } from './backup/service.ts';
 import { buildApp } from './app.ts';
 import { loadConfig } from './config.ts';
@@ -19,4 +20,7 @@ const stop = async (code: number) => {
 const app = await buildApp(db, cfg, { logger: true, restart: async () => { setTimeout(() => void stop(0), 500); } });
 await app.listen({ port: cfg.port, host: cfg.host });
 await app.backups.boot();
+// Nhắc hạn bảo dưỡng, kiểm định: xem lại mỗi giờ, từ 7 giờ sáng; mỗi hạn chỉ nhắc khi tới lúc.
+const conf = new Settings(db), remind = async () => { if (new Date(Date.now() + 7 * 3_600_000).getUTCHours() >= 7) await remindDues(db, await conf.get<number>('asset.remindDays')).catch((e: unknown) => log.error(e, 'Nhắc hạn tài sản gặp lỗi')); };
+setInterval(() => void remind(), 3_600_000).unref(); setTimeout(() => void remind(), 60_000).unref();
 for (const s of ['SIGINT', 'SIGTERM'] as const) process.once(s, () => void stop(0));

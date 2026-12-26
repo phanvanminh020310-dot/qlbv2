@@ -21,7 +21,7 @@ export const units = pgTable('units', {
 ]);
 
 /** Mọi danh mục ngắn (chức danh, chức vụ, loại nhân viên…) nằm chung một bảng, phân biệt bằng `kind`. */
-export type CatalogKind = 'PROFESSION' | 'POSITION' | 'EMPLOYEE_TYPE';
+export type CatalogKind = 'PROFESSION' | 'POSITION' | 'EMPLOYEE_TYPE' | 'FUND';
 export interface CatalogFlags { doctor?: boolean }
 export const catalogItems = pgTable('catalog_items', {
   id: serial('id').primaryKey(), kind: text('kind').$type<CatalogKind>().notNull(), code: text('code').notNull(), name: text('name').notNull(), note: word('note'),

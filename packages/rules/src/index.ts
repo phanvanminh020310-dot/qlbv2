@@ -10,3 +10,4 @@ export * from './timelayout.ts';
 export * from './wear.ts';
 export * from './money.ts';
 export * from './stocktake.ts';
+export * from './asset.ts';

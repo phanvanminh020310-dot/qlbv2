@@ -7,7 +7,7 @@ import { FormSheet } from '../components/sheet.tsx';
 import { Button, Check, Confirm, Dock, Done, Failed, Field, Loading, PageHeader, Segment, Tag, cx, table } from '../components/ui.tsx';
 import { api, catalogQuery, refresh } from '../lib/api.ts';
 
-const LIST: { id: CatalogName; label: string; one: string }[] = [{ id: 'chuc-danh', label: 'Chức danh', one: 'chức danh' }, { id: 'chuc-vu', label: 'Chức vụ', one: 'chức vụ' }, { id: 'loai-nhan-vien', label: 'Loại nhân viên', one: 'loại nhân viên' }];
+const LIST: { id: CatalogName; label: string; one: string }[] = [{ id: 'chuc-danh', label: 'Chức danh', one: 'chức danh' }, { id: 'chuc-vu', label: 'Chức vụ', one: 'chức vụ' }, { id: 'loai-nhan-vien', label: 'Loại nhân viên', one: 'loại nhân viên' }, { id: 'nguon-von', label: 'Nguồn vốn', one: 'nguồn vốn' }];
 
 export function CatalogsPage() {
   const { muc } = useSearch({ from: '/khung/quan-tri/danh-muc' }), go = useNavigate({ from: '/quan-tri/danh-muc' }), cat = LIST.find((c) => c.id === muc) ?? LIST[0]!;

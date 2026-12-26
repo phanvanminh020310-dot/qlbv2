@@ -11,7 +11,7 @@ export type UnitItem = z.infer<typeof UnitItem>;
 export const UnitInput = z.object({ code: need('mã đơn vị', 50), name: need('tên đơn vị', 200), shortName: text(100), kind: UnitKind, parentId: id.nullable(), headName: text(150), phone: text(50), email: text(150), note: text(1000), sortOrder: order, active: z.boolean(), updatedAt: seen });
 export type UnitInput = z.infer<typeof UnitInput>;
 
-export const CatalogName = z.enum(['chuc-danh', 'chuc-vu', 'loai-nhan-vien']);
+export const CatalogName = z.enum(['chuc-danh', 'chuc-vu', 'loai-nhan-vien', 'nguon-von']);
 export type CatalogName = z.infer<typeof CatalogName>;
 export const CatalogItem = z.object({ id: z.number(), code: z.string(), name: z.string(), note: z.string(), doctor: z.boolean(), sortOrder: z.number(), active: z.boolean(), used: z.number(), updatedAt: z.string() });
 export type CatalogItem = z.infer<typeof CatalogItem>;

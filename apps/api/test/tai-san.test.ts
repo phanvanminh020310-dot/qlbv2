@@ -1,0 +1,139 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { eq, sql } from 'drizzle-orm';
+import ExcelJS from 'exceljs';
+import { addDays, today } from '@qlbs/rules';
+import * as t from '../src/db/schema/index.ts';
+import { remindDues } from '../src/asset/reports.ts';
+import { setup, type Jar } from './helpers.ts';
+
+let x: Awaited<ReturnType<typeof setup>>, boss: Jar, keeper: Jar, judge: Jar, head: Jar, plainUser: Jar;
+const year = Number(today().slice(0, 4)), day = `${year}-01-05`;
+const base = { bookId: 1, groupId: 1, name: 'Máy tính để bàn', unitName: 'Cái', quantity: 1, condition: 'GOOD', gotOn: `${year - 3}-03-10`, usedOn: `${year - 3}-03-10`, cost: 20_000_000, lifeMonths: 60, rate: 20 };
+const make = async (more: object = {}, who = keeper) => { const r = await x.call(who, 'POST', '/assets', { ...base, unitId: 1, ...more }); expect(r.body.message, JSON.stringify(r.body)).toMatch(/^Đã thêm/); return r.body.ids as number[]; };
+const row = async (id: number) => (await x.db.select().from(t.assets).where(eq(t.assets.id, id)))[0]!;
+const voucher = (kind: string, ids: number[], more: object = {}) => ({ kind, day: today(), reason: 'Thử', lines: ids.map((assetId) => ({ assetId })), ...more });
+const edit = async (id: number, more: object, who = keeper) => { const { body } = await x.call(who, 'GET', `/assets/${id}`); return x.call(who, 'PUT', `/assets/${id}`, { ...body, ...more }); };
+/** Lập, gửi, duyệt luôn. */
+const done = async (kind: string, ids: number[], more: object = {}) => { const r = await x.call(keeper, 'POST', '/vouchers', voucher(kind, ids, { send: true, ...more })); expect(r.code, JSON.stringify(r.body)).toBe(201); const y = await x.call(judge, 'POST', `/vouchers/${r.body.id}/decide`, { ok: true }); expect(y.code, JSON.stringify(y.body)).toBe(200); return r.body.id as number; };
+const take = async (more: object = {}) => { const r = await x.call(keeper, 'POST', '/stocktakes', { name: 'Kiểm kê cuối năm', scope: { bookIds: [], groupIds: [], unitIds: [], placeIds: [], store: true }, plannedOn: null, blind: false, committee: [], memberIds: [], ...more }); expect(r.code, JSON.stringify(r.body)).toBe(201); const s = await x.call(keeper, 'POST', `/stocktakes/${r.body.id}/start`); expect(s.code, JSON.stringify(s.body)).toBe(200); return r.body.id as number; };
+const end = (id: number) => x.call(keeper, 'POST', `/stocktakes/${id}/cancel`, { reason: 'Thử xong' });
+let seq = 0; const scan = (id: number, code: string, more: object = {}, who = keeper) => x.call(who, 'POST', `/stocktakes/${id}/scan`, { scans: [{ clientId: `may-${++seq}-aaaaaaaa`, code, at: new Date().toISOString(), ...more }] });
+const lineOf = async (take: number, asset: number) => (await x.db.select().from(t.stocktakeLines).where(sql`stocktake_id = ${take} and asset_id = ${asset}`))[0]!;
+
+beforeAll(async () => {
+  x = await setup(); await x.db.insert(t.people).values([{ id: 20, fullName: 'Phạm Thu Kho', unitId: 2 }, { id: 21, fullName: 'Vũ Kế Toán', unitId: 2 }]);
+  const { PASSWORD_HASH: passwordHash } = await import('./helpers.ts'); await x.db.insert(t.accounts).values([{ personId: 20, username: 'thukho', passwordHash }, { personId: 21, username: 'ketoan', passwordHash }]);
+  const roles = await x.db.select().from(t.roles), can = (...p: string[]) => roles.find((r) => p.every((q) => (r.permissions as string[]).includes(q)) && r.code !== 'SUPER_ADMIN')!.code; await x.give(20, can('asset.edit', 'asset.count')); await x.give(21, can('asset.finance'));
+  await x.db.insert(t.grants).values({ personId: 21, permission: 'asset.approve', scope: 'ALL' }); await x.db.insert(t.grants).values({ personId: 20, permission: 'asset.setup', scope: 'ALL' });
+  await x.db.insert(t.assetBooks).values({ id: 1, code: 'CNTT', name: 'Công nghệ thông tin', shortName: 'CNTT', prefix: 'CNTT', fields: [{ key: 'ram', label: 'RAM', type: 'text', options: [], section: '', inList: true, aliases: ['Bộ nhớ'] }] });
+  await x.db.insert(t.assetGroups).values([{ id: 1, bookId: 1, code: 'MT', name: 'Máy tính', prefix: 'MT', rate: 20 }, { id: 2, bookId: 1, parentId: 1, code: 'XT', name: 'Máy xách tay', prefix: 'XT', rate: 20 }, { id: 3, bookId: 1, code: 'CC', name: 'Công cụ', prefix: 'CC', nature: 'TOOL' }]);
+  await x.db.insert(t.places).values([{ id: 1, unitId: 1, code: 'P1', name: 'Phòng hành chính' }, { id: 2, unitId: 2, code: 'P2', name: 'Phòng cấp phát' }, { id: 3, code: 'K1', name: 'Kho chung', kind: 'STORE' }]);
+  await x.db.insert(t.wearPolicies).values({ id: 1, name: 'Theo hồ sơ', fromYear: 1900, useAssetRate: true, spread: true, firstYear: 'FULL' });
+  for (const b of ['asset_books', 'asset_groups', 'places', 'wear_policies', 'people']) await x.db.execute(`select setval(pg_get_serial_sequence('${b}','id'), (select max(id) from ${b}))`);
+  boss = (await x.login('quantri')).cookie; keeper = (await x.login('thukho')).cookie; judge = (await x.login('ketoan')).cookie; head = (await x.login('truongkhoa')).cookie; plainUser = (await x.login('duocsi')).cookie;
+});
+afterAll(() => x.close());
+
+describe('hồ sơ', () => {
+  it('cấp mã nối tiếp và không cấp lại mã đã xoá', async () => {
+    const [a1, a2] = await make({ serials: ['SN-1', 'SN-2'], copies: 2 }); expect([(await row(a1!)).code, (await row(a2!)).code]).toEqual(['CNTT-MT-000001', 'CNTT-MT-000002']);
+    expect((await x.call(keeper, 'DELETE', `/assets/${a2}`)).code).toBe(200); const [a3] = await make(); expect((await row(a3!)).code).toBe('CNTT-MT-000003');
+    const dup = await x.call(keeper, 'POST', '/assets', { ...base, unitId: 1, serial: 'sn-1' }); expect([dup.code, dup.body.fields.serial]).toEqual([409, 'Đã có ở tài sản CNTT-MT-000001']);
+  });
+  it('chỉ thấy khoa mình, không thấy nguyên giá khi không có quyền', async () => {
+    const [far] = await make({ unitId: 2 }), l = await x.call(head, 'GET', '/assets'); expect(l.body.items.length).toBeGreaterThan(0); expect(l.body.items.every((r: { unitId: number }) => r.unitId === 1)).toBe(true);
+    expect((await x.call(head, 'GET', `/assets/${far}`)).code).toBe(403); expect((await x.call(plainUser, 'POST', '/assets', { ...base, unitId: 2 })).code).toBe(403);
+  });
+  it('sửa hồ sơ: phòng khoa khác bị chặn, người khác vừa sửa thì báo', async () => {
+    const [id] = await make(), old = (await x.call(keeper, 'GET', `/assets/${id}`)).body; expect((await edit(id!, { placeId: 2 })).body.message).toBe('Vị trí Phòng cấp phát thuộc khoa khác'); expect((await edit(id!, { placeId: 1, extra: { ram: '16GB' } })).code).toBe(200);
+    expect((await x.call(keeper, 'PUT', `/assets/${id}`, { ...old, name: 'Khác' })).code).toBe(409); expect((await x.call(keeper, 'GET', '/assets?q=16gb')).body.total).toBe(1);
+  });
+  it('quét tem cũ in đường dẫn và tem mới in mã đều ra đúng tài sản', async () => { const [id] = await make({ serial: 'TEM-9' }), code = (await row(id!)).code; for (const q of [code, `http://qlbs.vn/ts/${code}`, 'tem-9']) expect((await x.call(keeper, 'GET', `/assets/find?code=${encodeURIComponent(q)}`)).body.id).toBe(id); });
+});
+
+describe('chứng từ', () => {
+  it('điều chuyển đổi khoa, bỏ phòng và người giữ cũ; huỷ thì trả về đúng như trước', async () => {
+    const [id] = await make({ placeId: 1, holderId: 2 }), v = await done('TRANSFER', [id!], { toUnitId: 2 }); expect(await row(id!)).toMatchObject({ unitId: 2, placeId: null, holderId: null, status: 'USED' });
+    expect((await x.call(judge, 'POST', `/vouchers/${v}/undo`, { reason: 'Nhầm' })).code).toBe(200); expect(await row(id!)).toMatchObject({ unitId: 1, placeId: 1, holderId: 2 });
+  });
+  it('người lập không tự duyệt; trả lại rồi sửa gửi lại được', async () => {
+    const [id] = await make(), r = await x.call(keeper, 'POST', '/vouchers', voucher('BREAK', [id!], { send: true })); await x.db.insert(t.grants).values({ personId: 20, permission: 'asset.approve', scope: 'ALL' }); keeper = (await x.login('thukho')).cookie;
+    expect((await x.call(keeper, 'POST', `/vouchers/${r.body.id}/decide`, { ok: true })).body.message).toBe('Bạn là người lập nên cần người khác duyệt'); await x.db.delete(t.grants).where(sql`person_id = 20 and permission = 'asset.approve'`); keeper = (await x.login('thukho')).cookie;
+    expect((await x.call(keeper, 'POST', '/vouchers', voucher('TRANSFER', [id!], { toUnitId: 2 }))).body.message).toMatch(/đang chờ duyệt ở chứng từ BH-/); expect((await x.call(judge, 'POST', `/vouchers/${r.body.id}/decide`, { ok: false })).code).toBe(400); expect((await x.call(judge, 'POST', `/vouchers/${r.body.id}/decide`, { ok: false, note: 'Thiếu ảnh' })).code).toBe(200);
+    expect((await x.call(keeper, 'POST', `/vouchers/${r.body.id}/send`)).code).toBe(200); expect((await x.call(judge, 'POST', `/vouchers/${r.body.id}/decide`, { ok: true })).code).toBe(200); expect((await row(id!)).status).toBe('BROKEN');
+  });
+  it('sai trạng thái thì không lập được, phải huỷ chứng từ sau trước', async () => {
+    const [id] = await make(), first = await done('BREAK', [id!]), second = await done('REPAIR', [id!]); expect((await x.call(keeper, 'POST', '/vouchers', voucher('TRANSFER', [id!], { toUnitId: 2 }))).body.message).toMatch(/đang ở trạng thái/);
+    expect((await x.call(judge, 'POST', `/vouchers/${first}/undo`, { reason: 'Nhầm' })).body.message).toMatch(/duyệt sau đó/); for (const v of [second, first]) expect((await x.call(judge, 'POST', `/vouchers/${v}/undo`, { reason: 'Nhầm' })).code).toBe(200); expect((await row(id!)).status).toBe('USED');
+  });
+  it('kiểm định dời hạn 12 tháng, huỷ thì hạn cũ trở lại', async () => {
+    const [id] = await make({ dues: [{ kind: 'CALIBRATE', everyMonths: 6, lastOn: null, dueOn: `${year}-02-01` }] }), v = await done('CALIBRATE', [id!], { day }), due = async () => (await x.db.select().from(t.assetDues).where(eq(t.assetDues.assetId, id!)))[0]!; expect(await due()).toMatchObject({ lastOn: day, dueOn: `${year}-07-05` });
+    await x.call(judge, 'POST', `/vouchers/${v}/undo`, { reason: 'Nhầm' }); expect(await due()).toMatchObject({ lastOn: null, dueOn: `${year}-02-01`, everyMonths: 6 });
+  });
+  it('đánh giá lại không thấp hơn hao mòn đã tính; đã có chứng từ thì không xoá hồ sơ', async () => {
+    const [id] = await make({ openWorn: 5_000_000, openYear: year - 1 }), bad = await x.call(keeper, 'POST', '/vouchers', { ...voucher('REVALUE', []), lines: [{ assetId: id, amount: 4_000_000 }] }); expect(bad.body.message).toMatch(/thấp hơn hao mòn/);
+    await done('REVALUE', [], { lines: [{ assetId: id, amount: 9_000_000 }] }); expect((await row(id!)).cost).toBe(9_000_000); expect((await x.call(keeper, 'DELETE', `/assets/${id}`)).body.message).toMatch(/đã có chứng từ/);
+  });
+  it('trưởng khoa thấy chứng từ chuyển tới khoa mình, không thấy của khoa khác', async () => {
+    const [a1] = await make({ unitId: 2 }), [a2] = await make({ unitId: 2 }), to = await done('TRANSFER', [a1!], { toUnitId: 1 }), no = await done('BREAK', [a2!]); expect((await x.call(head, 'GET', `/vouchers/${to}`)).code).toBe(200); expect((await x.call(head, 'GET', `/vouchers/${no}`)).code).toBe(404);
+  });
+});
+
+describe('kiểm kê', () => {
+  it('quét: khớp, quét lại, sai chỗ, mã lạ; gửi lại cùng một lần quét không ghi hai lần', async () => {
+    const [a1] = await make({ placeId: 1 }), [a2] = await make({ placeId: 1 }), id = await take(), code = (await row(a1!)).code, one = { clientId: 'gui-lai-aaaaaaaa', code, at: new Date().toISOString() };
+    for (let i = 0; i < 2; i++) expect((await x.call(keeper, 'POST', `/stocktakes/${id}/scan`, { scans: [one] })).body.results[0].outcome).toBe('FOUND'); expect(await lineOf(id, a1!)).toMatchObject({ scans: 1, result: 'MATCH' });
+    expect((await scan(id, code)).body.results[0].outcome).toBe('AGAIN'); expect((await scan(id, (await row(a2!)).code, { unitId: 2, placeId: 2 })).body.results[0].line.result).toBe('MOVED'); expect((await scan(id, 'LA-HOAC')).body.results[0].outcome).toBe('UNKNOWN');
+    expect((await scan(id, code, { condition: 'POOR' })).body.results[0].line.result).toBe('WORN'); expect((await scan(id, code, { at: new Date(Date.now() - 3_600_000).toISOString(), condition: 'GOOD' })).body.results[0].line.result).toBe('WORN'); await end(id);
+  });
+  it('đang kiểm mà thêm, chuyển, xoá tài sản thì đợt tự khớp theo', async () => {
+    const [a1] = await make(), [a2] = await make(), id = await take({ scope: { bookIds: [1], groupIds: [], unitIds: [1], placeIds: [], store: false } }), before = (await x.call(keeper, 'GET', `/stocktakes/${id}`)).body.expected; await scan(id, (await row(a1!)).code);
+    const [a3] = await make(); expect(await lineOf(id, a3!)).toMatchObject({ sync: 'ADDED', expected: true }); await done('TRANSFER', [a2!], { toUnitId: 2 }); expect((await lineOf(id, a2!)).sync).toBe('OUT'); await done('TRANSFER', [a1!], { toUnitId: 2 }); expect(await lineOf(id, a1!)).toMatchObject({ result: 'MATCH', bookUnitId: 2, unitId: 2 });
+    const no = await x.call(keeper, 'DELETE', `/assets/${a3}`); expect([no.code, no.body.fields.anyway]).toEqual([409, 'Vẫn xoá']); expect((await x.call(keeper, 'DELETE', `/assets/${a3}?anyway=1`)).code).toBe(200); expect((await lineOf(id, a3!)).sync).toBe('DELETED'); expect((await x.call(keeper, 'GET', `/stocktakes/${id}`)).body.expected).toBe(before - 1); await end(id);
+  });
+  it('khoá sổ, xử lý chênh lệch thành chứng từ nháp, duyệt xong ghi tình trạng vào hồ sơ', async () => {
+    const [a1] = await make(), [a2] = await make(), [a3] = await make(), id = await take(); await scan(id, (await row(a1!)).code, { unitId: 2 }); await scan(id, (await row(a2!)).code, { condition: 'POOR' });
+    expect((await x.call(keeper, 'POST', `/stocktakes/${id}/finish`, {})).code).toBe(200); expect(await lineOf(id, a3!)).toMatchObject({ result: 'MISSING', auto: true }); const l1 = await lineOf(id, a1!), l3 = await lineOf(id, a3!);
+    expect((await x.call(keeper, 'POST', `/stocktakes/${id}/settle`, { ids: [l1.id], how: 'MOVE' })).body.message).toMatch(/^Đã lập nháp DC-/); expect((await x.call(keeper, 'POST', `/stocktakes/${id}/settle`, { ids: [l3.id], how: 'LOST' })).body.message).toMatch(/BM-/); expect((await x.call(keeper, 'POST', `/stocktakes/${id}/settle`, { ids: [l1.id], how: 'MOVE' })).code).toBe(400);
+    for (const q of ['what=summary', 'what=minutes', 'what=minutes&diff=1', 'what=xlsx', 'what=summary&units=1,0']) { const r = await x.app.inject({ method: 'GET', url: `/api/stocktakes/${id}/print?${q}`, cookies: keeper }); expect([q, r.statusCode, r.rawPayload.length > 2000]).toEqual([q, 200, true]); }
+    expect((await x.call(judge, 'POST', `/stocktakes/${id}/complete`, {})).code).toBe(200); expect((await row(a2!)).condition).toBe('POOR'); expect((await row(a1!)).countedAt).not.toBeNull(); expect((await row(a3!)).countedAt).toBeNull();
+  });
+  it('mở lại thì dòng máy tự ghi thiếu trở về chưa kiểm', async () => { const [a1] = await make(), id = await take(); await x.call(keeper, 'POST', `/stocktakes/${id}/finish`, {}); expect((await x.call(keeper, 'POST', `/stocktakes/${id}/reopen`)).code).toBe(200); expect(await lineOf(id, a1!)).toMatchObject({ state: 'WAIT', result: '' }); await end(id); });
+  it('kiểm mù: người quét không thấy số theo sổ', async () => {
+    const id = await take({ blind: true, memberIds: [3] }), d = (await x.call(plainUser, 'GET', `/stocktakes/${id}`)).body; expect([d.expected, d.can.seeBook, d.can.count]).toEqual([0, false, true]); expect((await x.call(plainUser, 'GET', `/stocktakes/${id}/lines?show=WAIT`)).body.total).toBe(0); expect((await x.call(keeper, 'GET', `/stocktakes/${id}`)).body.expected).toBeGreaterThan(0); await end(id);
+  });
+});
+
+describe('hao mòn', () => {
+  it('chốt năm có truy tính, chốt lại không cộng trùng, huỷ trả về như cũ', async () => {
+    const [id] = await make({ name: 'Máy tính tiền hao mòn' }), p = (await x.call(judge, 'GET', `/wear?year=${year}`)).body, l = p.lines.find((r: { assetId: number }) => r.assetId === id); expect([l.amount, l.catchUp, l.after]).toEqual([4_000_000, 12_000_000, 16_000_000]);
+    expect((await x.call(judge, 'POST', '/wear/runs', { year, total: 1 })).code).toBe(409); const r = await x.call(judge, 'POST', '/wear/runs', { year, total: p.total + p.catchUp }); expect(r.code).toBe(201); expect(await row(id!)).toMatchObject({ worn: 16_000_000, wornYear: year }); expect((await x.call(judge, 'POST', '/wear/runs', { year, total: 0 })).body.message).toMatch(/Không còn tài sản/);
+    expect((await edit(id!, { cost: 30_000_000 })).body.message).toMatch(/Đã chốt hao mòn/); expect((await x.call(judge, 'POST', `/wear/runs/${r.body.id}/cancel`, { reason: 'Sai' })).code).toBe(403); expect((await x.call(boss, 'POST', `/wear/runs/${r.body.id}/cancel`, { reason: 'Sai' })).code).toBe(200); expect(await row(id!)).toMatchObject({ worn: 0, wornYear: 0 });
+  });
+  it('quy định đã dùng để chốt thì không sửa cách tính', async () => {
+    const p = (await x.call(judge, 'GET', `/wear?year=${year}`)).body; await x.call(judge, 'POST', '/wear/runs', { year, total: p.total + p.catchUp }); const [q] = (await x.call(judge, 'GET', '/wear/policies')).body; expect((await x.call(judge, 'PUT', `/wear/policies/${q.id}`, { ...q, threshold: 5 })).code).toBe(409); expect((await x.call(judge, 'PUT', `/wear/policies/${q.id}`, { ...q, name: 'Tên mới' })).code).toBe(200);
+  });
+});
+
+describe('danh mục, báo cáo, tệp', () => {
+  it('nhóm không vào trong chính nó, mục đang dùng không xoá được', async () => {
+    const g = (await x.call(keeper, 'GET', '/assets/setup')).body.groups.find((y: { id: number }) => y.id === 1); expect((await x.call(keeper, 'PUT', '/assets/setup/groups/1', { ...g, parentId: 2 })).body.message).toBe('Không đặt mục vào trong chính nó'); expect((await x.call(keeper, 'DELETE', '/assets/setup/groups/1')).code).toBe(409); expect((await x.call(head, 'GET', '/assets/setup')).code).toBe(403);
+  });
+  it('mọi báo cáo ra được số liệu, Excel, PDF', async () => { for (const kind of ['LEDGER', 'UNITS', 'GROUPS', 'CHANGES', 'WEAR', 'RETIRED']) for (const as of ['json', 'xlsx', 'pdf']) { const r = await x.app.inject({ method: 'GET', url: `/api/assets/report?kind=${kind}&from=${year}-01-01&to=${today()}&as=${as}`, cookies: judge }); expect([kind, as, r.statusCode], r.statusCode === 200 ? '' : r.body).toEqual([kind, as, 200]); } }, 30_000);
+  it('tăng giảm: đầu kỳ cộng tăng trừ giảm bằng cuối kỳ', async () => { const [id] = await make({ gotOn: day, usedOn: day }); await done('BREAK', [id!]); await done('RETIRE', [id!]); const { total: s } = (await x.call(judge, 'GET', `/assets/report?kind=CHANGES&from=${year}-01-01&to=${today()}`)).body; expect(s.n2).toBeGreaterThan(0); expect(s.n0 + s.n1 - s.n2).toBe(s.n3); expect(s.v0 + s.v1 - s.v2).toBe(s.v3); });
+  it('tem và biên bản bàn giao', async () => {
+    const [id] = await make(), v = await done('TRANSFER', [id!], { toUnitId: 2 }); for (const layout of ['ROLL', 'A4']) { const r = await x.app.inject({ method: 'POST', url: '/api/assets/labels', cookies: keeper, payload: { ids: [id], layout, width: 50, height: 30 } }); expect([r.statusCode, r.rawPayload.subarray(0, 4).toString()]).toEqual([200, '%PDF']); }
+    for (const as of ['pdf', 'docx']) expect((await x.app.inject({ method: 'GET', url: `/api/vouchers/${v}/print?as=${as}`, cookies: head })).statusCode).toBe(200);
+  });
+  it('nhập Excel: xem thử không ghi gì, dòng lỗi thì không lưu cả tệp, xuất ra nhập lại không đổi gì', async () => {
+    const book = async (rows: unknown[][]) => { const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('A'); ws.addRow(['DANH SÁCH']); ws.addRow(['TT', 'Mã TS', 'Tên tài sản', 'Nhóm', 'Khoa', 'Phòng', 'Nguyên giá', 'Bộ nhớ', 'Màu sơn']); for (const r of rows) ws.addRow(r); return Buffer.from(await wb.xlsx.writeBuffer()); };
+    const send = async (payload: Buffer, save = 0) => { const r = await x.app.inject({ method: 'POST', url: `/api/assets/import?bookId=1&save=${save}`, cookies: keeper, payload, headers: { 'content-type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' } }); return { code: r.statusCode, body: r.json() }; }, n = () => x.count('assets'), was = await n(), [id] = await make(), code = (await row(id!)).code;
+    const good = await book([[1, '', 'Máy nhập mới', 'máy tính', 'Khoa Nội', 'Phòng hành chính', '12.500.000', '8GB'], [2, code, 'Đổi tên từ Excel']]), r = await send(good); expect(r.body, JSON.stringify(r.body)).toMatchObject({ add: 1, change: 1, errors: [], unknown: ['Màu sơn'] }); expect(await n()).toBe(was + 1); expect((await send(good, 1)).code).toBe(200); expect(await n()).toBe(was + 2); expect((await row(id!)).name).toBe('Đổi tên từ Excel');
+    const [neu] = await x.db.select().from(t.assets).where(eq(t.assets.name, 'Máy nhập mới')); expect(neu).toMatchObject({ cost: 12_500_000, unitId: 1, placeId: 1, extra: { ram: '8GB' } });
+    const bad = await book([[1, '', 'Tốt', 'Máy tính', 'Khoa Nội'], [2, 'KHONG-CO', 'X'], [3, '', 'Y', 'Nhóm lạ']]); expect((await send(bad)).body.errors.map((e: { row: number }) => e.row)).toEqual([4, 5]); expect((await send(bad, 1)).code).toBe(400); expect(await n()).toBe(was + 2);
+    const out = await x.app.inject({ method: 'GET', url: '/api/assets/export?bookId=1', cookies: keeper }), again = await send(out.rawPayload); expect(again.body, JSON.stringify(again.body)).toMatchObject({ add: 0, change: 0, errors: [] }); expect(again.body.same).toBeGreaterThan(10);
+  }, 30_000);
+  it('nhắc hạn một lần, quá hạn nhắc thêm một lần', async () => {
+    await x.db.delete(t.assetDues); await make({ dues: [{ kind: 'WARRANTY', everyMonths: 0, lastOn: null, dueOn: addDays(today(), 10) }] }); expect([await remindDues(x.db, 5), await remindDues(x.db, 30), await remindDues(x.db, 30)]).toEqual([0, 1, 0]); expect([await remindDues(x.db, 30, addDays(today(), 11)), await remindDues(x.db, 30, addDays(today(), 12))]).toEqual([1, 0]);
+  });
+});
