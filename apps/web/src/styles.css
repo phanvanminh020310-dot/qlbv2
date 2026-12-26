@@ -7,12 +7,14 @@
   --nen: #f1f4fa; --mat: #ffffff; --mat2: #f5f7fc; --chim: #e5eaf4; --chu: #18213a; --mo: #55607a; --vien: #d5dceb; --vien-o: #8490ab;
   --chinh: #2747c7; --chinh-dam: #1d38a5; --chinh-nhat: #e3e9fd; --chinh-chu: #213ea9; --gap: #b3204a; --gap-nhat: #fde6ec;
   --tot: #11614a; --tot-nhat: #def3ea; --canh: #744800; --canh-nhat: #fdeecb; --thanh: #18213a; --thanh-chu: #c2cbe2;
+  --mui: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2355607a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   color-scheme: light;
 }
 .dark {
   --nen: #10162a; --mat: #1a2239; --mat2: #1f2944; --chim: #28334f; --chu: #e7ebf7; --mo: #a7b2cc; --vien: #323e5e; --vien-o: #6c7a9e;
   --chinh: #4060e0; --chinh-dam: #5270ea; --chinh-nhat: #28386f; --chinh-chu: #c0ccff; --gap: #ffa3b8; --gap-nhat: #4e2135;
   --tot: #9ce0c8; --tot-nhat: #1a4339; --canh: #ffd88f; --canh-nhat: #483613; --thanh: #2a3657; --thanh-chu: #c9d2e8;
+  --mui: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a7b2cc' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   color-scheme: dark;
 }
 @theme inline {
@@ -29,6 +31,7 @@
   html { -webkit-text-size-adjust: 100%; }
   body { @apply bg-nen text-chu font-sans text-base leading-snug antialiased; font-variant-numeric: tabular-nums; }
   button:not(:disabled), summary, select { cursor: pointer; }
+  input:is([type='checkbox'], [type='radio']) { width: 1.125rem; height: 1.125rem; }
   :focus-visible { outline: 2px solid var(--chinh); outline-offset: 2px; }
   /* Dưới 16px thì iPhone tự phóng to trang khi chạm vào ô nhập. */
   @media (max-width: 63.99rem) { input, select, textarea { font-size: 16px !important; } }
@@ -40,6 +43,19 @@
 @utility khoi { border: 1px solid var(--vien); border-radius: 0.625rem; background: var(--mat); overflow: clip; }
 @utility vao-nhe { animation: vao-nhe 160ms ease-out; }
 @keyframes vao-nhe { from { opacity: 0; transform: translateX(0.75rem); } }
+
+/* Ô chọn và ô đánh dấu vẽ theo màu của phần mềm, giống nhau trên mọi trình duyệt. */
+select:not([multiple]) { appearance: none; padding-right: 2rem; text-overflow: ellipsis; background-image: var(--mui); background-repeat: no-repeat; background-position: right 0.625rem center; background-size: 1rem; }
+select:not(:disabled):is(:hover, [data-mo]) { border-color: var(--chinh); }
+input:is([type='checkbox'], [type='radio']) { appearance: none; flex-shrink: 0; border: 1.5px solid var(--vien-o); border-radius: 0.25rem; background: var(--mat) center / 0.875rem no-repeat; cursor: pointer; }
+input[type='radio'] { border-radius: 50%; }
+input:is([type='checkbox'], [type='radio']):hover:not(:disabled) { border-color: var(--chinh); }
+input:is([type='checkbox'], [type='radio']):is(:checked, :indeterminate) { border-color: var(--chinh); background-color: var(--chinh); }
+input[type='checkbox']:checked { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7.5'/%3E%3C/svg%3E"); }
+input[type='checkbox']:indeterminate { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.4' stroke-linecap='round'%3E%3Cpath d='M6 12h12'/%3E%3C/svg%3E"); }
+input[type='radio']:checked { background-image: radial-gradient(circle, white 0 30%, transparent 34%); }
+input:is([type='checkbox'], [type='radio']):disabled { cursor: not-allowed; opacity: 0.55; }
+@media (forced-colors: active) { select:not([multiple]), input:is([type='checkbox'], [type='radio']) { appearance: auto; } }
 
 /* Bảng danh sách: tiêu đề, dòng cộng và cột đầu đứng yên khi cuộn. */
 .bang-loc { table-layout: fixed; border-collapse: separate; border-spacing: 0; text-align: left; }

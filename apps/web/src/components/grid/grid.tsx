@@ -5,6 +5,7 @@ import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ComponentPro
 import { cellOf, describeFilter, isDay, isNumber, usable, valueLabel, type CellValue, type ColFilter, type ColumnDef } from '@qlbs/rules';
 import { dmy } from '../../lib/labels.ts';
 import { Sheet } from '../sheet.tsx';
+import { Select } from '../select.tsx';
 import { Button, Loading, box, cx, menuBox, menuRow } from '../ui.tsx';
 import { ColumnPicker } from './columns.tsx';
 import { FilterPanel, withFilter, type AskValues, type GridState } from './filter.tsx';
@@ -100,7 +101,7 @@ export function GridPager({ page, pageSize, total, onPage, onSize }: GridPage) {
   if (total <= SIZES[0]! && pages < 2) return null;
   return <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-vien px-3 py-2">
     <p className="text-mo">{n((page - 1) * pageSize + 1)} đến {n(Math.min(total, page * pageSize))} trong {n(total)}</p>
-    {onSize && <label className="flex items-center gap-2 text-mo max-sm:hidden">Mỗi trang<select className={cx(box, 'px-2! text-chu')} value={pageSize} onChange={(e) => onSize(Number(e.target.value))}>{[...new Set([...SIZES, pageSize])].sort((a, b) => a - b).map((s) => <option key={s} value={s}>{s}</option>)}</select></label>}
+    {onSize && <label className="flex items-center gap-2 text-mo max-sm:hidden">Mỗi trang<Select className={cx(box, 'px-2! text-chu')} value={pageSize} onChange={(e) => onSize(Number(e.target.value))}>{[...new Set([...SIZES, pageSize])].sort((a, b) => a - b).map((s) => <option key={s} value={s}>{s}</option>)}</Select></label>}
     {pages > 1 && <div className="ml-auto flex items-center gap-2"><Button disabled={page <= 1} onClick={() => onPage(page - 1)}>Trước</Button><form className="flex items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); go(); }}><label className="flex items-center gap-1.5"><span className="max-sm:sr-only">Trang</span><input aria-label={`Tới trang, từ 1 đến ${pages}`} inputMode="numeric" className={cx(box, 'w-14 px-1! text-center')} value={typed ?? page} onFocus={(e) => e.target.select()} onChange={(e) => setTyped(e.target.value.replace(/\D/g, ''))} onBlur={go} /></label><span className="text-mo">/ {n(pages)}</span></form><Button disabled={page >= pages} onClick={() => onPage(page + 1)}>Sau</Button></div>}
   </div>;
 }

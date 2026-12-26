@@ -7,6 +7,7 @@ import { PEOPLE_COLUMNS } from '@qlbs/rules';
 import { ServerGrid } from '../components/grid/server.tsx';
 import { FormSheet, Sheet } from '../components/sheet.tsx';
 import { Split } from '../components/side.tsx';
+import { Select } from '../components/select.tsx';
 import { Button, Check, Done, Failed, Field, Loading, PageHeader, Pick, SearchBox, Secret, Segment, Tag, box, cx } from '../components/ui.tsx';
 import { catalogQuery, meQuery, peopleQuery, refresh, rolesQuery, unitsQuery } from '../lib/api.ts';
 import { can } from '../lib/nav.ts';
@@ -64,8 +65,8 @@ export function PeoplePage() {
       <PageHeader title="Nhân sự" note={d && `${d.total.toLocaleString('vi-VN')} người`}>{can(me, 'people.edit') && <Button kind="primary" onClick={() => { setDone(null); setForm('new'); }}><UserPlus size={17} aria-hidden />Thêm người</Button>}</PageHeader>
       <div className="grid grid-cols-2 gap-2 lg:flex lg:flex-wrap">
         <SearchBox className="col-span-2 lg:w-72" value={text} onChange={(e) => setText(e.target.value)} aria-label="Tìm người" placeholder="Tên, mã, chức danh, điện thoại" />
-        <select aria-label="Đơn vị" className={cx(box, 'min-w-0 lg:max-w-60', !search.unitId && 'max-lg:hidden')} value={search.unitId ?? ''} onChange={(e) => set({ unitId: Number(e.target.value) || undefined })}><option value="">Mọi đơn vị</option>{units.data?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-        <select aria-label="Vai trò" className={cx(box, 'min-w-0 lg:max-w-52', !search.roleId && 'max-lg:hidden')} value={search.roleId ?? ''} onChange={(e) => set({ roleId: Number(e.target.value) || undefined })}><option value="">Mọi vai trò</option>{roles.data?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+        <Select aria-label="Đơn vị" className={cx(box, 'min-w-0 lg:max-w-60', !search.unitId && 'max-lg:hidden')} value={search.unitId ?? ''} onChange={(e) => set({ unitId: Number(e.target.value) || undefined })}><option value="">Mọi đơn vị</option>{units.data?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>
+        <Select aria-label="Vai trò" className={cx(box, 'min-w-0 lg:max-w-52', !search.roleId && 'max-lg:hidden')} value={search.roleId ?? ''} onChange={(e) => set({ roleId: Number(e.target.value) || undefined })}><option value="">Mọi vai trò</option>{roles.data?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>
         <Segment className="col-span-2 max-w-full lg:ml-auto" label="Tình trạng" value={search.show} options={SHOW} onChange={(show) => set({ show })} />
       </div>
       {done && !done.password && <Done>{done.message}</Done>}

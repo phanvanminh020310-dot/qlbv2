@@ -5,6 +5,7 @@ import type { AssetReport, ReportKind } from '@qlbs/contracts';
 import { today, type ColumnDef } from '@qlbs/rules';
 import { cellText } from '../../components/grid/grid.tsx';
 import { LocalGrid } from '../../components/grid/local.tsx';
+import { Select } from '../../components/select.tsx';
 import { Failed, Loading, PageHeader, box, buttonClass, cx } from '../../components/ui.tsx';
 import { meQuery, unitsQuery } from '../../lib/api.ts';
 import { optionsQuery, params, reportQuery } from '../../lib/asset.ts';
@@ -23,10 +24,10 @@ export function AssetReportsPage() {
   return <>
     <PageHeader title="Báo cáo tài sản" note={data?.note}>{can(me, 'asset.finance') && ok && <><a href={url('pdf')} target="_blank" rel="noreferrer" className={buttonClass()}><Printer size={17} aria-hidden />In</a><a href={url('xlsx')} className={buttonClass()}><FileSpreadsheet size={17} aria-hidden />Tải Excel</a></>}</PageHeader>
     <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[14rem_minmax(0,1fr)]">
-      <select aria-label="Loại báo cáo" className={cx(box, 'lg:hidden')} value={kind} onChange={(e) => setKind(e.target.value as ReportKind)}>{KINDS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</select>
+      <Select aria-label="Loại báo cáo" className={cx(box, 'lg:hidden')} value={kind} onChange={(e) => setKind(e.target.value as ReportKind)}>{KINDS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}</Select>
       <nav aria-label="Loại báo cáo" className="khoi max-lg:hidden">{KINDS.map((x) => <button key={x.id} type="button" aria-pressed={kind === x.id} onClick={() => setKind(x.id)} className={cx('block w-full border-b border-vien px-3.5 py-2 text-left last:border-0', kind === x.id ? 'bg-chinh-nhat' : 'hover:bg-mat2')}><span className="block font-semibold">{x.label}</span><span className="block text-sm text-mo">{x.about}</span></button>)}</nav>
       <div className="flex min-w-0 flex-col gap-2"><div className="grid grid-cols-2 gap-2 lg:flex lg:flex-wrap">
-        <select aria-label="Khoa, phòng" className={cx(box, 'min-w-0 lg:max-w-60')} value={unit} onChange={(e) => setUnit(e.target.value)}><option value="">Mọi khoa, phòng</option><option value="0">Trong kho</option>{units?.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</select>{books.length > 1 && <select aria-label="Sổ" className={cx(box, 'min-w-0')} value={book} onChange={(e) => setBook(e.target.value)}><option value="">Mọi sổ</option>{books.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</select>}
+        <Select aria-label="Khoa, phòng" className={cx(box, 'min-w-0 lg:max-w-60')} value={unit} onChange={(e) => setUnit(e.target.value)}><option value="">Mọi khoa, phòng</option><option value="0">Trong kho</option>{units?.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select>{books.length > 1 && <Select aria-label="Sổ" className={cx(box, 'min-w-0')} value={book} onChange={(e) => setBook(e.target.value)}><option value="">Mọi sổ</option>{books.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select>}
         {k.span && <><label className="flex items-center gap-2 max-lg:flex-col max-lg:items-stretch max-lg:gap-1"><span className="text-mo">Từ ngày</span><input type="date" className={cx(box, 'min-w-0')} value={from} max={to} onChange={(e) => setFrom(e.target.value)} /></label><label className="flex items-center gap-2 max-lg:flex-col max-lg:items-stretch max-lg:gap-1"><span className="text-mo">đến ngày</span><input type="date" className={cx(box, 'min-w-0')} value={to} min={from} onChange={(e) => setTo(e.target.value)} /></label></>}</div>
         {!ok ? <p className="khoi p-6">Chọn khoảng ngày hợp lệ để xem báo cáo.</p> : error ? <Failed error={error} retry={() => void refetch()} /> : !data ? <Loading label="Đang lập báo cáo" /> : <Table key={data.title} r={data} kind={kind} busy={isPlaceholderData} />}</div>
     </div></>;

@@ -7,6 +7,7 @@ import { VoucherQuery, type VoucherDetail, type VoucherKind, type VoucherState }
 import { VOUCHERS, VOUCHER_COLUMNS } from '@qlbs/rules';
 import { ServerGrid } from '../../components/grid/server.tsx';
 import { Facts, Part, Split } from '../../components/side.tsx';
+import { Select } from '../../components/select.tsx';
 import { Area, Button, Confirm, Failed, Loading, PageHeader, SearchBox, Segment, Tag, Toast, box, buttonClass, cx, menuBox, menuRow, when } from '../../components/ui.tsx';
 import { api, meQuery, refresh } from '../../lib/api.ts';
 import { VOUCHER_KINDS, VSTATE, condition, count, optionsQuery, vnd, voucherQuery, vouchersQuery } from '../../lib/asset.ts';
@@ -49,7 +50,7 @@ export function VouchersPage() {
   return <>
     <PageHeader title="Chứng từ tài sản" note={d && `${count(d.total)} chứng từ`}>{can(me, 'asset.edit') && opt.data && <VoucherMenu kind="primary" align="end" list={[]} books={opt.data.books} onPick={(kind) => setForm({ kind })}><FilePlus2 size={17} aria-hidden />Lập chứng từ</VoucherMenu>}</PageHeader>
     <div className="grid grid-cols-2 gap-2 lg:flex lg:flex-wrap"><SearchBox className="lg:w-72" value={text} onChange={(e) => setText(e.target.value)} aria-label="Tìm chứng từ" placeholder="Số, lý do, mã tài sản" />
-      <select aria-label="Loại chứng từ" className={cx(box, 'min-w-0', !search.kind && 'max-lg:hidden')} value={search.kind ?? ''} onChange={(e) => set({ kind: (e.target.value || undefined) as VoucherQuery['kind'] })}><option value="">Mọi loại</option>{VOUCHER_KINDS.map((k) => <option key={k} value={k}>{VOUCHERS[k].label}</option>)}</select>
+      <Select aria-label="Loại chứng từ" className={cx(box, 'min-w-0', !search.kind && 'max-lg:hidden')} value={search.kind ?? ''} onChange={(e) => set({ kind: (e.target.value || undefined) as VoucherQuery['kind'] })}><option value="">Mọi loại</option>{VOUCHER_KINDS.map((k) => <option key={k} value={k}>{VOUCHERS[k].label}</option>)}</Select>
       <Segment className="col-span-2 max-w-full lg:ml-auto" label="Trạng thái" value={search.state ?? 'ALL'} options={SHOW} onChange={(s) => set({ state: s === 'ALL' ? undefined : s })} /></div>
     <Split title={one ? `${VOUCHERS[one.kind].label} ${one.code}` : 'Chứng từ'} note={one?.toUnit} onClose={() => open()} side={mo ? <VoucherPanel key={mo} id={mo} onEdit={(voucher) => setForm({ kind: voucher.kind, voucher })} onDone={(m, gone) => { if (gone) open(); setToast(m); }} /> : null}>
       <ServerGrid name="chung-tu" label="Danh sách chứng từ" list={list} loading="Đang tải chứng từ" path="/vouchers" query={query} set={set} defs={can(me, 'asset.edit') || can(me, 'asset.approve') || can(me, 'asset.finance') ? VOUCHER_COLUMNS : NO_MONEY} id={(v) => v.id} openId={mo} onOpen={(v) => open(v.id)}

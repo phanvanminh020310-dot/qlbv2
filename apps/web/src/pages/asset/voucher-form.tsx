@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { AssetDetail, VoucherInput, type VoucherDetail, type VoucherKind } from '@qlbs/contracts';
 import { CONDITIONS, VOUCHERS, today, type AssetStatus } from '@qlbs/rules';
 import { FormSheet, Sheet } from '../../components/sheet.tsx';
+import { Select } from '../../components/select.tsx';
 import { Area, Check, Failed, Field, Loading, Pick, cx } from '../../components/ui.tsx';
 import { api, unitsQuery } from '../../lib/api.ts';
 import { condition, optionsQuery, status } from '../../lib/asset.ts';
@@ -51,7 +52,7 @@ export function VoucherForm({ kind, chosen, voucher, onClose, onSaved }: { kind:
             <div className="flex items-start gap-2"><p className="min-w-0 flex-1"><span className="font-medium">{a?.name}</span> <span className="font-hep text-mo">{a?.code}</span><span className="block text-sm text-mo">{[a?.unit, a?.place, a?.condition && condition(a.condition)].filter(Boolean).join(', ')}</span></p><button type="button" aria-label={`Bỏ ${a?.code}`} onClick={() => set({ lines: v.lines.filter((_, k) => k !== i) })} className="-mt-1.5 grid size-11 shrink-0 place-items-center rounded-md hover:bg-chim lg:size-9"><X size={17} aria-hidden /></button></div>
             <div className="grid gap-2 sm:grid-cols-3">
               {rule.amount && <MoneyField bare label={`${rule.amount} của ${a?.code}`} value={l.amount} onChange={(amount) => line(i, { amount })} error={err[`lines.${i}.amount`]} hint={rule.amount} />}
-              {rule.condition && <select aria-label={`Tình trạng ${a?.code}`} value={l.condition ?? ''} onChange={(e) => line(i, { condition: (e.target.value || null) as never })} className="h-11 rounded-md border border-vien-o bg-mat px-2.5 lg:h-9"><option value="">Tình trạng không đổi</option>{Object.entries(CONDITIONS).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</select>}
+              {rule.condition && <Select aria-label={`Tình trạng ${a?.code}`} value={l.condition ?? ''} onChange={(e) => line(i, { condition: (e.target.value || null) as never })} className="h-11 rounded-md border border-vien-o bg-mat px-2.5 lg:h-9"><option value="">Tình trạng không đổi</option>{Object.entries(CONDITIONS).map(([k, t]) => <option key={k} value={k}>{t}</option>)}</Select>}
               <input aria-label={`Ghi chú ${a?.code}`} placeholder={kind === 'UPGRADE' ? 'Nâng cấp gì, sẽ ghi vào cấu hình' : 'Ghi chú'} value={l.note} onChange={(e) => line(i, { note: e.target.value })} className={cx('h-11 rounded-md border border-vien-o bg-mat px-3 lg:h-9', !rule.amount && !rule.condition ? 'sm:col-span-3' : rule.amount && rule.condition ? '' : 'sm:col-span-2')} />
             </div></li>; })}</ul>
         </section>

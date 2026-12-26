@@ -5,6 +5,7 @@ import { ActivityQuery, type ActivityItem } from '@qlbs/contracts';
 import { ACTIVITY_COLUMNS, SIGNIN_COLUMNS } from '@qlbs/rules';
 import { ServerGrid } from '../components/grid/server.tsx';
 import { Facts, Part, Split } from '../components/side.tsx';
+import { Select } from '../components/select.tsx';
 import { PageHeader, SearchBox, Segment, Tag, box, cx, when } from '../components/ui.tsx';
 import { activitiesQuery } from '../lib/api.ts';
 import { ACTIONS, areaName, areasOf, fieldName } from '../lib/labels.ts';
@@ -24,7 +25,7 @@ export function ActivitiesPage() {
       <PageHeader title="Nhật ký" note={d && `${d.total.toLocaleString('vi-VN')} dòng`}><Segment label="Loại nhật ký" value={search.kind} options={[{ id: 'thao-tac', label: 'Thao tác' }, { id: 'dang-nhap', label: 'Đăng nhập' }]} onChange={(kind) => set({ kind, area: '', filter: undefined, order: undefined })} /></PageHeader>
       <div className="grid grid-cols-2 gap-2 lg:flex">
         <SearchBox className="col-span-2 lg:w-80" value={text} onChange={(e) => setText(e.target.value)} aria-label="Tìm trong nhật ký" placeholder={log ? 'Nội dung, người làm' : 'Người đăng nhập, địa chỉ máy'} />
-        {log && <select aria-label="Phân hệ" className={cx(box, 'col-span-2 min-w-0', !search.area && 'max-lg:hidden')} value={search.area} onChange={(e) => set({ area: e.target.value })}><option value="">Mọi phân hệ</option>{d?.areas.map((m) => <option key={m} value={m}>{areaName(m)}</option>)}</select>}
+        {log && <Select aria-label="Phân hệ" className={cx(box, 'col-span-2 min-w-0', !search.area && 'max-lg:hidden')} value={search.area} onChange={(e) => set({ area: e.target.value })}><option value="">Mọi phân hệ</option>{d?.areas.map((m) => <option key={m} value={m}>{areaName(m)}</option>)}</Select>}
         <label className="flex items-center gap-2 max-lg:flex-col max-lg:items-stretch max-lg:gap-1"><span className="text-mo">Từ ngày</span><input type="date" className={cx(box, 'min-w-0')} value={search.from ?? ''} max={search.to} onChange={(e) => set({ from: e.target.value || undefined })} /></label>
         <label className="flex items-center gap-2 max-lg:flex-col max-lg:items-stretch max-lg:gap-1"><span className="text-mo">đến ngày</span><input type="date" className={cx(box, 'min-w-0')} value={search.to ?? ''} min={search.from} onChange={(e) => set({ to: e.target.value || undefined })} /></label>
       </div>

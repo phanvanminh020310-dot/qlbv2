@@ -4,6 +4,7 @@ import { ArrowDownWideNarrow, ArrowLeft, ArrowRight, ArrowUpNarrowWide, ChevronR
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type ReactNode } from 'react';
 import type { GridValues } from '@qlbs/contracts';
 import { addDays, addMonths, compareCells, foldVi, isDay, isNumber, monthDays, monthOf, opInputs, opsFor, readNumber, sortLabels, today, usable, valueLabel, type ColFilter, type ColumnDef, type FilterOp, type GridFilter } from '@qlbs/rules';
+import { Select } from '../select.tsx';
 import { Button, SearchBox, box, cx } from '../ui.tsx';
 
 export interface GridState { filter?: GridFilter; order?: string }
@@ -85,7 +86,7 @@ export function FilterPanel({ name, def, state, onState, ask, onClose, onHide, o
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3">
         {day && <div className="flex shrink-0 flex-wrap gap-1">{quick().map(([l, x, y]) => <button key={l} type="button" onClick={() => send({ op: 'between', ...(x ? { a: x } : {}), ...(y ? { b: y } : {}) })} className="min-h-9 rounded-full border border-vien px-2.5 text-sm hover:border-vien-o hover:bg-mat2 lg:min-h-7">{l}</button>)}</div>}
-        {ops.length > 0 && <div className="flex shrink-0 flex-col gap-1.5"><select aria-label="Điều kiện" className={box} value={op} onChange={(e) => { setOp(e.target.value as FilterOp | ''); setNote(''); }}><option value="">{day || num ? 'Đặt khoảng, điều kiện…' : 'Đặt điều kiện…'}</option>{ops.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+        {ops.length > 0 && <div className="flex shrink-0 flex-col gap-1.5"><Select aria-label="Điều kiện" className={box} value={op} onChange={(e) => { setOp(e.target.value as FilterOp | ''); setNote(''); }}><option value="">{day || num ? 'Đặt khoảng, điều kiện…' : 'Đặt điều kiện…'}</option>{ops.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>
           {opInputs(op || undefined) > 0 && <div className="flex items-center gap-1.5">{input(a, setA, op === 'between' ? 'Từ' : 'Giá trị')}{op === 'between' && <><span className="text-mo">đến</span>{input(b, setB, 'Đến')}</>}</div>}
           {num && !bad && opInputs(op || undefined) > 0 && (a || b) && <p className="text-sm text-mo">Hiểu là {[a, b].slice(0, opInputs(op || undefined)).map((v) => (v ? n(readNumber(v)!) : '…')).join(' đến ')}</p>}{bad && <p className="text-sm text-gap">Chưa đọc được số. Gõ ví dụ 5.000.000, 5tr, 1,2 tỷ.</p>}</div>}
         {paste !== null ? <div className="flex flex-col gap-2"><label htmlFor="dan-nhieu" className="font-medium">Dán danh sách, mỗi dòng một giá trị</label><textarea id="dan-nhieu" autoFocus rows={7} className="w-full rounded-md border border-vien-o bg-mat px-3 py-2 font-hep" value={paste} onChange={(e) => setPaste(e.target.value)} /><div className="flex justify-end gap-2"><Button onClick={() => setPaste(null)}>Quay lại</Button><Button kind="primary" disabled={!paste.trim()} onClick={() => take(paste)}>Chọn các giá trị này</Button></div></div>

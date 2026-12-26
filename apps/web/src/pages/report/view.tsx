@@ -8,6 +8,7 @@ import { LocalGrid } from '../../components/grid/local.tsx';
 import { PrintButton } from '../../components/print-button.tsx';
 import { FormSheet } from '../../components/sheet.tsx';
 import { ReportOpen } from '@qlbs/contracts';
+import { Select } from '../../components/select.tsx';
 import { Area, Button, Confirm, Dock, Failed, Loading, PageHeader, Segment, Tag, Toast, box, buttonClass, cx } from '../../components/ui.tsx';
 import { api, refresh } from '../../lib/api.ts';
 import { params } from '../../lib/asset.ts';
@@ -29,8 +30,8 @@ export function ReportViewPage() {
     <div className="flex flex-wrap items-center gap-2"><Segment<Period> label="Kỳ báo cáo" value={mode} onChange={(m) => { setPick([]); set({ mode: m, day: m === 'RANGE' ? d.from : q.day, to: m === 'RANGE' ? (d.to > now ? now : d.to) : undefined }); }} options={(Object.keys(PERIODS) as Period[]).map((id) => ({ id, label: PERIODS[id] }))} />
       {mode === 'RANGE' ? <><label className="flex items-center gap-2">Từ <input type="date" className={box} value={d.from} max={d.to} onChange={(e) => { if (e.target.value) set({ day: e.target.value }); }} /></label><label className="flex items-center gap-2">đến <input type="date" className={box} value={d.to} min={d.from} max={now} onChange={(e) => { if (e.target.value) set({ to: e.target.value }); }} /></label></>
         : <div className="flex items-center gap-1"><Button aria-label="Kỳ trước" className="px-2.5" onClick={() => step(-1)}><ChevronLeft size={18} aria-hidden /></Button><Button disabled={!q.day} onClick={() => set({ day: undefined })}>Kỳ này</Button><Button aria-label="Kỳ sau" className="px-2.5" disabled={d.to >= now} onClick={() => step(1)}><ChevronRight size={18} aria-hidden /></Button></div>}
-      {d.forms.length > 1 && <select aria-label="Mẫu báo cáo" className={cx(box, 'max-w-full min-w-0')} value={d.form.id} onChange={(e) => { setPick([]); set({ formId: Number(e.target.value), unitId: undefined }); }}>{d.forms.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
-      {d.units.length > 1 && <select aria-label="Khoa, phòng" className={cx(box, 'max-w-full min-w-0')} value={d.unitId ?? ''} onChange={(e) => set({ unitId: Number(e.target.value) || undefined })}><option value="">Toàn viện, {d.units.length} khoa</option>{d.units.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
+      {d.forms.length > 1 && <Select aria-label="Mẫu báo cáo" className={cx(box, 'max-w-full min-w-0')} value={d.form.id} onChange={(e) => { setPick([]); set({ formId: Number(e.target.value), unitId: undefined }); }}>{d.forms.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>}
+      {d.units.length > 1 && <Select aria-label="Khoa, phòng" className={cx(box, 'max-w-full min-w-0')} value={d.unitId ?? ''} onChange={(e) => set({ unitId: Number(e.target.value) || undefined })}><option value="">Toàn viện, {d.units.length} khoa</option>{d.units.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>}
     </div>
     <div className={cx('flex flex-1 flex-col gap-4', isPlaceholderData && 'pointer-events-none opacity-60')}>
       <section className="khoi"><div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-vien px-3.5 py-2.5"><h2 className="font-semibold">{one?.name ?? 'Toàn viện'}</h2><p className="text-mo">{one ? `Có số liệu ${one.filled} trên ${d.days} ngày` : `${full} trên ${d.units.length} khoa đã nhập đủ ${d.days} ngày`}</p>{one?.closing && <Tag tone="tot">Đã chốt đến {dmyy(one.closing.to)}</Tag>}</div><FormGrid body={d.form.body} cell={(r, c) => showNumber(d.cells[r.key]?.[c.key])} /></section>

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import type { ReportDay } from '@qlbs/contracts';
 import { WEEKDAYS, addDays, dm, dmyy, fillForm, monthDays, today, weekday, type Cells, type FormCol, type FormRow } from '@qlbs/rules';
 import { PrintButton } from '../../components/print-button.tsx';
+import { Select } from '../../components/select.tsx';
 import { Alert, Button, Confirm, Dock, Failed, Loading, PageHeader, Toast, box, buttonClass, cx, when } from '../../components/ui.tsx';
 import { api, refresh } from '../../lib/api.ts';
 import { params } from '../../lib/asset.ts';
@@ -20,8 +21,8 @@ export function ReportEntryPage() {
   return <>
     <PageHeader title="Nhập báo cáo" note={units.length > 1 || d.forms.length > 1 ? undefined : `${unit.name}, ${form.name}`}><Link to="/bao-cao/tong-hop" search={{ formId: form.id, unitId: unit.id, day } as never} className={buttonClass()}>Xem theo kỳ</Link><PrintButton path={`/reports/view?${view}&mode=DAY`} /></PageHeader>
     <div className="flex flex-wrap items-center gap-2">
-      {d.forms.length > 1 && <select aria-label="Mẫu báo cáo" className={cx(box, 'max-w-full min-w-0')} value={form.id} onChange={(e) => set({ formId: Number(e.target.value), unitId: undefined })}>{d.forms.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
-      {units.length > 1 && <select aria-label="Khoa, phòng" className={cx(box, 'max-w-full min-w-0')} value={unit.id} onChange={(e) => set({ formId: form.id, unitId: Number(e.target.value) })}>{units.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}
+      {d.forms.length > 1 && <Select aria-label="Mẫu báo cáo" className={cx(box, 'max-w-full min-w-0')} value={form.id} onChange={(e) => set({ formId: Number(e.target.value), unitId: undefined })}>{d.forms.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>}
+      {units.length > 1 && <Select aria-label="Khoa, phòng" className={cx(box, 'max-w-full min-w-0')} value={unit.id} onChange={(e) => set({ formId: form.id, unitId: Number(e.target.value) })}>{units.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Select>}
       <div className="flex items-center gap-1"><Button aria-label="Ngày trước" className="px-2.5" onClick={() => set({ day: addDays(day, -1) })}><ChevronLeft size={18} aria-hidden /></Button><input type="date" aria-label="Ngày báo cáo" className={box} value={day} max={today()} onChange={(e) => { if (e.target.value) set({ day: e.target.value }); }} /><Button aria-label="Ngày sau" className="px-2.5" disabled={day >= today()} onClick={() => set({ day: addDays(day, 1) })}><ChevronRight size={18} aria-hidden /></Button></div>
       {day !== today() && <Button onClick={() => set({ day: undefined })}>Hôm nay</Button>}
     </div>

@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Loader2, RotateCw, Search, TriangleAlert, X } from 'lucide-react';
 import { AlertDialog } from 'radix-ui';
-import { useEffect, useId, useState, type ComponentProps, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { Select } from './select.tsx';
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
 
@@ -34,7 +35,7 @@ export function Pick({ label, error, hint, children, ...p }: ComponentProps<'sel
   return (
     <div>
       <label htmlFor={id} className="mb-1.5 block font-medium">{label}</label>
-      <select id={id} aria-invalid={!!error} aria-describedby={error || hint ? `${id}-n` : undefined} className={cx('h-11 w-full lg:h-9 rounded-md border bg-mat px-2.5', error ? 'border-gap' : 'border-vien-o')} {...p}>{children}</select>
+      <Select id={id} aria-invalid={!!error} aria-describedby={error || hint ? `${id}-n` : undefined} className={cx('h-11 w-full lg:h-9 rounded-md border bg-mat px-2.5', error ? 'border-gap' : 'border-vien-o')} {...p}>{children}</Select>
       {(error || hint) && <p id={`${id}-n`} className={cx('mt-1.5 text-sm', error ? 'text-gap' : 'text-mo')}>{error ?? hint}</p>}
     </div>
   );
@@ -101,8 +102,11 @@ export const Failed = ({ error, retry }: { error: Error; retry: () => void }) =>
 );
 /** Thanh thao tác ở đáy: luôn nói đang chọn gì và làm được gì. */
 export function Dock({ title, note, children, onClose }: { title: string; note: ReactNode; children?: ReactNode; onClose?: () => void }) {
+  const el = useRef<HTMLElement>(null);
+  // Báo chiều cao để dòng thông báo nằm phía trên, không che các nút.
+  useEffect(() => { const root = document.documentElement.style, o = new ResizeObserver(() => root.setProperty('--dock', `${el.current?.offsetHeight ?? 0}px`)); o.observe(el.current!); return () => { o.disconnect(); root.removeProperty('--dock'); }; }, []);
   return (
-    <section aria-label="Mục đang chọn" className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-20 mt-auto flex flex-wrap items-center gap-x-5 gap-y-2.5 rounded-[0.875rem] bg-thanh py-2.5 pr-3 pl-4 text-thanh-chu lg:bottom-3 lg:min-h-16">
+    <section ref={el} aria-label="Mục đang chọn" className="sticky bottom-[calc(4.25rem+env(safe-area-inset-bottom))] z-20 mt-auto flex flex-wrap items-center gap-x-5 gap-y-2.5 rounded-[0.875rem] bg-thanh py-2.5 pr-3 pl-4 text-thanh-chu lg:bottom-3 lg:min-h-16">
       <div role="status" className={cx('min-w-0', onClose && 'max-lg:pr-10')}><p className="font-semibold text-white">{title}</p><p className="text-sm break-words">{note}</p></div>
       {children && <div className="flex flex-wrap gap-1.5 lg:ml-auto">{children}</div>}
       {onClose && <button type="button" onClick={onClose} aria-label="Bỏ chọn" className="grid size-11 place-items-center rounded-md text-white hover:bg-white/15 max-lg:absolute max-lg:top-1 max-lg:right-1 lg:size-9"><X size={18} aria-hidden /></button>}
@@ -114,7 +118,7 @@ export const when = (iso: string | null) => iso ? new Date(iso).toLocaleString('
 export function Toast({ children, action, onAction, onClose }: { children: ReactNode; action?: string; onAction?: () => void; onClose: () => void }) {
   const [hold, setHold] = useState(false);
   useEffect(() => { if (hold) return; const t = setTimeout(onClose, 8_000); return () => clearTimeout(t); }, [hold, onClose, children]);
-  return <div role="status" onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)} onFocus={() => setHold(true)} onBlur={() => setHold(false)} className="fixed inset-x-3 bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-50 mx-auto flex w-fit max-w-xl items-center gap-2 rounded-[0.875rem] bg-thanh py-2 pr-2 pl-4 text-white shadow-2xl lg:bottom-5"><div className="min-w-0 py-1">{children}</div>{action && <Button kind="dock" onClick={onAction}>{action}</Button>}<button type="button" onClick={onClose} aria-label="Đóng thông báo" className="grid size-9 shrink-0 place-items-center rounded-md hover:bg-white/15"><X size={17} aria-hidden /></button></div>;
+  return <div role="status" onMouseEnter={() => setHold(true)} onMouseLeave={() => setHold(false)} onFocus={() => setHold(true)} onBlur={() => setHold(false)} className="fixed inset-x-3 bottom-[calc(4.75rem+var(--dock,0px)+env(safe-area-inset-bottom))] z-50 mx-auto flex w-fit max-w-xl items-center gap-2 rounded-[0.875rem] bg-thanh py-2 pr-2 pl-4 text-white shadow-2xl lg:bottom-[calc(1.25rem+var(--dock,0px))]"><div className="min-w-0 py-1">{children}</div>{action && <Button kind="dock" onClick={onAction}>{action}</Button>}<button type="button" onClick={onClose} aria-label="Đóng thông báo" className="grid size-9 shrink-0 place-items-center rounded-md hover:bg-white/15"><X size={17} aria-hidden /></button></div>;
 }
 export function Area({ label, error, hint, ...p }: ComponentProps<'textarea'> & { label: string; error?: string; hint?: string }) {
   const id = useId();
