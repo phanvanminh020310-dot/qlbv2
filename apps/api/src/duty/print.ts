@@ -1,6 +1,6 @@
 /** In lịch khám một tuần: PDF, Word, Excel. */
 import type { FastifyInstance } from 'fastify';
-import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
 import { WEEKDAYS, addDays, awayOn, daysBetween, dm, dmyy, weekday } from '@qlbs/rules';
@@ -15,11 +15,12 @@ import { buildSchedulePrintDoc, scheduleCellText, type SchedulePrintInput } from
 import { byRoom, postsOf } from './store.ts';
 
 const { dutyWeeks, dutyAssignments: a, people, units, absences: s, calendarDays, clinicRooms } = t;
+/** Mẫu in này giữ y nguyên bản cũ, kể cả thứ tự hai bác sĩ trong cùng ô (theo mã chữ, không theo bảng chữ cái tiếng Việt). */
 export async function printInput(db: Db, conf: Settings, week: typeof dutyWeeks.$inferSelect): Promise<SchedulePrintInput> {
   const start = week.startDay, end = addDays(start, 6), days = daysBetween(start, end), v = Object.fromEntries((await conf.all()).map((x) => [x.key, String(x.value).trim()]));
   const [posts, rooms, closed, study, depts] = await Promise.all([postsOf(db, week.id), db.select().from(clinicRooms).then((l) => l.sort(byRoom)), db.select().from(calendarDays).where(and(eq(calendarDays.kind, 'CLINIC_CLOSED'), gte(calendarDays.day, start), lte(calendarDays.day, end))),
     db.select({ s, name: people.fullName }).from(s).innerJoin(people, eq(people.id, s.personId)).where(and(eq(s.kind, 'STUDY'), eq(s.state, 'OK'), lte(s.fromDay, end), gte(s.toDay, start))).orderBy(asc(people.fullName), asc(s.id)), db.select().from(units).orderBy(asc(units.sortOrder), asc(units.name))]);
-  const who = posts.length ? await db.select({ postId: a.postId, id: people.id, name: people.fullName }).from(a).innerJoin(people, eq(people.id, a.personId)).where(inArray(a.postId, posts.map((p) => p.id))).orderBy(asc(people.fullName), asc(people.id)) : [];
+  const who = posts.length ? await db.select({ postId: a.postId, id: people.id, name: people.fullName }).from(a).innerJoin(people, eq(people.id, a.personId)).where(inArray(a.postId, posts.map((p) => p.id))).orderBy(sql`${people.fullName} collate "C"`, asc(a.id)) : [];
   const entries: Record<string, { userId: number; fullName: string; note: string }[]> = {}, close = new Map(closed.map((c) => [c.day, c.name]));
   const PART = { DAY: '', MORNING: 'Học buổi sáng', AFTERNOON: 'Học buổi chiều', EVENING: 'Học buổi tối' };
   for (const x of study) for (const day of days) if (awayOn({ from: x.s.fromDay, to: x.s.toDay, part: x.s.part, study: true, weekdays: x.s.weekdays }, day)) (entries[`${x.s.unitId ?? 0}:${day}`] ??= []).push({ userId: x.s.personId, fullName: x.name, note: x.s.note || PART[x.s.part] });
