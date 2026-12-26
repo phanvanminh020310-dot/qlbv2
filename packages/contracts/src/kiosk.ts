@@ -1,6 +1,7 @@
 /** Nhận phòng khám bằng khuôn mặt: màn hình phòng khám, trang quét trên điện thoại, theo dõi và mở khẩn cấp. */
 import { z } from 'zod';
 import { Day, id, need } from './base.ts';
+import { gridQuery } from './grid.ts';
 
 /** Ảnh do trang quét chụp từ camera: JPEG, từ 1 KB đến 600 KB. */
 const Frame = z.string().max(820_000).regex(/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/);
@@ -35,8 +36,9 @@ export const KioskTerminalInput = z.object({ label: z.string().trim().max(80, 'T
 export const KioskPinInput = z.object({ pin: z.string().regex(/^\d{6,12}$/, 'Mã gồm 6 đến 12 chữ số').refine((v) => new Set(v).size > 2 && !'01234567890123'.includes(v) && !'98765432109876'.includes(v), 'Mã này dễ đoán, hãy chọn mã khác') });
 export const FaceInput = z.object({ image: z.string().max(4_200_000, 'Ảnh quá lớn').regex(/^data:image\/(?:jpeg|png);base64,[A-Za-z0-9+/]+={0,2}$/, 'Chỉ nhận ảnh JPEG hoặc PNG') });
 
-export const VisitQuery = z.object({ from: Day.optional().catch(undefined), to: Day.optional().catch(undefined), q: z.string().trim().max(100).optional().catch(undefined), roomId: z.coerce.number().int().positive().optional().catch(undefined), page: z.coerce.number().int().min(1).max(10_000).optional().catch(undefined), as: z.enum(['json', 'xlsx']).optional().catch(undefined) });
+export const VisitQuery = z.object({ from: Day.optional().catch(undefined), to: Day.optional().catch(undefined), q: z.string().trim().max(100).optional().catch(undefined), roomId: z.coerce.number().int().positive().optional().catch(undefined), page: z.coerce.number().int().min(1).max(10_000).optional().catch(undefined), pageSize: z.coerce.number().int().min(10).max(200).catch(50).default(50), ...gridQuery, as: z.enum(['json', 'xlsx']).optional().catch(undefined) });
+export type VisitQuery = z.infer<typeof VisitQuery>;
 export const VisitItem = z.object({ id: z.number(), at: z.string(), name: z.string(), unit: z.string(), room: z.string(), roomName: z.string(), day: z.string().nullable(), shift: z.string(), start: z.string(), method: z.enum(['FACE', 'PIN']) });
 export type VisitItem = z.infer<typeof VisitItem>;
-export const VisitPage = z.object({ from: Day, to: Day, total: z.number(), byFace: z.number(), people: z.number(), page: z.number(), pages: z.number(), rows: z.array(VisitItem), rooms: z.array(z.object({ id: z.number(), code: z.string(), name: z.string() })) });
+export const VisitPage = z.object({ from: Day, to: Day, total: z.number(), byFace: z.number(), people: z.number(), page: z.number(), pageSize: z.number(), rows: z.array(VisitItem), rooms: z.array(z.object({ id: z.number(), code: z.string(), name: z.string() })) });
 export type VisitPage = z.infer<typeof VisitPage>;

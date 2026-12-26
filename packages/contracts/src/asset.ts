@@ -95,14 +95,14 @@ export const VoucherInput = z.object({
   /** Lưu xong gửi duyệt luôn. */ send: z.boolean().default(false), updatedAt: seen,
 });
 export type VoucherInput = z.infer<typeof VoucherInput>;
-export const VoucherQuery = z.object({ q: text(100).default(''), state: VoucherState.optional(), kind: VoucherKind.optional(), page, pageSize: z.coerce.number().int().min(10).max(100).default(50) });
+export const VoucherQuery = z.object({ q: text(100).default(''), state: VoucherState.optional(), kind: VoucherKind.optional(), page, pageSize: z.coerce.number().int().min(10).max(200).default(50), ...gridQuery });
 export type VoucherQuery = z.infer<typeof VoucherQuery>;
-export const VoucherItem = z.object({ id: z.number(), code: z.string(), kind: VoucherKind, state: VoucherState, day: z.string(), count: z.number(), amount: z.number(), toUnit: z.string(), reason: z.string(), createdBy: z.string(), decidedBy: z.string(), first: z.string() });
+export const VoucherItem = z.object({ id: z.number(), code: z.string(), kind: VoucherKind, state: VoucherState, day: z.string(), count: z.number(), amount: z.number(), toUnit: z.string(), reason: z.string(), createdBy: z.string(), decidedBy: z.string(), first: z.string(), book: z.string(), toPlace: z.string(), toHolder: z.string(), supplier: z.string(), decisionNo: z.string(), decidedAt: z.string().nullable() });
 export type VoucherItem = z.infer<typeof VoucherItem>;
 export const VoucherPage = paged(VoucherItem).extend({ waiting: z.number() });
 export type VoucherPage = z.infer<typeof VoucherPage>;
 export const VoucherDetail = VoucherItem.extend({
-  bookId: z.number(), book: z.string(), toUnitId: z.number().nullable(), toPlaceId: z.number().nullable(), toHolderId: z.number().nullable(), supplierId: z.number().nullable(), toPlace: z.string(), toHolder: z.string(), supplier: z.string(), decisionNo: z.string(), note: z.string(), createdAt: z.string(), sentAt: z.string().nullable(), decidedAt: z.string().nullable(), decision: z.string(), updatedAt: z.string(),
+  bookId: z.number(), toUnitId: z.number().nullable(), toPlaceId: z.number().nullable(), toHolderId: z.number().nullable(), supplierId: z.number().nullable(), note: z.string(), createdAt: z.string(), sentAt: z.string().nullable(), decision: z.string(), updatedAt: z.string(),
   lines: z.array(z.object({ assetId: z.number(), code: z.string(), name: z.string(), serial: z.string(), fromUnit: z.string(), fromPlace: z.string(), status: AssetStatus, amount: z.number(), condition: Condition.nullable(), note: z.string() })), stocktakeId: z.number().nullable(),
   can: z.object({ edit: z.boolean(), send: z.boolean(), decide: z.boolean(), undo: z.boolean(), remove: z.boolean() }), /** Vì sao người này chưa duyệt được. */ blocked: z.string(),
 });
@@ -129,10 +129,10 @@ export const StocktakeDetail = StocktakeItem.extend({
 export type StocktakeDetail = z.infer<typeof StocktakeDetail>;
 export const LineShow = z.enum(['ALL', 'WAIT', 'SEEN', 'DIFF', 'MATCH', 'MOVED', 'WORN', 'MISSING', 'EXTRA', 'UNKNOWN', 'CHANGED']);
 export type LineShow = z.infer<typeof LineShow>;
-export const LineQuery = z.object({ q: text(100).default(''), unitId: z.coerce.number().int().min(0).optional(), placeId: num, show: LineShow.default('ALL'), page, pageSize: z.coerce.number().int().min(10).max(200).default(50) });
+export const LineQuery = z.object({ q: text(100).default(''), unitId: z.coerce.number().int().min(0).optional(), placeId: num, show: LineShow.default('ALL'), page, pageSize: z.coerce.number().int().min(10).max(200).default(50), ...gridQuery });
 export type LineQuery = z.infer<typeof LineQuery>;
 export const CountLine = z.object({
-  id: z.number(), assetId: z.number().nullable(), code: z.string(), name: z.string(), serial: z.string(), hostname: z.string(), expected: z.boolean(), bookUnitId: z.number().nullable(), bookUnit: z.string(), bookPlaceId: z.number().nullable(), bookPlace: z.string(), bookCondition: z.string(),
+  id: z.number(), assetId: z.number().nullable(), code: z.string(), name: z.string(), serial: z.string(), hostname: z.string(), specs: z.string(), expected: z.boolean(), bookUnitId: z.number().nullable(), bookUnit: z.string(), bookPlaceId: z.number().nullable(), bookPlace: z.string(), bookCondition: z.string(),
   state: z.enum(['WAIT', 'SEEN', 'ABSENT']), unitId: z.number().nullable(), unit: z.string(), placeId: z.number().nullable(), place: z.string(), condition: z.string(), result: z.enum(['', 'MATCH', 'MOVED', 'WORN', 'MISSING', 'EXTRA', 'UNKNOWN']), by: z.string(), at: z.string().nullable(), note: z.string(), settle: z.enum(['', 'MOVE', 'LOST', 'BROKEN', 'ACCEPT']), voucherId: z.number().nullable(), voucher: z.string(), sync: z.enum(['', 'ADDED', 'DELETED', 'OUT']),
 });
 export type CountLine = z.infer<typeof CountLine>;

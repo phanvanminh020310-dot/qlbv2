@@ -1,15 +1,16 @@
 /** Chứng từ tài sản: lập, gửi, duyệt, huỷ. Hồ sơ tài sản chỉ đổi nơi dùng và trạng thái qua đây. */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { alias } from 'drizzle-orm/pg-core';
-import { and, asc, count, desc, eq, exists, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm';
-import { DecideInput, ReasonInput, VoucherInput, VoucherQuery, type Me, type VoucherDetail, type VoucherPage } from '@qlbs/contracts';
-import { STATUSES, VOUCHERS, effect, plusMonths, type Movable } from '@qlbs/rules';
+import { and, asc, count, desc, eq, exists, gt, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { DecideInput, ReasonInput, ValuesQuery, VoucherInput, VoucherQuery, type GridValues, type Me, type VoucherDetail, type VoucherPage } from '@qlbs/contracts';
+import { STATUSES, VOUCHERS, VOUCHER_COLUMNS, effect, plusMonths, type Movable } from '@qlbs/rules';
 import { record, type Entry } from '../activity/log.ts';
 import { need, sessionOf } from '../auth/plugin.ts';
 import type { Db } from '../db/client.ts';
 import * as t from '../db/schema/index.ts';
 import { assertFresh, idOf, type Tx } from '../lib/db.ts';
 import { AppError, parse } from '../lib/errors.ts';
+import { at, gridCols, gridOrder, gridValues, gridWhere, nameIn } from '../lib/grid.ts';
 import { holdersOf, notify } from '../lib/notices.ts';
 import { can, canIn, within } from '../lib/reach.ts';
 import { has } from '../lib/text.ts';
@@ -57,20 +58,25 @@ async function tellApprovers(tx: Tx, me: Me, x: Voucher) {
   await notify(tx, ids, { area: 'asset', title: `${VOUCHERS[x.kind].label} ${x.code} chờ duyệt`, body: `${me.fullName} lập. ${x.reason}`, link: link(x.id) }, me.id);
 }
 
+const has1 = at('vouchers'), FIRST = sql<string>`coalesce((select y.code || ' ' || y.name from voucher_lines x join assets y on y.id = x.asset_id where x.voucher_id = vouchers.id order by x.position limit 1), '')`, COUNT = sql<number>`(select count(*) from voucher_lines x where x.voucher_id = vouchers.id)`, AMOUNT = sql<number>`(select coalesce(sum(x.amount), 0) from voucher_lines x where x.voucher_id = vouchers.id)`;
+const COLS = gridCols(VOUCHER_COLUMNS, { code: has1('code'), day: has1('day'), kind: has1('kind'), first: FIRST, count: COUNT, toUnit: nameIn('units', 'vouchers.to_unit_id'), toPlace: nameIn('places', 'vouchers.to_place_id'), toHolder: nameIn('people', 'vouchers.to_holder_id', 'full_name'), reason: has1('reason'), supplier: nameIn('suppliers', 'vouchers.supplier_id'), decisionNo: has1('decision_no'), amount: sql`nullif(${AMOUNT}, 0)`, book: nameIn('asset_books', 'vouchers.book_id'), createdBy: nameIn('people', 'vouchers.created_by', 'full_name'), state: has1('state'), decidedBy: nameIn('people', 'vouchers.decided_by', 'full_name'), decidedAt: has1('decided_at') }), { amount: _amount, ...NO_MONEY } = COLS;
+
 export function registerVouchers(app: FastifyInstance, db: Db, conf: Settings) {
   const view = { preHandler: need('asset.view') }, edit = { preHandler: need('asset.edit') }, approve = { preHandler: need('asset.approve') }, maker = alias(p, 'maker'), boss = alias(p, 'boss');
   /** Thấy chứng từ khi thấy ít nhất một tài sản trong đó, hoặc khoa mình là nơi nhận. */
   const seen = (me: Me) => me.access['asset.view'] === 'ALL' ? undefined : or(eq(v.createdBy, me.id), within(me.access['asset.view'], v.toUnitId), exists(db.select({ x: sql`1` }).from(vl).innerJoin(a, eq(a.id, vl.assetId)).where(and(eq(vl.voucherId, v.id), or(within(me.access['asset.view'], a.unitId), within(me.access['asset.view'], fromUnit))))));
-  const list = (r: Reader) => r.select({ v, book: b.name, toUnit: units.name, place: pl.name, holder: p.fullName, supplier: s.name, by: maker.fullName, boss: boss.fullName, count: sql<number>`(select count(*) from voucher_lines x where x.voucher_id = vouchers.id)`.mapWith(Number), amount: sql<number>`(select coalesce(sum(x.amount), 0) from voucher_lines x where x.voucher_id = vouchers.id)`.mapWith(Number),
-    first: sql<string>`coalesce((select y.code || ' ' || y.name from voucher_lines x join assets y on y.id = x.asset_id where x.voucher_id = vouchers.id order by x.position limit 1), '')` }).from(v).innerJoin(b, eq(b.id, v.bookId)).leftJoin(units, eq(units.id, v.toUnitId)).leftJoin(pl, eq(pl.id, v.toPlaceId)).leftJoin(p, eq(p.id, v.toHolderId)).leftJoin(s, eq(s.id, v.supplierId)).leftJoin(maker, eq(maker.id, v.createdBy)).leftJoin(boss, eq(boss.id, v.decidedBy));
+  const list = (r: Reader) => r.select({ v, book: b.name, toUnit: units.name, place: pl.name, holder: p.fullName, supplier: s.name, by: maker.fullName, boss: boss.fullName, count: COUNT.mapWith(Number), amount: AMOUNT.mapWith(Number), first: FIRST }).from(v).innerJoin(b, eq(b.id, v.bookId)).leftJoin(units, eq(units.id, v.toUnitId)).leftJoin(pl, eq(pl.id, v.toPlaceId)).leftJoin(p, eq(p.id, v.toHolderId)).leftJoin(s, eq(s.id, v.supplierId)).leftJoin(maker, eq(maker.id, v.createdBy)).leftJoin(boss, eq(boss.id, v.decidedBy));
   type Row = Awaited<ReturnType<typeof list>>[number];
-  const item = (r: Row, money: boolean) => ({ id: r.v.id, code: r.v.code, kind: r.v.kind, state: r.v.state, day: r.v.day, count: r.count, amount: money ? r.amount : 0, toUnit: r.toUnit ?? '', reason: r.v.reason, createdBy: r.by ?? '', decidedBy: r.boss ?? '', first: r.first });
+  const item = (r: Row, money: boolean) => ({ id: r.v.id, code: r.v.code, kind: r.v.kind, state: r.v.state, day: r.v.day, count: r.count, amount: money ? r.amount : 0, toUnit: r.toUnit ?? '', reason: r.v.reason, createdBy: r.by ?? '', decidedBy: r.boss ?? '', first: r.first, book: r.book, toPlace: r.place ?? '', toHolder: r.holder ?? '', supplier: r.supplier ?? '', decisionNo: r.v.decisionNo, decidedAt: r.v.decidedAt?.toISOString() ?? null });
+  const colsOf = (me: Me) => (seesMoney(me) ? COLS : NO_MONEY);
+  const listWhere = (me: Me, q: VoucherQuery, skip = ''): SQL | undefined => and(seen(me), q.state ? eq(v.state, q.state) : undefined, q.kind ? eq(v.kind, q.kind) : undefined, q.q ? or(has(v.search, q.q), exists(db.select({ x: sql`1` }).from(vl).innerJoin(a, eq(a.id, vl.assetId)).where(and(eq(vl.voucherId, v.id), has(a.search, q.q))))) : undefined, gridWhere(colsOf(me), q.filter, skip));
 
   app.get('/api/vouchers', view, async (req): Promise<VoucherPage> => {
-    const q = parse(VoucherQuery, req.query), { me } = sessionOf(req), base = seen(me), where = and(base, q.state ? eq(v.state, q.state) : undefined, q.kind ? eq(v.kind, q.kind) : undefined, q.q ? or(has(v.search, q.q), exists(db.select({ x: sql`1` }).from(vl).innerJoin(a, eq(a.id, vl.assetId)).where(and(eq(vl.voucherId, v.id), has(a.search, q.q))))) : undefined);
-    const [[n], [w], rows] = await Promise.all([db.select({ n: count() }).from(v).where(where), db.select({ n: count() }).from(v).where(and(base, eq(v.state, 'SENT'))), list(db).where(where).orderBy(sql`${v.state} = 'SENT' desc`, desc(v.day), desc(v.id)).limit(q.pageSize).offset((q.page - 1) * q.pageSize)]);
+    const q = parse(VoucherQuery, req.query), { me } = sessionOf(req), base = seen(me), where = listWhere(me, q);
+    const [[n], [w], rows] = await Promise.all([db.select({ n: count() }).from(v).where(where), db.select({ n: count() }).from(v).where(and(base, eq(v.state, 'SENT'))), list(db).where(where).orderBy(...gridOrder(colsOf(me), q.order, [sql`${v.state} = 'SENT' desc`, desc(v.day), desc(v.id)])).limit(q.pageSize).offset((q.page - 1) * q.pageSize)]);
     return { items: rows.map((r) => item(r, seesMoney(me))), total: n!.n, waiting: w!.n, page: q.page, pageSize: q.pageSize };
   });
+  app.get('/api/vouchers/values', view, async (req): Promise<GridValues> => { const y = parse(ValuesQuery, req.query), q = parse(VoucherQuery, req.query), { me } = sessionOf(req); return gridValues(colsOf(me), y.col, y.find, (sel) => db.select(sel).from(v), listWhere(me, q, y.col)); });
   app.get('/api/vouchers/:id', view, async (req): Promise<VoucherDetail> => {
     const id = idOf(req), { me } = sessionOf(req), self = await conf.get<boolean>('asset.selfApprove'), [r] = await list(db).where(and(eq(v.id, id), seen(me))); if (!r) throw new AppError(404, 'Không tìm thấy chứng từ này'); const money = seesMoney(me), x = r.v;
     const lines = await db.select({ l: vl, x: a, unit: units.name, place: pl.name }).from(vl).innerJoin(a, eq(a.id, vl.assetId)).leftJoin(units, sql`${units.id} = ${fromUnit}`).leftJoin(pl, eq(pl.id, sql`coalesce((${vl.before}->>'placeId')::int, case when ${vl.before} ? 'placeId' then null else ${a.placeId} end)`)).where(eq(vl.voucherId, id)).orderBy(asc(vl.position));

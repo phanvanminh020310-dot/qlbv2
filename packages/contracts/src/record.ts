@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Day, id, need, page, paged, seen, text } from './base.ts';
+import { gridQuery } from './grid.ts';
 
 export const RecordState = z.enum(['WAIT', 'RETURNED', 'DONE', 'CANCELLED']);
 export const SignStep = z.object({ key: z.string().regex(/^[A-Z0-9_]{1,40}$/), name: need('tên bước', 100), title: need('chức danh dưới ô ký', 100), ask: text(300).default(''), who: z.enum(['REQUESTER', 'SIGNERS']), roles: z.array(z.string().max(60)).max(30).default([]), people: z.array(id).max(50).default([]), canReturn: z.boolean().default(true), needNote: z.boolean().default(false) });
@@ -8,9 +9,9 @@ export type FlowInput = z.infer<typeof FlowInput>;
 export const FlowItem = z.object({ id: z.number(), name: z.string(), note: z.string(), unitIds: z.array(z.number()), isDefault: z.boolean(), active: z.boolean(), steps: z.array(SignStep), updatedAt: z.string(), open: z.number(), used: z.number(), /** Bước chưa có ai ký được. */ empty: z.array(z.string()) });
 export type FlowItem = z.infer<typeof FlowItem>;
 
-export const RecordQuery = z.object({ q: z.string().trim().max(100).catch('').default(''), show: z.enum(['TURN', 'MINE', 'OPEN', 'DONE', 'ALL']).optional().catch(undefined), unitId: z.coerce.number().int().positive().optional().catch(undefined), step: z.string().max(40).optional().catch(undefined), from: Day.optional().catch(undefined), to: Day.optional().catch(undefined), page });
+export const RecordQuery = z.object({ q: z.string().trim().max(100).catch('').default(''), show: z.enum(['TURN', 'MINE', 'OPEN', 'DONE', 'ALL']).optional().catch(undefined), unitId: z.coerce.number().int().positive().optional().catch(undefined), step: z.string().max(40).optional().catch(undefined), from: Day.optional().catch(undefined), to: Day.optional().catch(undefined), page, pageSize: z.coerce.number().int().min(10).max(200).catch(50).default(50), ...gridQuery });
 export type RecordQuery = z.infer<typeof RecordQuery>;
-export const RecordItem = z.object({ id: z.number(), code: z.string(), state: RecordState, step: z.number(), steps: z.number(), stepName: z.string(), since: z.string(), urgent: z.boolean(), returns: z.number(), patient: z.string(), birth: z.string(), visitCode: z.string(), content: z.string(), requester: z.string(), unit: z.string(), createdAt: z.string(), myTurn: z.boolean() });
+export const RecordItem = z.object({ id: z.number(), code: z.string(), state: RecordState, step: z.number(), steps: z.number(), stepName: z.string(), since: z.string(), urgent: z.boolean(), returns: z.number(), patient: z.string(), birth: z.string(), visitCode: z.string(), content: z.string(), requester: z.string(), unit: z.string(), createdAt: z.string(), myTurn: z.boolean(), gender: z.string(), cardNo: z.string(), inOn: Day.nullable(), outOn: Day.nullable(), reason: z.string(), doneAt: z.string().nullable() });
 export type RecordItem = z.infer<typeof RecordItem>;
 export const RecordPage = paged(RecordItem).extend({ show: z.enum(['TURN', 'MINE', 'OPEN', 'DONE', 'ALL']), canSeeAll: z.boolean(), counts: z.object({ TURN: z.number(), MINE: z.number(), OPEN: z.number(), DONE: z.number(), ALL: z.number() }), waiting: z.array(z.object({ key: z.string(), name: z.string(), count: z.number() })) });
 export type RecordPage = z.infer<typeof RecordPage>;
@@ -23,7 +24,7 @@ export const SameRecord = z.object({ id: z.number(), code: z.string(), patient: 
 export type SameRecord = z.infer<typeof SameRecord>;
 export const NewRecord = RecordInput.safeExtend({ sign: z.boolean().default(false), anyway: z.boolean().default(false) });
 export const RecordDetail = RecordItem.omit({ steps: true, unit: true, requester: true }).extend({
-  requesterId: z.number(), requester: z.string(), requesterTitle: z.string(), creator: z.string(), unitId: z.number().nullable(), unit: z.string(), flowId: z.number(), flow: z.string(), gender: z.string(), cardNo: z.string(), inOn: Day.nullable(), outOn: Day.nullable(), payer: z.string(), reason: z.string(), amount: z.string(), returnNote: z.string(), returnedBy: z.string(), closeNote: z.string(), doneAt: z.string().nullable(), updatedAt: z.string(),
+  requesterId: z.number(), requester: z.string(), requesterTitle: z.string(), creator: z.string(), unitId: z.number().nullable(), unit: z.string(), flowId: z.number(), flow: z.string(), payer: z.string(), amount: z.string(), returnNote: z.string(), returnedBy: z.string(), closeNote: z.string(), updatedAt: z.string(),
   steps: z.array(z.object({ key: z.string(), name: z.string(), title: z.string(), ask: z.string(), needNote: z.boolean(), state: z.enum(['DONE', 'NOW', 'NEXT']), by: z.string(), at: z.string(), note: z.string(), /** Nội dung có đúng như lúc ký không. */ intact: z.boolean().nullable(), signers: z.array(z.string()) })),
   can: z.object({ sign: z.boolean(), back: z.boolean(), edit: z.boolean(), recall: z.boolean(), cancel: z.boolean() }), templates: z.array(z.object({ id: z.number(), name: z.string() })), canTemplate: z.boolean(),
 });

@@ -2,14 +2,15 @@
 import type { FastifyInstance } from 'fastify';
 import { and, arrayOverlaps, asc, count, desc, eq, gt, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
-import { BatchInput, ClaimAssign, ClaimMoveInput, ClaimNote, ClaimQuery, IssueInput, type BatchItem, type ClaimDetail, type ClaimItem, type ClaimPage, type Me } from '@qlbs/contracts';
-import { CLAIM_MOVES, CLAIM_ORDER, CLAIM_STATES, claimAfter, icdKey, icdList, today, type ClaimMove, type ClaimState, type Permission } from '@qlbs/rules';
+import { BatchInput, ClaimAssign, ClaimMoveInput, ClaimNote, ClaimQuery, IssueInput, ValuesQuery, type BatchItem, type GridValues, type ClaimDetail, type ClaimItem, type ClaimPage, type Me } from '@qlbs/contracts';
+import { CLAIM_COLUMNS, CLAIM_MOVES, CLAIM_ORDER, CLAIM_STATES, claimAfter, icdKey, icdList, today, type ClaimMove, type ClaimState, type Permission } from '@qlbs/rules';
 import { diff, record } from '../activity/log.ts';
 import { need, sessionOf } from '../auth/plugin.ts';
 import type { Db } from '../db/client.ts';
 import { claimBatches as b, claimIssues as ci, claims as c, grants as g, icdCodes, people as p, roles as r } from '../db/schema/index.ts';
 import { assertFresh, idOf, type Tx } from '../lib/db.ts';
 import { AppError, parse } from '../lib/errors.ts';
+import { at, gridCols, gridOrder, gridValues, gridWhere, nameIn } from '../lib/grid.ts';
 import { holdersOf, notify } from '../lib/notices.ts';
 import { can } from '../lib/reach.ts';
 import { dmy, has, plain } from '../lib/text.ts';
@@ -23,13 +24,14 @@ const runs = (me: Me) => can(me, 'claim.run'), vn = (n: number) => n.toLocaleStr
 const seen = (me: Me) => (runs(me) ? undefined : eq(c.assigneeId, me.id));
 /** Lượt chưa giao cho ai thì chưa thể ở bước đang sửa. */
 export const movesOf = (me: Me, x: Pick<Row, 'state' | 'assigneeId'>): ClaimMove[] => (['CONFIRM', 'FIX', 'CLOSE', 'BACK'] as const).filter((m) => claimAfter(x.state, m) && (m !== 'CONFIRM' || x.assigneeId) && (runs(me) || ((m === 'CONFIRM' || m === 'FIX') && x.assigneeId === me.id)));
-type Filter = Partial<Pick<ClaimQuery, 'q' | 'batch' | 'who' | 'error' | 'state'>>;
-function filter(me: Me, q: Filter, skip: 'state' | 'error' | '' = ''): SQL | undefined {
+type Filter = Partial<Pick<ClaimQuery, 'q' | 'batch' | 'who' | 'error' | 'state' | 'filter'>>;
+const has1 = at('claims'), COLS = gridCols(CLAIM_COLUMNS, { code: has1('code'), errors: sql`array(select distinct i.error from claim_issues i where i.claim_id = claims.id and i.error <> '' order by 1)`, issues: sql`(select count(*) from claim_issues i where i.claim_id = claims.id)`, drugs: sql`(select string_agg(distinct coalesce(nullif(i.substance, ''), i.drug_name), ', ') from claim_issues i where i.claim_id = claims.id)`, doctor: has1('doctor'), unit: has1('unit'), assignee: nameIn('people', 'claims.assignee_id', 'full_name'), state: has1('state'), batch: nameIn('claim_batches', 'claims.batch_id'), note: has1('note'), updatedAt: has1('updated_at') });
+function filter(me: Me, q: Filter, skip: 'state' | 'error' | '' = '', col = ''): SQL | undefined {
   const word = plain(q.q ?? '').trim(), hit = has(ci.search, word);
   return and(seen(me), q.batch ? eq(c.batchId, q.batch) : undefined, q.who === 'NONE' ? isNull(c.assigneeId) : q.who === 'ME' ? eq(c.assigneeId, me.id) : q.who ? eq(c.assigneeId, q.who) : undefined,
     skip === 'state' || !q.state || q.state === 'ALL' ? undefined : q.state === 'TODO' ? ne(c.state, 'CLOSED') : eq(c.state, q.state),
     skip === 'error' || !q.error ? undefined : sql`exists (select 1 from claim_issues i where i.claim_id = claims.id and i.error = ${q.error})`,
-    word ? sql`(lower(claims.code) like ${`%${word.replace(/[\\%_]/g, '\\$&')}%`} or fold_vi(claims.doctor) like ${`%${word.replace(/[\\%_]/g, '\\$&')}%`} or claims.id in (select claim_id from claim_issues where ${hit}))` : undefined);
+    word ? sql`(lower(claims.code) like ${`%${word.replace(/[\\%_]/g, '\\$&')}%`} or fold_vi(claims.doctor) like ${`%${word.replace(/[\\%_]/g, '\\$&')}%`} or claims.id in (select claim_id from claim_issues where ${hit}))` : undefined, gridWhere(COLS, q.filter, col));
 }
 
 export function registerClaims(app: FastifyInstance, db: Db, conf: Settings) {
@@ -43,13 +45,14 @@ export function registerClaims(app: FastifyInstance, db: Db, conf: Settings) {
   app.get('/api/claims', see, async (req): Promise<ClaimPage> => {
     const q = parse(ClaimQuery, req.query), { me } = sessionOf(req), where = filter(me, q);
     const [rows, [n], states, [free], errors] = await Promise.all([
-      base().where(where).orderBy(...ORDER).limit(q.pageSize).offset((q.page - 1) * q.pageSize), db.select({ n: count() }).from(c).where(where),
+      base().where(where).orderBy(...gridOrder(COLS, q.order, ORDER)).limit(q.pageSize).offset((q.page - 1) * q.pageSize), db.select({ n: count() }).from(c).where(where),
       db.select({ s: c.state, n: count() }).from(c).where(filter(me, q, 'state')).groupBy(c.state), db.select({ n: count() }).from(c).where(and(filter(me, { ...q, who: undefined, state: 'TODO' }), isNull(c.assigneeId))),
       db.select({ error: ci.error, count: sql<number>`count(distinct claim_issues.claim_id)::int` }).from(ci).innerJoin(c, eq(c.id, ci.claimId)).where(filter(me, q, 'error')).groupBy(ci.error).orderBy(desc(sql`count(distinct claim_issues.claim_id)`)).limit(50)]);
     return { items: await items(rows), total: n!.n, page: q.page, pageSize: q.pageSize, states: { ...zero(), ...Object.fromEntries(states.map((x) => [x.s, x.n])) }, free: free!.n, errors: errors.filter((x) => x.error) };
   });
+  app.get('/api/claims/values', see, async (req): Promise<GridValues> => { const v = parse(ValuesQuery, req.query), q = parse(ClaimQuery, req.query); return gridValues(COLS, v.col, v.find, (sel) => db.select(sel).from(c), filter(sessionOf(req).me, q, '', v.col)); });
   app.get('/api/claims/export', see, async (req, reply) => {
-    const q = parse(ClaimQuery, req.query), { me } = sessionOf(req), rows = await db.select({ c, batch: b.name, assignee: p.fullName, i: ci }).from(c).innerJoin(b, eq(b.id, c.batchId)).innerJoin(ci, eq(ci.claimId, c.id)).leftJoin(p, eq(p.id, c.assigneeId)).where(filter(me, q)).orderBy(...ORDER, asc(ci.id)).limit(20_001);
+    const q = parse(ClaimQuery, req.query), { me } = sessionOf(req), rows = await db.select({ c, batch: b.name, assignee: p.fullName, i: ci }).from(c).innerJoin(b, eq(b.id, c.batchId)).innerJoin(ci, eq(ci.claimId, c.id)).leftJoin(p, eq(p.id, c.assigneeId)).where(filter(me, q)).orderBy(...gridOrder(COLS, q.order, ORDER), asc(ci.id)).limit(20_001);
     if (rows.length > 20_000) throw new AppError(400, 'Danh sách quá dài. Hãy chọn một đợt hoặc lọc bớt.');
     const text = (key: string, label: string, width: number) => ({ key, label, width, type: 'text' as const });
     return sendFile(reply, 'xlsx', `Lỗi BHYT ${dmy(today()).replaceAll('/', '-')}`, await tableXlsx({ title: 'Lỗi giám định BHYT', note: `${vn(new Set(rows.map((r) => r.c.id)).size)} lượt khám, ${vn(rows.length)} dòng lỗi`, total: {}, columns: [text('code', 'Mã lượt khám', 18), text('batch', 'Đợt', 24), text('state', 'Trạng thái', 15), text('assignee', 'Người sửa', 22), text('error', 'Loại lỗi', 26), text('drugCode', 'Mã thuốc', 11), text('substance', 'Hoạt chất', 28), text('drugName', 'Tên thuốc', 28), text('dxHave', 'Mã bệnh đang ghi', 20), text('dxRule', 'Mã bệnh theo quy định', 40), text('detail', 'Mô tả', 30), text('keep', 'Ý kiến không phải lỗi', 28), text('note', 'Ghi chú', 28)],

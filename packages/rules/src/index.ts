@@ -18,3 +18,4 @@ export * from './task.ts';
 export * from './report.ts';
 export * from './grid.ts';
 export * from './asset-columns.ts';
+export * from './columns.ts';

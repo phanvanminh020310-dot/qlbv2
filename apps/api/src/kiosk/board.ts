@@ -2,8 +2,8 @@
 import type { FastifyInstance } from 'fastify';
 import { and, asc, count, desc, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
 import bcrypt from 'bcryptjs';
-import { KioskPinInput, KioskReleaseInput, KioskStopInput, KioskTerminalInput, VisitQuery, type KioskBoard, type VisitItem, type VisitPage } from '@qlbs/contracts';
-import { addDays, daysBetween, today } from '@qlbs/rules';
+import { KioskPinInput, KioskReleaseInput, KioskStopInput, KioskTerminalInput, ValuesQuery, VisitQuery, type GridValues, type KioskBoard, type VisitItem, type VisitPage } from '@qlbs/contracts';
+import { VISIT_COLUMNS, addDays, daysBetween, today } from '@qlbs/rules';
 import { diff, record } from '../activity/log.ts';
 import { need, sessionOf } from '../auth/plugin.ts';
 import type { Db } from '../db/client.ts';
@@ -11,6 +11,7 @@ import * as t from '../db/schema/index.ts';
 import { byRoom, unitShort } from '../duty/store.ts';
 import { assertFresh, idOf } from '../lib/db.ts';
 import { AppError, parse } from '../lib/errors.ts';
+import { at, gridCols, gridOrder, gridValues, gridWhere, nameIn } from '../lib/grid.ts';
 import { can } from '../lib/reach.ts';
 import { dayStart, dmy, has } from '../lib/text.ts';
 import { sendFile } from '../print/pdf.ts';
@@ -22,7 +23,11 @@ import type { Scans, Wire } from './live.ts';
 import { freeDay, onDuty, openFor, signOf, unlocksOf } from './roster.ts';
 
 const { clinicRooms: r, kioskTerminals: k, kioskUnlocks: u, roomVisits: v, faces, people, units, settings, dutyPosts: p, dutyShifts: s } = t, area = 'kiosk' as const;
-const gate = need('duty.run', 'settings.edit');
+const gate = need('duty.run', 'settings.edit'), has1 = at('room_visits'), post = (what: string) => sql.raw(`(select ${what} from duty_posts y join duty_shifts x on x.id = y.shift_id where y.id = room_visits.post_id)`);
+const COLS = gridCols(VISIT_COLUMNS, { at: has1('arrived_at'), name: nameIn('people', 'room_visits.person_id', 'full_name'), unit: sql`(select coalesce(nullif(x.short_name, ''), x.name) from people y join units x on x.id = y.unit_id where y.id = room_visits.person_id)`, room: sql`coalesce(${nameIn('clinic_rooms', 'room_visits.room_id', 'code')}, room_visits.room_code)`, roomName: nameIn('clinic_rooms', 'room_visits.room_id'), day: post('y.day'), shift: sql`coalesce(${post('x.name')}, room_visits.shift_code)`, start: post('x.start_time'), method: has1('method') });
+/** Mặc định xem bảy ngày gần nhất. */
+function span(q: VisitQuery) { const to = q.to ?? today(), from = q.from ?? addDays(to, -6); if (from > to) throw new AppError(400, 'Ngày đầu phải trước ngày cuối'); if (daysBetween(from, to).length > 367) throw new AppError(400, 'Chọn nhiều nhất một năm'); return { from, to }; }
+const visitWhere = (q: VisitQuery, { from, to }: { from: string; to: string }, col = '') => and(gte(v.arrivedAt, dayStart(from)), lt(v.arrivedAt, dayStart(to, 1)), q.roomId ? eq(v.roomId, q.roomId) : undefined, q.q ? has(people.search, q.q) : undefined, gridWhere(COLS, q.filter, col));
 
 export function registerKioskBoard(app: FastifyInstance, db: Db, conf: Settings, engine: FaceEngine, scans: Scans, wire: Wire) {
   app.get('/api/kiosk/board', { preHandler: gate }, async (req): Promise<KioskBoard> => {
@@ -79,18 +84,17 @@ export function registerKioskBoard(app: FastifyInstance, db: Db, conf: Settings,
     return { message: 'Đã đặt mã mới. Mã cũ hết hiệu lực.' };
   });
 
+  app.get('/api/kiosk/visits/values', { preHandler: gate }, async (req): Promise<GridValues> => { const y = parse(ValuesQuery, req.query), q = parse(VisitQuery, req.query); return gridValues(COLS, y.col, y.find, (sel) => db.select(sel).from(v).innerJoin(people, eq(people.id, v.personId)), visitWhere(q, span(q), y.col)); });
   app.get('/api/kiosk/visits', { preHandler: gate }, async (req, reply): Promise<VisitPage | undefined> => {
-    const q = parse(VisitQuery, req.query), to = q.to ?? today(), from = q.from ?? addDays(to, -6), page = q.page ?? 1, size = 50;
-    if (from > to) throw new AppError(400, 'Ngày đầu phải trước ngày cuối'); if (daysBetween(from, to).length > 367) throw new AppError(400, 'Chọn nhiều nhất một năm');
-    const where = and(gte(v.arrivedAt, dayStart(from)), lt(v.arrivedAt, dayStart(to, 1)), q.roomId ? eq(v.roomId, q.roomId) : undefined, q.q ? has(people.search, q.q) : undefined);
-    const base = () => db.select({ x: v, name: people.fullName, unit: unitShort, roomName: r.name, code: r.code, day: p.day, shift: s.name, start: s.startTime }).from(v).innerJoin(people, eq(people.id, v.personId)).leftJoin(units, eq(units.id, people.unitId)).leftJoin(r, eq(r.id, v.roomId)).leftJoin(p, eq(p.id, v.postId)).leftJoin(s, eq(s.id, p.shiftId)).where(where).orderBy(desc(v.arrivedAt), desc(v.id));
+    const q = parse(VisitQuery, req.query), { from, to } = span(q), page = q.page ?? 1, size = q.pageSize, where = visitWhere(q, { from, to });
+    const base = () => db.select({ x: v, name: people.fullName, unit: unitShort, roomName: r.name, code: r.code, day: p.day, shift: s.name, start: s.startTime }).from(v).innerJoin(people, eq(people.id, v.personId)).leftJoin(units, eq(units.id, people.unitId)).leftJoin(r, eq(r.id, v.roomId)).leftJoin(p, eq(p.id, v.postId)).leftJoin(s, eq(s.id, p.shiftId)).where(where).orderBy(...gridOrder(COLS, q.order, [desc(v.arrivedAt), desc(v.id)]));
     type Row = Awaited<ReturnType<typeof base>>[number]; const item = (y: Row): VisitItem => ({ id: y.x.id, at: y.x.arrivedAt.toISOString(), name: y.name, unit: y.unit, room: y.code ?? y.x.roomCode, roomName: y.roomName ?? '', day: y.day, shift: y.shift ?? y.x.shiftCode, start: y.start ?? '', method: y.x.method });
     if (q.as === 'xlsx') {
-      const rows = (await base()).map(item).reverse(), at = (x: string) => new Date(Date.parse(x) + 7 * 3_600_000).toISOString(), col = (key: string, label: string, width: number, type: 'text' | 'date' = 'text') => ({ key, label, width, type });
+      const rows = (await base()).map(item), clock = (x: string) => new Date(Date.parse(x) + 7 * 3_600_000).toISOString(), col = (key: string, label: string, width: number, type: 'text' | 'date' = 'text') => ({ key, label, width, type });
       await record(db, req, { area, action: 'EXPORT', entity: 'room_visit', summary: `Tải lượt nhận phòng từ ${dmy(from)} đến ${dmy(to)}` });
-      return sendFile(reply, 'xlsx', `Lượt nhận phòng ${from} ${to}`, await tableXlsx({ title: 'Lượt nhận phòng khám', note: `Từ ${dmy(from)} đến ${dmy(to)}, ${rows.length} lượt`, total: {}, columns: [col('day', 'Ngày', 12, 'date'), col('time', 'Giờ nhận', 10), col('name', 'Bác sĩ', 28), col('unit', 'Khoa', 18), col('room', 'Phòng', 10), col('shift', 'Ca', 14), col('start', 'Giờ vào ca', 11), col('how', 'Cách mở máy', 22)], rows: rows.map((x) => ({ day: at(x.at).slice(0, 10), time: at(x.at).slice(11, 16), name: x.name, unit: x.unit, room: x.room, shift: x.shift, start: x.start, how: x.method === 'FACE' ? 'Khuôn mặt' : 'Mã mở máy' })) }, headOf(await conf.all()))) as never;
+      return sendFile(reply, 'xlsx', `Lượt nhận phòng ${from} ${to}`, await tableXlsx({ title: 'Lượt nhận phòng khám', note: `Từ ${dmy(from)} đến ${dmy(to)}, ${rows.length} lượt`, total: {}, columns: [col('day', 'Ngày', 12, 'date'), col('time', 'Giờ nhận', 10), col('name', 'Bác sĩ', 28), col('unit', 'Khoa', 18), col('room', 'Phòng', 10), col('shift', 'Ca', 14), col('start', 'Giờ vào ca', 11), col('how', 'Cách mở máy', 22)], rows: (q.order ? rows : rows.reverse()).map((x) => ({ day: clock(x.at).slice(0, 10), time: clock(x.at).slice(11, 16), name: x.name, unit: x.unit, room: x.room, shift: x.shift, start: x.start, how: x.method === 'FACE' ? 'Khuôn mặt' : 'Mã mở máy' })) }, headOf(await conf.all()))) as never;
     }
     const [[n], rows, rooms] = await Promise.all([db.select({ all: count(), face: sql<number>`count(*) filter (where ${v.method} = 'FACE')::int`, people: sql<number>`count(distinct ${v.personId})::int` }).from(v).innerJoin(people, eq(people.id, v.personId)).where(where), base().limit(size).offset((page - 1) * size), db.select({ id: r.id, code: r.code, name: r.name, sortOrder: r.sortOrder }).from(r).where(eq(r.active, true))]);
-    return { from, to, total: n!.all, byFace: n!.face, people: n!.people, page, pages: Math.max(1, Math.ceil(n!.all / size)), rows: rows.map(item), rooms: rooms.sort(byRoom).map(({ id, code, name }) => ({ id, code, name })) };
+    return { from, to, total: n!.all, byFace: n!.face, people: n!.people, page, pageSize: size, rows: rows.map(item), rooms: rooms.sort(byRoom).map(({ id, code, name }) => ({ id, code, name })) };
   });
 }

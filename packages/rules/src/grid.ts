@@ -10,7 +10,7 @@ export type GridFilter = Record<string, ColFilter>;
 export type CellValue = string | number | null | undefined | string[];
 
 /** Một cột của danh sách. Khai một lần, dùng cho bảng trên màn hình, bộ lọc ở máy chủ và tệp Excel. */
-export interface ColumnDef { key: string; label: string; type: ColType; /** Độ rộng lúc đầu, tính bằng điểm ảnh. */ width: number; /** Lúc đầu không hiện, người dùng tự thêm. */ off?: boolean; /** Tên nhóm trong bảng chọn cột. */ group?: string; /** Tên hiện ra của từng mã, theo thứ tự muốn xếp. */ labels?: Record<string, string>; /** Có dòng cộng ở cuối bảng. */ sum?: boolean }
+export interface ColumnDef { key: string; label: string; type: ColType; /** Độ rộng lúc đầu, tính bằng điểm ảnh. */ width: number; /** Lúc đầu không hiện, người dùng tự thêm. */ off?: boolean; /** Tên nhóm trong bảng chọn cột. */ group?: string; /** Tên hiện ra của từng mã, theo thứ tự muốn xếp. */ labels?: Record<string, string>; /** Có dòng cộng ở cuối bảng. */ sum?: boolean; /** Chữ dài, gần như mỗi dòng mỗi khác: chỉ lọc theo điều kiện, không bày danh sách giá trị. */ long?: boolean }
 
 /** Giá trị của một ô. Cột có tên dạng `x.ten` lấy từ phần ô riêng của dòng đó. */
 export const cellOf = (row: object, key: string): CellValue => { const r = row as Record<string, unknown>; return (key.startsWith('x.') ? (r.extra as Record<string, unknown> | undefined)?.[key.slice(2)] : r[key]) as CellValue; };

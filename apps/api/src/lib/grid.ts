@@ -1,12 +1,18 @@
 /** Lọc, sắp xếp theo cột ngay trong cơ sở dữ liệu. Mỗi danh sách chỉ khai các cột của mình; quy tắc lọc nằm ở packages/rules/src/grid.ts. */
 import { and, or, sql, type SQL } from 'drizzle-orm';
-import { isDay, isNumber, usable, type ColType, type GridFilter } from '@qlbs/rules';
+import { isDay, isNumber, usable, type ColType, type ColumnDef, type GridFilter } from '@qlbs/rules';
 import type { GridValues } from '@qlbs/contracts';
 import { AppError } from './errors.ts';
 import { dayStart, plain } from './text.ts';
 
 export interface GridCol { type: ColType; /** Biểu thức ra giá trị của ô. Cột nhiều giá trị (`list`) thì ra mảng chữ. Dùng tên bảng đầy đủ để đặt được vào mọi câu hỏi. */ sql: SQL; /** Tên hiện ra của từng mã, theo đúng thứ tự muốn xếp. */ labels?: Record<string, string> }
 export type GridCols = Record<string, GridCol>;
+/** Ghép khai báo cột (dùng chung với giao diện) với cách lấy giá trị trong cơ sở dữ liệu. */
+export const gridCols = (defs: ColumnDef[], from: Record<string, SQL>): GridCols => Object.fromEntries(defs.map((d) => { const x = from[d.key]; if (!x) throw new Error(`Chưa khai cách lấy cột ${d.key}`); return [d.key, { type: d.type, sql: x, labels: d.labels }]; }));
+/** Tên của một mục ở bảng khác, viết bằng câu hỏi con để khỏi phải ghép bảng. */
+export const nameIn = (table: string, key: string, col = 'name') => sql.raw(`(select x.${col} from ${table} x where x.id = ${key})`);
+/** Cột có sẵn của bảng, gọi kèm tên bảng. */
+export const at = (table: string) => (col: string) => sql.raw(`${table}.${col}`);
 
 const like = (w: string) => w.replace(/[\\%_]/g, '\\$&'), list = (l: string[]) => sql.join(l.map((x) => sql`${x}`), sql`, `);
 /** Ngày theo giờ Việt Nam, dạng 2024-03-15. */
@@ -43,7 +49,7 @@ export function gridWhere(cols: GridCols, filter: GridFilter | undefined, skip =
 }
 /** Thứ tự theo cột người dùng chọn, sau đó mới tới thứ tự sẵn có của danh sách. Ô trống luôn nằm cuối. */
 export function gridOrder(cols: GridCols, order: string | undefined, normal: SQL[]): SQL[] {
-  const key = order?.replace(/^-/, '') ?? '', c = Object.hasOwn(cols, key) ? cols[key] : undefined; if (!c) return normal; const way = sql.raw(order!.startsWith('-') ? 'desc nulls last' : 'asc nulls last'), codes = Object.keys(c.labels ?? {});
+  const key = order?.replace(/^-/, '') ?? '', c = Object.hasOwn(cols, key) ? cols[key] : undefined; if (!c) return normal; const way = sql.raw(order!.startsWith('-') ? 'desc nulls last' : 'asc nulls last'), codes = Object.keys(c.labels ?? {}).filter(Boolean);
   if (codes.length && c.type !== 'list') return [sql`array_position(array[${list(codes)}]::text[], ${text(c)}) ${way}`, ...normal];
   if (isNumber(c.type) || isDay(c.type)) return [sql`${c.sql} ${way}`, ...normal];
   const s = c.type === 'list' ? sql`nullif(array_to_string(${c.sql}, ', '), '')` : sql`nullif(${text(c)}, '')`; return [sql`fold_vi(${s}) ${way}`, sql`${s} ${way}`, ...normal];

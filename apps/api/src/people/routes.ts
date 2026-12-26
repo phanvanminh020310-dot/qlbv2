@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { and, asc, count, desc, eq, exists, gt, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
-import { NewPersonInput, PeopleQuery, PersonInput, type AccountState, type Me, type PeoplePage, type PersonDetail, type PersonName } from '@qlbs/contracts';
-import { PERMISSIONS, outranks, type Permission } from '@qlbs/rules';
+import { NewPersonInput, PeopleQuery, PersonInput, ValuesQuery, type AccountState, type GridValues, type Me, type PeoplePage, type PersonDetail, type PersonName } from '@qlbs/contracts';
+import { PEOPLE_COLUMNS, PERMISSIONS, outranks, type Permission } from '@qlbs/rules';
 import { diff, record } from '../activity/log.ts';
 import { need, sessionOf } from '../auth/plugin.ts';
 import { hashPassword, temporaryPassword, usernameIs, type AuthService } from '../auth/service.ts';
@@ -9,6 +9,7 @@ import type { Db } from '../db/client.ts';
 import * as t from '../db/schema/index.ts';
 import { assertFresh, idOf, pgCode, type Tx } from '../lib/db.ts';
 import { AppError, parse } from '../lib/errors.ts';
+import { at, gridCols, gridOrder, gridValues, gridWhere, nameIn } from '../lib/grid.ts';
 import { can, canIn, within } from '../lib/reach.ts';
 import { has, plain, today } from '../lib/text.ts';
 import { keepOneSuper, lockPerson, moveUnit, unitNames, uniq } from './service.ts';
@@ -17,6 +18,10 @@ const { people: p, accounts: a, units, catalogItems: c, personPositions: pp, gra
 const TAKEN = 'Tên đăng nhập này đã có người dùng';
 export const usernameTaken = (e: unknown): never => { if (pgCode(e) === '23505') throw new AppError(409, TAKEN, { username: TAKEN }); throw e; };
 export const stateOf = (x: { active: boolean; lockedUntil: Date | null } | null): AccountState => !x ? 'NONE' : !x.active ? 'LOCKED' : x.lockedUntil && x.lockedUntil > new Date() ? 'PAUSED' : 'OPEN';
+
+const has1 = at('people'), acc = (what: string) => sql.raw(`(select ${what} from accounts x where x.person_id = people.id)`);
+const COLS = gridCols(PEOPLE_COLUMNS, { staffCode: has1('staff_code'), fullName: has1('full_name'), profession: nameIn('catalog_items', 'people.profession_id'), positions: sql`array(select x.name from person_positions y join catalog_items x on x.id = y.position_id where y.person_id = people.id order by x.sort_order, x.name)`, unitName: nameIn('units', 'people.unit_id'), employeeType: nameIn('catalog_items', 'people.employee_type_id'), phone: has1('phone'), email: has1('email'), note: has1('note'), username: acc('x.username'),
+  account: sql`coalesce(${acc("case when not x.active then 'LOCKED' when x.locked_until > now() then 'PAUSED' else 'OPEN' end")}, 'NONE')`, roles: sql`array(select x.name from grants y join roles x on x.id = y.role_id where y.person_id = people.id and (y.expires_at is null or y.expires_at > now()) order by x.sort_order)`, lastSignInAt: acc('x.last_sign_in_at'), hasFace: sql`exists (select 1 from faces f where f.person_id = people.id)` });
 
 export function registerPeople(app: FastifyInstance, db: Db, auth: AuthService) {
   /** Kiểm tra mục chọn từ danh mục; mục đang dùng từ trước thì được giữ dù danh mục đã ngừng. */
@@ -42,26 +47,29 @@ export function registerPeople(app: FastifyInstance, db: Db, auth: AuthService) 
   }
   const setPositions = async (tx: Tx, id: number, ids: number[]) => { await tx.delete(pp).where(eq(pp.personId, id)); if (ids.length) await tx.insert(pp).values(uniq(ids).map((positionId) => ({ personId: id, positionId }))); };
 
-  app.get('/api/people', { preHandler: need('people.view') }, async (req): Promise<PeoplePage> => {
-    const q = parse(PeopleQuery, req.query), { me } = sessionOf(req), reach = me.access['people.view'];
+  function peopleWhere(me: Me, q: PeopleQuery, col = ''): SQL | undefined {
     if (q.show === 'deleted' && !can(me, 'people.edit')) throw new AppError(403, `Bạn chưa được giao quyền "${PERMISSIONS['people.edit'].label}"`);
     const show: Record<typeof q.show, SQL | undefined> = {
       working: eq(p.active, true), 'no-account': and(eq(p.active, true), isNull(a.personId)), locked: or(eq(a.active, false), gt(a.lockedUntil, new Date())), left: eq(p.active, false), deleted: undefined };
-    const where = and(q.show === 'deleted' ? isNotNull(p.deletedAt) : isNull(p.deletedAt), within(reach, p.unitId, { col: p.id, id: me.id }), show[q.show], q.unitId ? eq(p.unitId, q.unitId) : undefined,
+    return and(q.show === 'deleted' ? isNotNull(p.deletedAt) : isNull(p.deletedAt), within(me.access['people.view'], p.unitId, { col: p.id, id: me.id }), show[q.show], q.unitId ? eq(p.unitId, q.unitId) : undefined,
       q.roleId ? exists(db.select({ x: sql`1` }).from(g).where(and(eq(g.personId, p.id), eq(g.roleId, q.roleId)))) : undefined,
-      q.q ? or(has(p.search, q.q), sql`position(${plain(q.q)} in lower(${a.username})) > 0`, sql`fold_vi(${c.name}) like ${`%${plain(q.q).replace(/[\\%_]/g, '\\$&')}%`}`) : undefined);
+      q.q ? or(has(p.search, q.q), sql`position(${plain(q.q)} in lower(${a.username})) > 0`, sql`fold_vi(${c.name}) like ${`%${plain(q.q).replace(/[\\%_]/g, '\\$&')}%`}`) : undefined, gridWhere(COLS, q.filter, col));
+  }
+  app.get('/api/people/values', { preHandler: need('people.view') }, async (req): Promise<GridValues> => { const v = parse(ValuesQuery, req.query), q = parse(PeopleQuery, req.query); return gridValues(COLS, v.col, v.find, (sel) => db.select(sel).from(p).leftJoin(a, eq(a.personId, p.id)).leftJoin(c, eq(c.id, p.professionId)), peopleWhere(sessionOf(req).me, q, v.col)); });
+  app.get('/api/people', { preHandler: need('people.view') }, async (req): Promise<PeoplePage> => {
+    const q = parse(PeopleQuery, req.query), where = peopleWhere(sessionOf(req).me, q);
     const [[total], rows] = await Promise.all([
       db.select({ n: count() }).from(p).leftJoin(a, eq(a.personId, p.id)).leftJoin(c, eq(c.id, p.professionId)).where(where),
-      db.select({ id: p.id, staffCode: p.staffCode, fullName: p.fullName, phone: p.phone, unitId: p.unitId, active: p.active, unitName: units.name, profession: c.name, username: a.username, accActive: a.active, lockedUntil: a.lockedUntil, last: a.lastSignInAt, hasFace: sql<boolean>`exists(select 1 from faces f where f.person_id = ${p.id})` })
+      db.select({ id: p.id, staffCode: p.staffCode, fullName: p.fullName, phone: p.phone, email: p.email, note: p.note, employeeType: sql<string | null>`${nameIn('catalog_items', 'people.employee_type_id')}`, unitId: p.unitId, active: p.active, unitName: units.name, profession: c.name, username: a.username, accActive: a.active, lockedUntil: a.lockedUntil, last: a.lastSignInAt, hasFace: sql<boolean>`exists(select 1 from faces f where f.person_id = ${p.id})` })
         .from(p).leftJoin(a, eq(a.personId, p.id)).leftJoin(units, eq(units.id, p.unitId)).leftJoin(c, eq(c.id, p.professionId)).where(where)
-        .orderBy(asc(units.sortOrder), asc(units.name), asc(p.fullName), asc(p.id)).limit(q.pageSize).offset((q.page - 1) * q.pageSize)]);
+        .orderBy(...gridOrder(COLS, q.order, [asc(units.sortOrder), asc(units.name), asc(p.fullName), asc(p.id)])).limit(q.pageSize).offset((q.page - 1) * q.pageSize)]);
     const ids = rows.map((r) => r.id);
     const [own, pos] = ids.length ? await Promise.all([
       db.select({ id: g.personId, n: roles.name }).from(g).innerJoin(roles, eq(roles.id, g.roleId)).where(and(inArray(g.personId, ids), or(isNull(g.expiresAt), gt(g.expiresAt, new Date())))).orderBy(asc(roles.sortOrder)),
       db.select({ id: pp.personId, n: c.name }).from(pp).innerJoin(c, eq(c.id, pp.positionId)).where(inArray(pp.personId, ids)).orderBy(asc(c.sortOrder), asc(c.name))]) : [[], []];
     return { total: total?.n ?? 0, page: q.page, pageSize: q.pageSize, items: rows.map((r) => ({
       id: r.id, staffCode: r.staffCode, fullName: r.fullName, phone: r.phone, unitId: r.unitId, unitName: r.unitName ?? '', profession: r.profession ?? '', username: r.username ?? '', account: stateOf(r.username ? { active: !!r.accActive, lockedUntil: r.lockedUntil } : null),
-      hasFace: r.hasFace, active: r.active, lastSignInAt: r.last?.toISOString() ?? null, roles: own.filter((o) => o.id === r.id).map((o) => o.n), positions: pos.filter((o) => o.id === r.id).map((o) => o.n) })) };
+      hasFace: r.hasFace, active: r.active, employeeType: r.employeeType ?? '', email: r.email, note: r.note, lastSignInAt: r.last?.toISOString() ?? null, roles: own.filter((o) => o.id === r.id).map((o) => o.n), positions: pos.filter((o) => o.id === r.id).map((o) => o.n) })) };
   });
 
   /** Tên, chức danh, đơn vị của người đang làm việc, để chọn trong biểu mẫu. */

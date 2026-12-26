@@ -1,9 +1,10 @@
 import { z } from 'zod';
 import { Day, page, paged, text } from './base.ts';
+import { gridQuery } from './grid.ts';
 
 export const ActivityQuery = z.object({
   kind: z.enum(['thao-tac', 'dang-nhap']).default('thao-tac'), q: z.string().trim().max(100).default(''), area: z.string().max(60).default(''),
-  from: Day.optional(), to: Day.optional(), page,
+  from: Day.optional(), to: Day.optional(), page, pageSize: z.coerce.number().int().min(10).max(200).default(50), ...gridQuery,
 });
 export type ActivityQuery = z.infer<typeof ActivityQuery>;
 export const ActivityItem = z.object({

@@ -1,17 +1,18 @@
 import { z } from 'zod';
 import { Day, GrantScope, Reach, id, need, page, paged, seen, text } from './base.ts';
+import { gridQuery } from './grid.ts';
 
 /** Tình trạng dùng phần mềm, tách khỏi việc còn công tác hay không. */
 export const AccountState = z.enum(['OPEN', 'LOCKED', 'PAUSED', 'NONE']);
 export type AccountState = z.infer<typeof AccountState>;
 export const PeopleQuery = z.object({
   q: z.string().trim().max(100).default(''), unitId: z.coerce.number().int().positive().optional(), roleId: z.coerce.number().int().positive().optional(),
-  show: z.enum(['working', 'no-account', 'locked', 'left', 'deleted']).default('working'), page, pageSize: z.coerce.number().int().min(1).max(100).default(25),
+  show: z.enum(['working', 'no-account', 'locked', 'left', 'deleted']).default('working'), page, pageSize: z.coerce.number().int().min(1).max(200).default(50), ...gridQuery,
 });
 export type PeopleQuery = z.infer<typeof PeopleQuery>;
 export const PersonItem = z.object({
   id: z.number(), staffCode: z.string(), fullName: z.string(), profession: z.string(), positions: z.array(z.string()), unitId: z.number().nullable(), unitName: z.string(), phone: z.string(),
-  username: z.string(), account: AccountState, roles: z.array(z.string()), hasFace: z.boolean(), lastSignInAt: z.string().nullable(), active: z.boolean(),
+  username: z.string(), account: AccountState, roles: z.array(z.string()), hasFace: z.boolean(), lastSignInAt: z.string().nullable(), active: z.boolean(), employeeType: z.string(), email: z.string(), note: z.string(),
 });
 export type PersonItem = z.infer<typeof PersonItem>;
 export const PeoplePage = paged(PersonItem);

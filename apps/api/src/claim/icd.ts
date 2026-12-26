@@ -4,14 +4,15 @@ import { and, asc, count, eq, exists, inArray, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
-import { IcdInput, IcdQuery, type IcdImport, type IcdItem, type IcdPage } from '@qlbs/contracts';
-import { ICD_CHAPTERS, icdKey, parseIcd } from '@qlbs/rules';
+import { IcdInput, IcdQuery, ValuesQuery, type GridValues, type IcdImport, type IcdItem, type IcdPage } from '@qlbs/contracts';
+import { ICD_CHAPTERS, ICD_COLUMNS, icdKey, parseIcd } from '@qlbs/rules';
 import { diff, record } from '../activity/log.ts';
 import { need } from '../auth/plugin.ts';
 import type { Db } from '../db/client.ts';
 import { icdCodes as d } from '../db/schema/index.ts';
 import { assertFresh, idOf, type Tx } from '../lib/db.ts';
 import { AppError, parse } from '../lib/errors.ts';
+import { at, gridCols, gridOrder, gridValues, gridWhere } from '../lib/grid.ts';
 import { cellText } from '../lib/sheet.ts';
 import { has, plain } from '../lib/text.ts';
 
@@ -20,15 +21,21 @@ const show = (x: typeof d.$inferSelect): IcdItem => ({ id: x.id, code: x.code, n
 /** Mã nào còn mã con thì không phải mã chi tiết cuối cùng. */
 const leaves = (tx: Tx, keys: string[]) => { const k = alias(d, 'k'); return keys.length ? tx.update(d).set({ leaf: sql`not ${exists(tx.select({ one: sql`1` }).from(k).where(sql`k.parent = icd_codes.key`))}` }).where(inArray(d.key, keys)) : null; };
 
+const has1 = at('icd_codes'), COLS = gridCols(ICD_COLUMNS, { code: has1('code'), name: has1('name'), parent: has1('parent'), chapterName: has1('chapter_name'), leaf: has1('leaf'), active: has1('active'), updatedAt: has1('updated_at') });
+/** Gõ dạng mã thì tìm theo đầu mã; gõ chữ thì tìm trong tên bệnh. */
+function icdWhere(q: IcdQuery, skip = '') {
+  const key = icdKey(plain(q.q)), code = /^[a-z]\d/i.test(q.q) && key.length === q.q.replace(/[.\s*†]/g, '').length;
+  return and(q.off ? undefined : eq(d.active, true), q.chapter ? eq(d.chapter, q.chapter) : undefined, code ? sql`${d.key} like ${`${key}%`}` : has(d.search, q.q), gridWhere(COLS, q.filter, skip));
+}
+
 export function registerIcd(app: FastifyInstance, db: Db) {
   const see = { preHandler: need('claim.fix', 'claim.run', 'icd.edit') }, edit = { preHandler: need('icd.edit') };
   app.get('/api/icd', see, async (req): Promise<IcdPage> => {
-    const q = parse(IcdQuery, req.query), key = icdKey(plain(q.q)), code = /^[a-z]\d/i.test(q.q) && key.length === q.q.replace(/[.\s*†]/g, '').length;
-    // Gõ dạng mã thì tìm theo đầu mã; gõ chữ thì tìm trong tên bệnh.
-    const where = and(q.off ? undefined : eq(d.active, true), q.chapter ? eq(d.chapter, q.chapter) : undefined, code ? sql`${d.key} like ${`${key}%`}` : has(d.search, q.q));
-    const [rows, [n]] = await Promise.all([db.select().from(d).where(where).orderBy(asc(d.key)).limit(SIZE).offset((q.page - 1) * SIZE), db.select({ n: count() }).from(d).where(where)]);
-    return { items: rows.map(show), total: n!.n, page: q.page, pageSize: SIZE, chapters: ICD_CHAPTERS.map(({ code: c, name }) => ({ code: c, name })) };
+    const q = parse(IcdQuery, req.query), where = icdWhere(q);
+    const [rows, [n]] = await Promise.all([db.select().from(d).where(where).orderBy(...gridOrder(COLS, q.order, [sql`${d.key}`])).limit(q.pageSize).offset((q.page - 1) * q.pageSize), db.select({ n: count() }).from(d).where(where)]);
+    return { items: rows.map(show), total: n!.n, page: q.page, pageSize: q.pageSize, chapters: ICD_CHAPTERS.map(({ code: c, name }) => ({ code: c, name })) };
   });
+  app.get('/api/icd/values', see, async (req): Promise<GridValues> => { const v = parse(ValuesQuery, req.query); return gridValues(COLS, v.col, v.find, (sel) => db.select(sel).from(d), icdWhere(parse(IcdQuery, req.query), v.col)); });
   app.get('/api/icd/:id', see, async (req) => { const [x] = await db.select().from(d).where(eq(d.id, idOf(req))); if (!x) throw new AppError(404, 'Không tìm thấy mã bệnh này'); const kids = await db.select().from(d).where(eq(d.parent, x.key)).orderBy(asc(d.key)).limit(200); return { ...show(x), kids: kids.map((k) => ({ code: k.code, name: k.name, id: k.id })) }; });
   const shape = (raw: string) => { const x = parseIcd(raw); if (!x) throw new AppError(400, 'Mã bệnh chưa đúng dạng', { code: 'Mã dạng A00, I10 hoặc E11.9' }); return x; };
   app.post('/api/icd', edit, async (req, reply) => {

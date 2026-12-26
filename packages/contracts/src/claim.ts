@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import { id, need, page, paged, seen, text } from './base.ts';
+import { gridQuery } from './grid.ts';
 
 export const ClaimState = z.enum(['OPEN', 'CONFIRMED', 'FIXED', 'CLOSED']);
 export const ClaimMove = z.enum(['CONFIRM', 'FIX', 'CLOSE', 'BACK']);
 export const ClaimQuery = z.object({
   q: z.string().trim().max(100).catch('').default(''), batch: z.coerce.number().int().positive().optional().catch(undefined), state: z.union([ClaimState, z.enum(['TODO', 'ALL'])]).catch('TODO').default('TODO'),
   /** Trống là mọi người; NONE chưa giao; ME của tôi; số là mã người. */ who: z.union([z.enum(['NONE', 'ME']), z.coerce.number().int().positive()]).optional().catch(undefined),
-  error: z.string().max(300).optional().catch(undefined), page, pageSize: z.coerce.number().int().min(10).max(200).catch(50).default(50),
+  error: z.string().max(300).optional().catch(undefined), page, pageSize: z.coerce.number().int().min(10).max(200).catch(50).default(50), ...gridQuery,
 });
 export type ClaimQuery = z.infer<typeof ClaimQuery>;
 export const ClaimItem = z.object({ id: z.number(), code: z.string(), batchId: z.number(), batch: z.string(), state: ClaimState, assigneeId: z.number().nullable(), assignee: z.string(), doctor: z.string(), unit: z.string(), issues: z.number(), errors: z.array(z.string()), drugs: z.string(), note: z.string(), updatedAt: z.string() });
@@ -43,7 +44,7 @@ export const ClaimImport = z.object({
 });
 export type ClaimImport = z.infer<typeof ClaimImport>;
 
-export const IcdQuery = z.object({ q: z.string().trim().max(100).catch('').default(''), chapter: z.string().max(20).optional().catch(undefined), off: z.union([z.boolean(), z.stringbool()]).optional().catch(undefined), page });
+export const IcdQuery = z.object({ q: z.string().trim().max(100).catch('').default(''), chapter: z.string().max(20).optional().catch(undefined), off: z.union([z.boolean(), z.stringbool()]).optional().catch(undefined), page, pageSize: z.coerce.number().int().min(10).max(200).catch(50).default(50), ...gridQuery });
 export type IcdQuery = z.infer<typeof IcdQuery>;
 export const IcdItem = z.object({ id: z.number(), code: z.string(), name: z.string(), chapter: z.string(), chapterName: z.string(), parent: z.string(), marker: z.string(), leaf: z.boolean(), active: z.boolean(), updatedAt: z.string() });
 export type IcdItem = z.infer<typeof IcdItem>;

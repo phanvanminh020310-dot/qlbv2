@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Day, id, need, page, paged, seen, text } from './base.ts';
+import { gridQuery } from './grid.ts';
 
 export const TaskState = z.enum(['DRAFT', 'NEW', 'DOING', 'PAUSED', 'SENT', 'DECLINED', 'DONE', 'CANCELLED']);
 export const TaskLevel = z.enum(['NORMAL', 'HIGH', 'URGENT']);
@@ -7,10 +8,10 @@ export const TaskAct = z.enum(['give', 'start', 'decline', 'pause', 'send', 'fin
 export const TaskShow = z.enum(['MINE', 'REVIEW', 'GIVEN', 'FOLLOW', 'UNIT']);
 export type TaskShow = z.infer<typeof TaskShow>;
 const flag = z.union([z.boolean(), z.stringbool()]);
-export const TaskQuery = z.object({ q: z.string().trim().max(100).catch('').default(''), show: TaskShow.optional().catch(undefined), /** Xem việc đã kết thúc thay cho việc đang mở. */ ended: flag.optional().catch(undefined), unitId: z.coerce.number().int().positive().optional().catch(undefined), personId: z.coerce.number().int().positive().optional().catch(undefined), late: flag.optional().catch(undefined), level: TaskLevel.optional().catch(undefined), label: z.string().max(60).optional().catch(undefined), /** Xem dạng bảng: kèm việc xong trong 14 ngày qua. */ board: flag.optional().catch(undefined), page });
+export const TaskQuery = z.object({ q: z.string().trim().max(100).catch('').default(''), show: TaskShow.optional().catch(undefined), /** Xem việc đã kết thúc thay cho việc đang mở. */ ended: flag.optional().catch(undefined), unitId: z.coerce.number().int().positive().optional().catch(undefined), personId: z.coerce.number().int().positive().optional().catch(undefined), late: flag.optional().catch(undefined), level: TaskLevel.optional().catch(undefined), label: z.string().max(60).optional().catch(undefined), /** Xem dạng bảng: kèm việc xong trong 14 ngày qua. */ board: flag.optional().catch(undefined), page, pageSize: z.coerce.number().int().min(10).max(200).catch(50).default(50), ...gridQuery });
 export type TaskQuery = z.infer<typeof TaskQuery>;
 export const TaskItem = z.object({
-  id: z.number(), code: z.string(), title: z.string(), state: TaskState, level: TaskLevel, late: z.boolean(), dueAt: z.string().nullable(), sentAt: z.string().nullable(), doneAt: z.string().nullable(), assigneeId: z.number().nullable(), assignee: z.string(), assigner: z.string(), unit: z.string(), progress: z.number(), steps: z.number(), stepsDone: z.number(), subs: z.number(), subsOpen: z.number(), labels: z.array(z.string()), returned: z.boolean(), repeats: z.boolean(), acts: z.array(TaskAct),
+  id: z.number(), code: z.string(), title: z.string(), state: TaskState, level: TaskLevel, late: z.boolean(), dueAt: z.string().nullable(), sentAt: z.string().nullable(), doneAt: z.string().nullable(), assigneeId: z.number().nullable(), assignee: z.string(), assigner: z.string(), unit: z.string(), progress: z.number(), steps: z.number(), stepsDone: z.number(), subs: z.number(), subsOpen: z.number(), labels: z.array(z.string()), returned: z.boolean(), repeats: z.boolean(), acts: z.array(TaskAct), givenAt: z.string().nullable(), result: z.string(),
 });
 export type TaskItem = z.infer<typeof TaskItem>;
 export const TaskPage = paged(TaskItem).extend({ show: TaskShow, canAssign: z.boolean(), counts: z.object({ MINE: z.number(), REVIEW: z.number(), GIVEN: z.number(), FOLLOW: z.number(), UNIT: z.number(), late: z.number() }), labels: z.array(z.string()) });
@@ -26,7 +27,7 @@ export const TaskInput = sane(base.extend({ assigneeId: id.nullable(), updatedAt
 export type TaskInput = z.infer<typeof TaskInput>;
 const Person = z.object({ id: z.number(), name: z.string() });
 export const TaskDetail = TaskItem.omit({ steps: true, stepsDone: true, subs: true, subsOpen: true, repeats: true }).extend({
-  body: z.string(), assignerId: z.number().nullable(), reviewerId: z.number().nullable(), reviewer: z.string(), unitId: z.number().nullable(), startOn: Day.nullable(), helpers: z.array(Person), followers: z.array(Person), following: z.boolean(), returns: z.number(), returnNote: z.string(), reason: z.string(), result: z.string(), repeat: TaskRepeat.nullable(), createdAt: z.string(), givenAt: z.string().nullable(), startedAt: z.string().nullable(), updatedAt: z.string(),
+  body: z.string(), assignerId: z.number().nullable(), reviewerId: z.number().nullable(), reviewer: z.string(), unitId: z.number().nullable(), startOn: Day.nullable(), helpers: z.array(Person), followers: z.array(Person), following: z.boolean(), returns: z.number(), returnNote: z.string(), reason: z.string(), repeat: TaskRepeat.nullable(), createdAt: z.string(), startedAt: z.string().nullable(), updatedAt: z.string(),
   parent: z.object({ id: z.number(), code: z.string(), title: z.string() }).nullable(), subs: z.array(z.object({ id: z.number(), code: z.string(), title: z.string(), state: TaskState, assignee: z.string(), late: z.boolean() })), steps: z.array(z.object({ id: z.number(), text: z.string(), done: z.boolean(), by: z.string(), at: z.string().nullable() })),
   can: z.object({ edit: z.boolean(), work: z.boolean(), drop: z.boolean(), sub: z.boolean() }), self: z.boolean(), templates: z.array(z.object({ id: z.number(), name: z.string() })), canTemplate: z.boolean(),
 });

@@ -2,14 +2,15 @@
 import type { FastifyInstance } from 'fastify';
 import { alias } from 'drizzle-orm/pg-core';
 import { and, asc, count, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
-import { CountScope, FinishInput, LineQuery, LinesInput, ReasonInput, ScanInput, SettleInput, StocktakeInput, type CountLine, type LinePage, type Me, type ScanResult, type StocktakeDetail, type StocktakeItem, type Tally, type VoucherInput } from '@qlbs/contracts';
-import { codeInTag, countResult, today, VOUCHERS, type Condition } from '@qlbs/rules';
+import { CountScope, FinishInput, LineQuery, LinesInput, ReasonInput, ScanInput, SettleInput, StocktakeInput, ValuesQuery, type CountLine, type GridValues, type LinePage, type Me, type ScanResult, type StocktakeDetail, type StocktakeItem, type Tally, type VoucherInput } from '@qlbs/contracts';
+import { LINE_COLUMNS, codeInTag, countResult, today, VOUCHERS, type Condition } from '@qlbs/rules';
 import { record, type Entry } from '../activity/log.ts';
 import { need, sessionOf } from '../auth/plugin.ts';
 import type { Db } from '../db/client.ts';
 import * as t from '../db/schema/index.ts';
 import { assertFresh, idOf, type Tx } from '../lib/db.ts';
 import { AppError, parse } from '../lib/errors.ts';
+import { at, gridCols, gridOrder, gridValues, gridWhere, nameIn } from '../lib/grid.ts';
 import { holdersOf, notify } from '../lib/notices.ts';
 import { can, canIn } from '../lib/reach.ts';
 import { has } from '../lib/text.ts';
@@ -24,6 +25,11 @@ const tally = { expected: n(sql`${sl.expected}`), checked: n(sql`${sl.expected} 
 const ZERO: Tally = { expected: 0, checked: 0, seen: 0, match: 0, moved: 0, worn: 0, missing: 0, extra: 0, unknown: 0 };
 const link = (id: number) => `/tai-san/kiem-ke/${id}`;
 /** Dòng thuộc khoa nào: theo sổ, hoặc nơi quét thấy nếu là tài sản thừa. */
+const has1 = at('stocktake_lines'), asset = (col: string) => sql.raw(`(select x.${col} from assets x where x.id = stocktake_lines.asset_id)`);
+const LINE_COLS = gridCols(LINE_COLUMNS, { code: sql`coalesce(${asset('code')}, stocktake_lines.code)`, name: sql`coalesce(${asset('name')}, 'Chưa có hồ sơ')`, specs: asset('specs'), serial: asset('serial'), hostname: asset('hostname'), bookUnit: sql`coalesce(${nameIn('units', 'stocktake_lines.book_unit_id')}, case when stocktake_lines.expected then 'Trong kho' end)`, bookPlace: nameIn('places', 'stocktake_lines.book_place_id'), bookCondition: has1('book_condition'),
+  unit: sql`case when stocktake_lines.state = 'SEEN' then coalesce(${nameIn('units', 'stocktake_lines.unit_id')}, 'Trong kho') end`, place: nameIn('places', 'stocktake_lines.place_id'), condition: has1('condition'), result: has1('result'), by: nameIn('people', 'stocktake_lines."by"', 'full_name'), at: has1('at'), note: has1('note'), settle: has1('settle'), voucher: nameIn('vouchers', 'stocktake_lines.voucher_id', 'code') });
+/** Người đi quét không thấy số theo sổ thì cũng không lọc được theo sổ. */
+const OPEN_COLS = Object.fromEntries(Object.entries(LINE_COLS).filter(([k]) => !LINE_COLUMNS.find((c) => c.key === k)!.book));
 export const lineUnit = sql<number | null>`case when ${sl.expected} then ${sl.bookUnitId} else ${sl.unitId} end`;
 
 export async function scopeText(db: Reader, s: CountScope): Promise<string> {
@@ -93,13 +99,20 @@ export function registerStocktakes(app: FastifyInstance, db: Db, conf: Settings)
     return { message: `Đã chốt sổ ${total.toLocaleString('vi-VN')} tài sản. Có thể bắt đầu quét.` };
   });
 
-  const lineList = (r: Reader) => r.select({ l: sl, x: { code: a.code, name: a.name, serial: a.serial, hostname: a.hostname }, bu: bu.name, bp: bp.name, au: au.name, ap: ap.name, by: who.fullName, voucher: v.code }).from(sl).leftJoin(a, eq(a.id, sl.assetId)).leftJoin(bu, eq(bu.id, sl.bookUnitId)).leftJoin(bp, eq(bp.id, sl.bookPlaceId)).leftJoin(au, eq(au.id, sl.unitId)).leftJoin(ap, eq(ap.id, sl.placeId)).leftJoin(who, eq(who.id, sl.by)).leftJoin(v, eq(v.id, sl.voucherId));
-  const lineItem = ({ l, x, ...r }: Awaited<ReturnType<typeof lineList>>[number], open: boolean): CountLine => ({ id: l.id, assetId: l.assetId, code: l.assetId ? x?.code ?? l.code : l.code, name: x?.name ?? 'Chưa có hồ sơ', serial: x?.serial ?? '', hostname: x?.hostname ?? '', expected: l.expected, bookUnitId: open ? l.bookUnitId : null, bookUnit: open ? r.bu ?? (l.expected ? 'Trong kho' : '') : '', bookPlaceId: open ? l.bookPlaceId : null, bookPlace: open ? r.bp ?? '' : '', bookCondition: open ? l.bookCondition : '',
+  const lineList = (r: Reader) => r.select({ l: sl, x: { code: a.code, name: a.name, serial: a.serial, hostname: a.hostname, specs: a.specs }, bu: bu.name, bp: bp.name, au: au.name, ap: ap.name, by: who.fullName, voucher: v.code }).from(sl).leftJoin(a, eq(a.id, sl.assetId)).leftJoin(bu, eq(bu.id, sl.bookUnitId)).leftJoin(bp, eq(bp.id, sl.bookPlaceId)).leftJoin(au, eq(au.id, sl.unitId)).leftJoin(ap, eq(ap.id, sl.placeId)).leftJoin(who, eq(who.id, sl.by)).leftJoin(v, eq(v.id, sl.voucherId));
+  const lineItem = ({ l, x, ...r }: Awaited<ReturnType<typeof lineList>>[number], open: boolean): CountLine => ({ id: l.id, assetId: l.assetId, code: l.assetId ? x?.code ?? l.code : l.code, name: x?.name ?? 'Chưa có hồ sơ', serial: x?.serial ?? '', hostname: x?.hostname ?? '', specs: x?.specs ?? '', expected: l.expected, bookUnitId: open ? l.bookUnitId : null, bookUnit: open ? r.bu ?? (l.expected ? 'Trong kho' : '') : '', bookPlaceId: open ? l.bookPlaceId : null, bookPlace: open ? r.bp ?? '' : '', bookCondition: open ? l.bookCondition : '',
     state: l.state, unitId: l.unitId, unit: l.state === 'SEEN' ? r.au ?? 'Trong kho' : '', placeId: l.placeId, place: r.ap ?? '', condition: l.condition, result: open || l.state === 'SEEN' ? l.result : '', by: r.by ?? '', at: l.at?.toISOString() ?? null, note: l.note, settle: l.settle, voucherId: l.voucherId, voucher: r.voucher ?? '', sync: l.sync });
+  function lineWhere(me: Me, x: Take, q: LineQuery, open: boolean, skip = ''): SQL | undefined {
+    const show: Record<typeof q.show, SQL | undefined> = { ALL: undefined, WAIT: eq(sl.state, 'WAIT'), SEEN: eq(sl.state, 'SEEN'), DIFF: sql`${sl.result} not in ('', 'MATCH')`, MATCH: eq(sl.result, 'MATCH'), MOVED: eq(sl.result, 'MOVED'), WORN: eq(sl.result, 'WORN'), MISSING: eq(sl.result, 'MISSING'), EXTRA: eq(sl.result, 'EXTRA'), UNKNOWN: eq(sl.result, 'UNKNOWN'), CHANGED: sql`${sl.sync} <> ''` };
+    const code = codeInTag(q.q); return and(eq(sl.stocktakeId, x.id), mine(me, x), open ? undefined : eq(sl.state, 'SEEN'), q.show === 'CHANGED' ? undefined : counted, show[q.show], q.unitId === undefined ? undefined : q.unitId ? sql`${lineUnit} = ${q.unitId}` : sql`${lineUnit} is null`, q.placeId ? sql`case when ${sl.expected} then ${sl.bookPlaceId} else ${sl.placeId} end = ${q.placeId}` : undefined, code ? or(has(a.search, code), sql`fold_vi(${sl.code}) like ${`%${code.toLowerCase()}%`}`) : undefined, gridWhere(open ? LINE_COLS : OPEN_COLS, q.filter, skip));
+  }
   app.get('/api/stocktakes/:id/lines', see, async (req): Promise<LinePage> => {
-    const id = idOf(req), q = parse(LineQuery, req.query), { me } = sessionOf(req), x = await load(db, id, me), open = seesBook(me, x), show: Record<typeof q.show, SQL | undefined> = { ALL: undefined, WAIT: eq(sl.state, 'WAIT'), SEEN: eq(sl.state, 'SEEN'), DIFF: sql`${sl.result} not in ('', 'MATCH')`, MATCH: eq(sl.result, 'MATCH'), MOVED: eq(sl.result, 'MOVED'), WORN: eq(sl.result, 'WORN'), MISSING: eq(sl.result, 'MISSING'), EXTRA: eq(sl.result, 'EXTRA'), UNKNOWN: eq(sl.result, 'UNKNOWN'), CHANGED: sql`${sl.sync} <> ''` };
-    const code = codeInTag(q.q), where = and(eq(sl.stocktakeId, id), mine(me, x), open ? undefined : eq(sl.state, 'SEEN'), q.show === 'CHANGED' ? undefined : counted, show[q.show], q.unitId === undefined ? undefined : q.unitId ? sql`${lineUnit} = ${q.unitId}` : sql`${lineUnit} is null`, q.placeId ? sql`case when ${sl.expected} then ${sl.bookPlaceId} else ${sl.placeId} end = ${q.placeId}` : undefined, code ? or(has(a.search, code), sql`fold_vi(${sl.code}) like ${`%${code.toLowerCase()}%`}`) : undefined);
-    const [[c], rows] = await Promise.all([db.select({ n: count() }).from(sl).leftJoin(a, eq(a.id, sl.assetId)).where(where), lineList(db).where(where).orderBy(q.show === 'SEEN' ? sql`${sl.at} desc nulls last` : sql`${bu.sortOrder} nulls first`, asc(bu.name), asc(bp.name), asc(a.code), asc(sl.id)).limit(q.pageSize).offset((q.page - 1) * q.pageSize)]); return { items: rows.map((r) => lineItem(r, open)), total: c!.n, page: q.page, pageSize: q.pageSize };
+    const id = idOf(req), q = parse(LineQuery, req.query), { me } = sessionOf(req), x = await load(db, id, me), open = seesBook(me, x), where = lineWhere(me, x, q, open);
+    const [[c], rows] = await Promise.all([db.select({ n: count() }).from(sl).leftJoin(a, eq(a.id, sl.assetId)).where(where), lineList(db).where(where).orderBy(...gridOrder(open ? LINE_COLS : OPEN_COLS, q.order, [q.show === 'SEEN' ? sql`${sl.at} desc nulls last` : sql`${bu.sortOrder} nulls first`, asc(bu.name), asc(bp.name), asc(a.code), asc(sl.id)])).limit(q.pageSize).offset((q.page - 1) * q.pageSize)]); return { items: rows.map((r) => lineItem(r, open)), total: c!.n, page: q.page, pageSize: q.pageSize };
+  });
+  app.get('/api/stocktakes/:id/lines/values', see, async (req): Promise<GridValues> => {
+    const id = idOf(req), y = parse(ValuesQuery, req.query), q = parse(LineQuery, req.query), { me } = sessionOf(req), x = await load(db, id, me), open = seesBook(me, x);
+    return gridValues(open ? LINE_COLS : OPEN_COLS, y.col, y.find, (sel) => db.select(sel).from(sl).leftJoin(a, eq(a.id, sl.assetId)), lineWhere(me, x, q, open, y.col));
   });
   /** Danh sách mã để quét được khi mất mạng. */
   app.get('/api/stocktakes/:id/pack', see, async (req) => { const id = idOf(req), { me } = sessionOf(req), x = await load(db, id, me); if (x.state !== 'COUNTING' || !counts(me, x)) throw new AppError(409, 'Đợt này không đang quét'); return seesBook(me, x) ? (await lineList(db).where(and(eq(sl.stocktakeId, id), counted, mine(me, x)))).map((r) => lineItem(r, true)) : []; });
