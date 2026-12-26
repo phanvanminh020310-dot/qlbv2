@@ -129,10 +129,7 @@ Mọi người đi làm tự có phần việc của nhân viên (xem lịch, c�
 
 Khi phần mềm không mở được mà cần dữ liệu (chạy trong thư mục mã nguồn, máy phải còn `.env`):
 1. Xem kho còn những bản nào: `docker compose run --rm --entrypoint pgbackrest sao-luu info`.
-2. Hỏng riêng dữ liệu PostgreSQL, chạy lần lượt (đã thử bằng cách xoá sạch thư mục dữ liệu):
-   - `docker compose stop app sao-luu csdl`
-   - `docker compose run --rm --no-deps --user postgres --entrypoint pgbackrest csdl --delta restore` để về lúc mới nhất. Muốn về một thời điểm thì thêm trước chữ `restore`: `--type=time --target="2026-12-26 14:05:00+07" --target-action=promote`
-   - `docker compose up -d`. PostgreSQL chạy nốt nhật ký thêm vài phút; phần mềm tự lên khi xong.
+2. Hỏng riêng dữ liệu PostgreSQL: `bash trien-khai/dung-lai.sh`, thêm `"2026-12-26 14:05"` nếu muốn về một thời điểm. Lệnh giữ lại dữ liệu hỏng ở thư mục bên cạnh, không thành công thì để nguyên như cũ.
 3. Mất cả máy: cài lại bằng mã nguồn và đúng tệp `.env` cũ, chép lại hai ổ `kho` và `du-lieu`, rồi làm bước 2.
 
 ## 7. Giao diện và thao tác

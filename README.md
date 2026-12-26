@@ -25,6 +25,7 @@ Cần Docker. Trong thư mục mã nguồn:
 | Cài lần đầu | `QLBS_DIA_CHI=<địa chỉ máy chủ> bash trien-khai/cai-dat.sh` |
 | Cập nhật (sao lưu, diễn tập trên bản sao dữ liệu, hỏng thì tự quay về nguyên trạng, xong thì dọn rác) | `bash trien-khai/cap-nhat.sh` |
 | Dọn rác Docker ngay (bình thường tự chạy 03:30 mỗi đêm và sau mỗi lần cập nhật) | `bash trien-khai/don-rac.sh` |
+| Dữ liệu PostgreSQL hỏng, phần mềm không mở được: dựng lại từ kho | `bash trien-khai/dung-lai.sh` |
 | Hẹn giờ dọn rác, thêm `--go` để gỡ | `bash trien-khai/hen-gio.sh` |
 | Chép dữ liệu từ phần mềm cũ cùng máy | `bash trien-khai/chuyen-tu-ban-cu.sh` |
 | Soát khuôn mặt có khớp ảnh đã lưu không | `docker compose exec app node tools/chuyen-du-lieu/soat-khuon-mat.ts` (thêm `--sua` để tính lại mẫu sai do ảnh quá lớn) |

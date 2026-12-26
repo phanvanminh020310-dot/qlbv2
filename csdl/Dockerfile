@@ -5,3 +5,4 @@ LABEL vn.qlbs=moi
 RUN apk add --no-cache pgbackrest libeatmydata && test -f /usr/lib/libeatmydata.so && mkdir -p /kho /tam && chown postgres:postgres /kho /tam && chmod 700 /kho /tam \
  && postgres --version | grep -q ' 18\.' && pgbackrest version
 COPY --chmod=755 sao-luu.sh /usr/local/bin/sao-luu
+COPY --chmod=755 dung-lai.sh /usr/local/bin/dung-lai
