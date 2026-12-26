@@ -33,6 +33,7 @@ export const DEFS: Def[] = [
   def('Chấm công', 'time.restExpiry', 'choice', 'Hạn nghỉ bù cho ca trực', 'MONTH_BRIDGE', { options: [{ value: 'MONTH_BRIDGE', label: 'Trong tháng, ca cuối tháng bù đầu tháng sau' }, { value: 'NEXT_MONTH', label: 'Đến hết tháng sau' }, { value: 'NONE', label: 'Không giới hạn' }] }),
   def('Chấm công', 'time.order', 'choice', 'Thứ tự nhân viên', 'POSITION', { options: [{ value: 'POSITION', label: 'Chức vụ rồi chức danh' }, { value: 'PROFESSION', label: 'Chức danh' }] }),
   def('Chấm công', 'time.showType', 'boolean', 'Hiện loại nhân viên', false),
+  def('Chấm công', 'time.countTitle', 'text', 'Tên phần đếm ký hiệu', 'Số lần chấm', { max: 80, hint: 'Để trống thì ẩn phần này' }),
   def('Bản in chấm công', 'print.timeTitle', 'text', 'Tiêu đề', 'BẢNG CHẤM CÔNG', { min: 1, max: 200 }),
   def('Bản in chấm công', 'print.timeSigners', 'text', 'Những người ký', 'Người chấm công; Trưởng khoa; Phòng Kế hoạch tổng hợp; Giám đốc', { max: 300, hint: 'Cách nhau bằng dấu chấm phẩy' }),
   def('Đăng nhập', 'system.passwordMinLength', 'number', 'Độ dài mật khẩu tối thiểu', 8, { min: 8, max: 64, hint: 'Áp dụng khi đặt mật khẩu mới' }),

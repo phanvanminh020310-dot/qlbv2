@@ -49,7 +49,7 @@ export const TimeRow = z.object({
 export type TimeRow = z.infer<typeof TimeRow>;
 export const TimeSheet = z.object({
   month: z.string(), unit: z.object({ id: z.number(), name: z.string() }), today: z.string(), days: z.array(z.object({ day: z.string(), type: z.enum(['WORK', 'WEEKEND', 'HOLIDAY']), name: z.string(), locked: z.boolean() })),
-  codes: z.array(TimeCodeItem), columns: z.array(TimeColumnItem), rows: z.array(TimeRow), state: MonthState, stateBy: z.string(), stateAt: z.string().nullable(), stateNote: z.string(), showType: z.boolean(),
+  codes: z.array(TimeCodeItem), columns: z.array(TimeColumnItem), rows: z.array(TimeRow), state: MonthState, stateBy: z.string(), stateAt: z.string().nullable(), stateNote: z.string(), showType: z.boolean(), countTitle: z.string(),
   canEdit: z.boolean(), canSetup: z.boolean(), valuesLocked: z.boolean(),
 });
 export type TimeSheet = z.infer<typeof TimeSheet>;

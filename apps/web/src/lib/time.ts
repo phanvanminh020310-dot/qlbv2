@@ -19,9 +19,9 @@ export const calendarQuery = (year: number) => queryOptions({ queryKey: ['time',
 export const timeLogQuery = (unitId: number, month: string) => queryOptions({ queryKey: ['time', 'log', unitId, month], queryFn: () => api(TimeLogItem.array(), `/time/log?unitId=${unitId}&month=${month}`), staleTime: 0 });
 
 /** Phần tổng hợp: số lần chấm từng ký hiệu có dùng, rồi đến các cột tự khai. */
-export function summary(x: { codes: TimeCodeItem[]; columns: TimeColumnItem[]; rows: TimeRow[] }) {
-  const base = { formula: '', color: '', active: true, updatedAt: '' }, used = x.codes.filter((c) => c.active && x.rows.some((r) => r.values[c.code]));
-  return headCells<TimeColumnItem>([...(used.length ? [{ ...base, id: -1, kind: 'GROUP' as const, parentId: null, key: '', name: 'Số lần chấm', sortOrder: -2 }] : []), ...used.map((c, i) => ({ ...base, id: -10 - i, kind: 'FORMULA' as const, parentId: -1, key: c.code, name: c.code, sortOrder: i })), ...x.columns]);
+export function summary(x: { codes: TimeCodeItem[]; columns: TimeColumnItem[]; rows: TimeRow[]; countTitle?: string }) {
+  const base = { formula: '', color: '', active: true, updatedAt: '' }, title = x.countTitle ?? 'Số lần chấm', used = !title ? [] : x.codes.filter((c) => c.active && x.rows.some((r) => r.values[c.code]));
+  return headCells<TimeColumnItem>([...(used.length ? [{ ...base, id: -1, kind: 'GROUP' as const, parentId: null, key: '', name: title, sortOrder: -2 }] : []), ...used.map((c, i) => ({ ...base, id: -10 - i, kind: 'FORMULA' as const, parentId: -1, key: c.code, name: c.code, sortOrder: i })), ...x.columns]);
 }
 export const needsLook = (r: TimeRow) => r.warnings.length > 0 || Object.keys(r.problems).length > 0;
 /** Ngày đã khai vắng mặt mà bảng còn trống, và ký hiệu nên điền. */

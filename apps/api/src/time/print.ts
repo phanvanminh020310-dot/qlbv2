@@ -13,13 +13,13 @@ import { sheetOf } from './months.ts';
 type Cell = Record<string, unknown>;
 export interface PrintOptions { from: number; to: number; notes: boolean; paper: 'A4' | 'A3' }
 export interface PrintHead { parent: string; hospital: string; title: string; place: string; signers: string[] }
-const DAY = ['', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'], REST = '#e9edf2', HOLIDAY = '#f6e1d8', HEAD = '#f3f5f8', GROUP_CODES = 'Số lần chấm';
+const DAY = ['', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'], REST = '#e9edf2', HOLIDAY = '#f6e1d8', HEAD = '#f3f5f8';
 const shown = (v: number | string | undefined) => v === undefined || v === 0 || v === '' ? '' : typeof v === 'number' ? String(v).replace('.', ',') : v;
 const monthText = (m: string) => `Tháng ${m.slice(5)} năm ${m.slice(0, 4)}`;
 /** Cột tổng hợp gồm số lần chấm từng ký hiệu rồi đến các cột tự khai. */
 export function summaryOf(x: TimeSheet, usedOnly: boolean) {
-  const codes = x.codes.filter((c) => c.active && (!usedOnly || x.rows.some((r) => r.values[c.code])));
-  const base = { formula: '', color: '', active: true, updatedAt: '' }, items = [...(codes.length ? [{ ...base, id: -1, kind: 'GROUP' as const, parentId: null, key: '', name: GROUP_CODES, sortOrder: -2 }] : []), ...codes.map((c, i) => ({ ...base, id: -10 - i, kind: 'NUMBER' as const, parentId: -1, key: c.code, name: c.code, sortOrder: i })), ...x.columns];
+  const codes = !x.countTitle ? [] : x.codes.filter((c) => c.active && (!usedOnly || x.rows.some((r) => r.values[c.code])));
+  const base = { formula: '', color: '', active: true, updatedAt: '' }, items = [...(codes.length ? [{ ...base, id: -1, kind: 'GROUP' as const, parentId: null, key: '', name: x.countTitle, sortOrder: -2 }] : []), ...codes.map((c, i) => ({ ...base, id: -10 - i, kind: 'NUMBER' as const, parentId: -1, key: c.code, name: c.code, sortOrder: i })), ...x.columns];
   return headCells(items);
 }
 const legend = (codes: TimeCodeItem[], rows: TimeRow[]) => codes.filter((c) => rows.some((r) => Object.values(r.marks).some((l) => l.includes(c.code)))).map((c) => `${c.code}: ${c.name}`).join('; ');

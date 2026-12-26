@@ -8,9 +8,9 @@ import type { Settings } from '../settings/service.ts';
 
 export type Reader = Pick<Db, 'select' | 'selectDistinct'>;
 const { timeCodes, timeMarks: m, timeNotes: n, timeColumns, timeValues: val, timeChecks, timeMonths, people: p, personUnits: pu, personPositions: pp, catalogItems: c, calendarDays, absences: ab } = t;
-export interface TimeRules { lock: LockPolicy; expiry: RestExpiry; order: 'POSITION' | 'PROFESSION'; showType: boolean }
+export interface TimeRules { lock: LockPolicy; expiry: RestExpiry; order: 'POSITION' | 'PROFESSION'; showType: boolean; countTitle: string }
 /** Đọc trước khi mở giao dịch. */
-export const rulesOf = async (conf: Settings): Promise<TimeRules> => ({ lock: await conf.get<LockPolicy>('time.lock'), expiry: await conf.get<RestExpiry>('time.restExpiry'), order: await conf.get<'POSITION' | 'PROFESSION'>('time.order'), showType: await conf.get<boolean>('time.showType') });
+export const rulesOf = async (conf: Settings): Promise<TimeRules> => ({ lock: await conf.get<LockPolicy>('time.lock'), expiry: await conf.get<RestExpiry>('time.restExpiry'), order: await conf.get<'POSITION' | 'PROFESSION'>('time.order'), showType: await conf.get<boolean>('time.showType'), countTitle: await conf.get<string>('time.countTitle') });
 export const codeItem = (x: typeof timeCodes.$inferSelect): TimeCodeItem => ({ id: x.id, code: x.code, name: x.name, groupName: x.groupName, color: x.color, value: x.value, role: x.role, cutsWorkday: x.cutsWorkday, away: x.away, note: x.note, sortOrder: x.sortOrder, active: x.active, updatedAt: x.updatedAt.toISOString() });
 export const columnItem = (x: typeof timeColumns.$inferSelect): TimeColumnItem => ({ id: x.id, kind: x.kind, parentId: x.parentId, key: x.key, name: x.name, formula: x.formula, color: x.color, sortOrder: x.sortOrder, active: x.active, updatedAt: x.updatedAt.toISOString() });
 
