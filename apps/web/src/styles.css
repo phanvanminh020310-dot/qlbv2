@@ -41,6 +41,18 @@
 @utility vao-nhe { animation: vao-nhe 160ms ease-out; }
 @keyframes vao-nhe { from { opacity: 0; transform: translateX(0.75rem); } }
 
+/* Bảng danh sách: tiêu đề, dòng cộng và cột đầu đứng yên khi cuộn. */
+.bang-loc { table-layout: fixed; border-collapse: separate; border-spacing: 0; text-align: left; }
+.bang-loc :is(th, td) { padding: 0.375rem 0.75rem; border-bottom: 1px solid var(--vien); }
+.bang-loc td { height: 2.5rem; overflow-wrap: anywhere; }
+.bang-loc thead th { position: sticky; top: 0; z-index: 2; height: 2.5rem; padding: 0 0.25rem 0 0.75rem; background: var(--mat2); font-size: 0.8125rem; font-weight: 600; color: var(--mo); }
+.bang-loc tfoot td { position: sticky; bottom: 0; z-index: 2; background: var(--mat2); border-top: 1px solid var(--vien); border-bottom: 0; font-weight: 600; }
+.bang-loc tbody tr:last-child td { border-bottom: 0; }
+.bang-cuon[data-lech] .bang-dinh { box-shadow: 1px 0 var(--vien), 6px 0 8px -6px rgb(0 0 0 / 0.18); }
+.bang-keo { position: absolute; inset-block: 0; right: 0; width: 7px; cursor: col-resize; touch-action: none; }
+.bang-keo::after { content: ''; position: absolute; inset-block: 0.5rem; right: 0; width: 1px; background: var(--vien); }
+.bang-keo:hover { background: var(--chinh); }
+
 /* Bảng công: rê chuột chỉ kẻ vạch ở hai đầu hàng và hai đầu cột, không đổi nền cả dải. */
 .bang-cong tbody tr:hover > :first-child { box-shadow: inset 3px 0 var(--chinh); }
 .bang-cong tbody tr:hover > :last-child { box-shadow: inset -3px 0 var(--chinh); }

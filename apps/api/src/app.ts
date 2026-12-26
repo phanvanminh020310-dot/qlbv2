@@ -49,6 +49,7 @@ import { registerHeadcount } from './report/headcount.ts';
 import { registerReports } from './report/reports.ts';
 import { registerTaskReport } from './task/report.ts';
 import { registerTasks, taskTalk } from './task/tasks.ts';
+import { registerLayouts } from './settings/layouts.ts';
 import { registerSettings } from './settings/routes.ts';
 import { Settings } from './settings/service.ts';
 import { registerTimeMarks } from './time/marks.ts';
@@ -84,7 +85,7 @@ export async function buildApp(db: Db, cfg: Config, opt: { logger?: boolean; res
   const cleaner = new Cleaner(db, conf, backups, cfg.databaseUrl, cfg.dataDir);
   registerBackup(app, db, auth, backups, cleaner); // đứng trước để chặn được mọi yêu cầu trong lúc phục hồi
   registerAuth(app, auth, cfg);
-  registerSettings(app, db, conf, cfg.version);
+  registerSettings(app, db, conf, cfg.version); registerLayouts(app, db);
   await seedRoles(db);
   registerPeople(app, db, auth); registerAccounts(app, db, auth); const vault = new FaceVault(cfg.faceKey), engine = new FaceEngine(cfg.engineUrl, cfg.engineKey), scans = new Scans(), wire = new Wire(); registerFaces(app, db, vault, engine);
   registerRoles(app, db); registerUnits(app, db); registerCatalogs(app, db); registerActivity(app, db); registerNotices(app, db);

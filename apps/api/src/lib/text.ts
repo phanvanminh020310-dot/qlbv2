@@ -1,10 +1,9 @@
 import { and, sql, type SQL } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
+import { foldVi } from '@qlbs/rules';
 
-const FROM = 'àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđ';
-const TO = 'aaaaaaaaaaaaaaaaaeeeeeeeeeeeiiiiiooooooooooooooooouuuuuuuuuuuyyyyyd';
-/** Phải khớp với hàm `fold_vi` trong cơ sở dữ liệu. */
-export const plain = (s: string) => s.normalize('NFC').toLowerCase().replace(/./gu, (c) => TO[FROM.indexOf(c)] ?? c);
+/** Bỏ dấu và chữ hoa, khớp với hàm `fold_vi` trong cơ sở dữ liệu. */
+export const plain = foldVi;
 /** Tìm không phân biệt dấu và chữ hoa; mọi từ gõ vào đều phải có, không cần liền nhau. `col` là cột `search`. */
 export const has = (col: AnyPgColumn, q: string): SQL | undefined =>
   and(...plain(q).split(/\s+/).filter(Boolean).slice(0, 8).map((w) => sql`${col} like ${`%${w.replace(/[\\%_]/g, '\\$&')}%`}`));

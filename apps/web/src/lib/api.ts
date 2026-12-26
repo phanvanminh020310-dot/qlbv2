@@ -30,7 +30,8 @@ export const meQuery = queryOptions({
 });
 export const sessionsQuery = queryOptions({ queryKey: ['sessions'], queryFn: () => api(SessionItem.array(), '/auth/sessions') });
 export const unitsQuery = queryOptions({ queryKey: ['units'], queryFn: () => api(UnitItem.array(), '/units') });
-const params = (q: object) => new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])).toString();
+/** Tham số trên đường dẫn; bộ lọc cột là đối tượng nên gửi dạng JSON. */
+export const params = (q: object) => new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, typeof v === 'object' ? JSON.stringify(v) : String(v)])).toString();
 export const peopleQuery = (q: PeopleQuery) => queryOptions({ queryKey: ['people', q], placeholderData: (old: PeoplePage | undefined) => old, queryFn: () => api(PeoplePage, `/people?${params(q)}`) });
 export const personQuery = (id: number) => queryOptions({ queryKey: ['people', 'mot', id], queryFn: () => api(PersonDetail, `/people/${id}`), staleTime: 0 });
 export const rolesQuery = queryOptions({ queryKey: ['roles'], queryFn: () => api(RoleItem.array(), '/roles') });

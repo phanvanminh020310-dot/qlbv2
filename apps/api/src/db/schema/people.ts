@@ -1,6 +1,6 @@
 /** Người, tài khoản và quyền. Hồ sơ nhân sự tách khỏi tài khoản đăng nhập. */
 import { sql } from 'drizzle-orm';
-import { bigserial, boolean, check, date, index, integer, pgTable, primaryKey, serial, smallint, text, uniqueIndex } from 'drizzle-orm/pg-core';
+import { bigserial, boolean, check, date, index, integer, jsonb, pgTable, primaryKey, serial, smallint, text, uniqueIndex } from 'drizzle-orm/pg-core';
 import type { GrantScope } from '@qlbs/rules';
 import { at, bytes, catalogItems, folded, lower, now, units, word } from './common.ts';
 
@@ -64,3 +64,8 @@ export const faces = pgTable('faces', {
   personId: integer('person_id').primaryKey().references(() => people.id, { onDelete: 'cascade' }), photo: bytes('photo').notNull(), photoType: text('photo_type').notNull(), vector: bytes('vector').notNull(),
   samples: smallint('samples').default(1).notNull(), enrolledAt: now('enrolled_at'), updatedAt: now('updated_at'),
 });
+
+/** Cách bày một bảng: cột nào hiện, thứ tự, độ rộng. Không gắn với người nào là cách bày chung cho cả bệnh viện. */
+export const gridLayouts = pgTable('grid_layouts', {
+  id: serial('id').primaryKey(), name: text('name').notNull(), personId: integer('person_id').references(() => people.id, { onDelete: 'cascade' }), layout: jsonb('layout').$type<{ cols: string[]; widths: Record<string, number> }>().notNull(), updatedAt: now('updated_at'),
+}, (t) => [uniqueIndex('grid_layouts_uq').on(t.name, sql`coalesce(${t.personId}, 0)`), index('grid_layouts_person_idx').on(t.personId)]);

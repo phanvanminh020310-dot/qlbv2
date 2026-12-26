@@ -1,6 +1,6 @@
 /** Bản in và Excel cho mọi báo cáo dạng bảng: khai cột, dòng, dòng cộng là có cả ba loại tệp. */
 import ExcelJS from 'exceljs';
-import { dmyy } from '@qlbs/rules';
+import { cellOf, dayOfTime, dmyy, isDay, isNumber, type ColumnDef } from '@qlbs/rules';
 
 export interface Column { key: string; label: string; type: 'text' | 'number' | 'money' | 'date'; width: number; align?: 'right' }
 export type Cell = string | number | null | undefined;
@@ -23,6 +23,13 @@ export function addTable(wb: ExcelJS.Workbook, name: string, r: TableReport, h?:
   r.columns.forEach((c, i) => { ws.getColumn(i + 1).width = c.width; }); ws.views = [{ state: 'frozen', ySplit: top.number }]; ws.pageSetup.printTitlesRow = `${top.number}:${top.number}`; if (r.rows.length) ws.autoFilter = { from: { row: top.number, column: 1 }, to: { row: top.number + r.rows.length, column: n } };
 }
 export async function tableXlsx(r: TableReport, h: Letterhead) { const wb = new ExcelJS.Workbook(); addTable(wb, r.title, r, h); return Buffer.from(await wb.xlsx.writeBuffer()); }
+
+/** Đưa một danh sách trên màn hình ra Excel: đúng các cột đang xem, đúng thứ tự, có dòng cộng. */
+export function gridReport(title: string, note: string, cols: ColumnDef[], items: object[]): TableReport {
+  const cell = (r: object, c: ColumnDef): Cell => { const v = cellOf(r, c.key); return v === null || v === undefined || v === '' ? '' : Array.isArray(v) ? v.join(', ') : c.labels ? c.labels[String(v)] ?? String(v) : c.type === 'time' ? dayOfTime(String(v)) : v; };
+  const rows = items.map((r) => Object.fromEntries(cols.map((c) => [c.key, cell(r, c)]))), sums = cols.filter((c) => c.sum);
+  return { title, note, rows, total: Object.fromEntries(sums.map((c) => [c.key, rows.reduce((n, r) => n + Number(r[c.key] || 0), 0)])), columns: cols.map((c) => ({ key: c.key, label: c.label, type: isDay(c.type) ? 'date' as const : isNumber(c.type) ? c.type as 'number' | 'money' : 'text' as const, width: Math.max(8, Math.round(c.width / 7)) })) };
+}
 
 const plainLine = { hLineWidth: () => 0.5, vLineWidth: () => 0.5, hLineColor: () => '#475569', vLineColor: () => '#475569', paddingLeft: () => 3, paddingRight: () => 3, paddingTop: () => 2, paddingBottom: () => 2 };
 /** Phần đầu văn bản: cơ quan bên trái, tên bản in ở giữa. */

@@ -1,7 +1,7 @@
 /** Danh sách và hồ sơ tài sản, việc đến hạn. */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
-import { AssetInput, AssetQuery, DueQuery, NewAssetInput, type AssetDetail, type AssetEvent, type AssetItem, type AssetOptions, type AssetPage, type DueInput, type DueItem, type Me } from '@qlbs/contracts';
+import { AssetInput, AssetQuery, DueQuery, NewAssetInput, ValuesQuery, type AssetDetail, type AssetEvent, type AssetItem, type AssetOptions, type AssetPage, type DueInput, type DueItem, type GridValues, type Me } from '@qlbs/contracts';
 import { STATUSES, TRACKED, addDays, codeInTag, daysBetween, plusMonths, today } from '@qlbs/rules';
 import { diff, record } from '../activity/log.ts';
 import { readable } from '../activity/names.ts';
@@ -11,8 +11,10 @@ import type { Db } from '../db/client.ts';
 import * as t from '../db/schema/index.ts';
 import { assertFresh, idOf, type Tx } from '../lib/db.ts';
 import { AppError, parse } from '../lib/errors.ts';
+import { gridOrder, gridValues, gridWhere } from '../lib/grid.ts';
 import { can, canIn, within } from '../lib/reach.ts';
 import { has } from '../lib/text.ts';
+import { assetColumns } from './columns.ts';
 import { bookById, checkPlace, checkUnit, mustIn, nextCodes, notFuture, seesMoney, syncCounts, treeOf, under, type AssetRow, type Reader } from './store.ts';
 import { loadWear, wearAsset, wearDate } from './wear.ts';
 
@@ -20,14 +22,15 @@ const { assets: a, assetBooks: b, assetGroups: g, assetModels: m, places: pl, un
 const left = sql<number>`(${a.cost} - ${a.worn})`.mapWith(Number), soonest = sql<string | null>`(select min(x.due_on)::text from asset_dues x where x.asset_id = assets.id)`;
 export const GONE = ['RETIRED', 'LOST'] as const;
 /** Bộ lọc của danh sách, cũng dùng cho xuất Excel. */
-export async function assetWhere(db: Reader, me: Me, q: AssetQuery): Promise<SQL | undefined> {
-  const text = codeInTag(q.q), groups = q.groupId ? under([q.groupId], await treeOf(db, g)) : null;
+export async function assetWhere(db: Reader, me: Me, q: AssetQuery, skip = ''): Promise<SQL | undefined> {
+  const byCols = q.filter ? gridWhere((await assetColumns(db, me)).cols, q.filter, skip) : undefined, text = codeInTag(q.q), groups = q.groupId ? under([q.groupId], await treeOf(db, g)) : null;
   const show = q.status ? undefined : q.show === 'GONE' ? inArray(a.status, [...GONE]) : inArray(a.status, TRACKED);
-  return and(isNull(a.deletedAt), within(me.access['asset.view'], a.unitId, { col: a.holderId, id: me.id }), show, q.status ? eq(a.status, q.status) : undefined, q.condition ? eq(a.condition, q.condition) : undefined, q.bookId ? eq(a.bookId, q.bookId) : undefined, groups ? inArray(a.groupId, groups) : undefined,
+  return and(byCols, isNull(a.deletedAt), within(me.access['asset.view'], a.unitId, { col: a.holderId, id: me.id }), show, q.status ? eq(a.status, q.status) : undefined, q.condition ? eq(a.condition, q.condition) : undefined, q.bookId ? eq(a.bookId, q.bookId) : undefined, groups ? inArray(a.groupId, groups) : undefined,
     q.unitId === undefined ? undefined : q.unitId ? eq(a.unitId, q.unitId) : isNull(a.unitId), q.placeId ? eq(a.placeId, q.placeId) : undefined, q.modelId ? eq(a.modelId, q.modelId) : undefined,
-    q.show === 'FLAW' ? or(eq(a.cost, 0), and(eq(a.status, 'USED'), isNull(a.unitId)), sql`(${a.usedOn} is null and ${a.status} = 'USED')`, sql`exists (select 1 from places x where x.id = ${a.placeId} and x.unit_id <> ${a.unitId})`) : undefined, text ? or(has(a.search, text), sql`exists (select 1 from people x where x.id = ${a.holderId} and ${has(sql`x.search` as never, text)})`) : undefined);
+    q.show === 'FLAW' ? or(eq(a.cost, 0), and(eq(a.status, 'USED'), isNull(a.unitId)), sql`(${a.usedOn} is null and ${a.status} = 'USED')`, sql`exists (select 1 from places x where x.id = ${a.placeId} and x.unit_id <> ${a.unitId})`) : undefined, text ? or(has(a.search, text), has(sql`fold_vi(assets.specs)` as never, text), sql`exists (select 1 from people x where x.id = ${a.holderId} and ${has(sql`x.search` as never, text)})`) : undefined);
 }
-export const assetOrder = (q: Pick<AssetQuery, 'sort'>) => ({ PLACE: [sql`${units.sortOrder} nulls last`, asc(units.name), asc(pl.name), asc(g.sortOrder), asc(a.code)], CODE: [asc(a.code)], NAME: [asc(a.name), asc(a.code)], NEW: [desc(a.id)], COST: [desc(a.cost), asc(a.code)] })[q.sort];
+/** Thứ tự sẵn có là theo khoa rồi vị trí; người dùng chọn cột nào thì theo cột đó trước. */
+export async function assetOrder(db: Reader, me: Me, order?: string): Promise<SQL[]> { const normal = [sql`${units.sortOrder} nulls last`, asc(units.name), asc(pl.name), asc(g.sortOrder), asc(a.code)]; return order ? gridOrder((await assetColumns(db, me)).cols, order, normal) : normal; }
 
 /** Kiểm tra các mục chọn; mục đang dùng từ trước được giữ dù danh mục đã ngừng. */
 async function check(tx: Tx, x: AssetInput, unitId: number | null, old: AssetRow | null) {
@@ -68,18 +71,25 @@ export async function updateAsset(tx: Tx, req: FastifyRequest, id: number, x: As
   if (ch.after.dues) { delete ch.after.dues; delete ch.before.dues; } await record(tx, req, { area: 'asset', action: 'UPDATE', entity: 'asset', entityId: id, unitId: old.unitId, summary: `Sửa hồ sơ ${old.code}`, before: ch.before, after: ch.after }); if (sync) await syncCounts(tx, { assetIds: [id] }); return { code: old.code, changed: true };
 }
 
+/** Đủ thông tin hiện ra của tài sản, dùng cho danh sách và Excel. */
+export const assetRows = (db: Reader, specs: SQL<string>) => db.select({ x: a, specs, book: b.name, group: g.name, model: m.name, unit: units.name, place: pl.name, holder: p.fullName, fund: c.name, supplier: s.name, left, dueOn: soonest }).from(a).innerJoin(b, eq(b.id, a.bookId)).innerJoin(g, eq(g.id, a.groupId)).leftJoin(m, eq(m.id, a.modelId)).leftJoin(units, eq(units.id, a.unitId)).leftJoin(pl, eq(pl.id, a.placeId)).leftJoin(p, eq(p.id, a.holderId)).leftJoin(c, eq(c.id, a.fundId)).leftJoin(s, eq(s.id, a.supplierId));
+type Row = Awaited<ReturnType<typeof assetRows>>[number];
+export const toItem = (r: Row, money: boolean): AssetItem => ({ id: r.x.id, code: r.x.code, name: r.x.name, hostname: r.x.hostname, serial: r.x.serial, model: r.model ?? r.x.modelName, group: r.group, bookId: r.x.bookId, unitId: r.x.unitId, unit: r.unit ?? (r.x.status === 'STORED' ? 'Trong kho' : 'Chưa giao'), place: r.place ?? '', holder: r.holder ?? '', status: r.x.status, condition: r.x.condition, usedOn: r.x.usedOn, cost: money ? r.x.cost : null, left: money ? r.left : null, worn: money ? r.x.worn : null, dueOn: r.dueOn,
+  specs: r.specs, book: r.book, unitName: r.x.unitName, quantity: r.x.quantity, grade: r.x.grade, rate: r.x.rate, lifeMonths: r.x.lifeMonths, wornYear: r.x.wornYear || null, maker: r.x.maker, madeIn: r.x.madeIn, madeYear: r.x.madeYear, gotOn: r.x.gotOn, fund: r.fund ?? '', supplier: r.supplier ?? '', papers: r.x.papers, countedAt: r.x.countedAt?.toISOString() ?? null, note: r.x.note, createdAt: r.x.createdAt.toISOString(), updatedAt: r.x.updatedAt.toISOString(), extra: Object.fromEntries(Object.entries(r.x.extra).map(([k, v]) => [k, String(v ?? '')])) });
+
 export function registerAssets(app: FastifyInstance, db: Db) {
   const view = { preHandler: need('asset.view') }, edit = { preHandler: need('asset.edit') };
-  const list = () => db.select({ x: a, book: b.name, group: g.name, model: m.name, unit: units.name, place: pl.name, holder: p.fullName, left, dueOn: soonest }).from(a).innerJoin(b, eq(b.id, a.bookId)).innerJoin(g, eq(g.id, a.groupId)).leftJoin(m, eq(m.id, a.modelId)).leftJoin(units, eq(units.id, a.unitId)).leftJoin(pl, eq(pl.id, a.placeId)).leftJoin(p, eq(p.id, a.holderId));
-  type Row = Awaited<ReturnType<typeof list>>[number];
-  const item = (r: Row, money: boolean): AssetItem => ({ id: r.x.id, code: r.x.code, name: r.x.name, hostname: r.x.hostname, serial: r.x.serial, model: r.model ?? r.x.modelName, group: r.group, bookId: r.x.bookId, unitId: r.x.unitId, unit: r.unit ?? '', place: r.place ?? '', holder: r.holder ?? '', status: r.x.status, condition: r.x.condition, usedOn: r.x.usedOn, cost: money ? r.x.cost : null, left: money ? r.left : null, dueOn: r.dueOn });
-
   app.get('/api/assets', view, async (req): Promise<AssetPage> => {
-    const q = parse(AssetQuery, req.query), { me } = sessionOf(req), money = seesMoney(me), where = await assetWhere(db, me, q);
-    const [[n], page] = await Promise.all([db.select({ n: count(), cost: sql<number>`coalesce(sum(${a.cost}), 0)`.mapWith(Number), left: sql<number>`coalesce(sum(${a.cost} - ${a.worn}), 0)`.mapWith(Number) }).from(a).where(where), db.select({ id: a.id }).from(a).innerJoin(g, eq(g.id, a.groupId)).leftJoin(units, eq(units.id, a.unitId)).leftJoin(pl, eq(pl.id, a.placeId)).where(where).orderBy(...assetOrder(q)).limit(q.pageSize).offset((q.page - 1) * q.pageSize)]);
+    const q = parse(AssetQuery, req.query), { me } = sessionOf(req), money = seesMoney(me), [where, order, { specs }] = await Promise.all([assetWhere(db, me, q), assetOrder(db, me, q.order), assetColumns(db, me)]), sum = (x: SQL) => sql<number>`coalesce(sum(${x}), 0)`.mapWith(Number);
+    const [[n], page] = await Promise.all([db.select({ n: count(), cost: sum(sql`${a.cost}`), worn: sum(sql`${a.worn}`), quantity: sum(sql`${a.quantity}`) }).from(a).where(where), db.select({ id: a.id }).from(a).innerJoin(g, eq(g.id, a.groupId)).leftJoin(units, eq(units.id, a.unitId)).leftJoin(pl, eq(pl.id, a.placeId)).where(where).orderBy(...order).limit(q.pageSize).offset((q.page - 1) * q.pageSize)]);
     // Xếp thứ tự trên cột hẹp trước, rồi mới lấy đủ thông tin của đúng một trang.
-    const at = new Map(page.map((r, i) => [r.id, i])), rows = page.length ? (await list().where(inArray(a.id, page.map((r) => r.id)))).sort((r, s) => at.get(r.x.id)! - at.get(s.x.id)!) : [];
-    return { items: rows.map((r) => item(r, money)), total: n!.n, cost: money ? n!.cost : null, left: money ? n!.left : null, page: q.page, pageSize: q.pageSize };
+    const at = new Map(page.map((r, i) => [r.id, i])), rows = page.length ? (await assetRows(db, specs).where(inArray(a.id, page.map((r) => r.id)))).sort((r, s) => at.get(r.x.id)! - at.get(s.x.id)!) : [];
+    return { items: rows.map((r) => toItem(r, money)), total: n!.n, quantity: n!.quantity, cost: money ? n!.cost : null, worn: money ? n!.worn : null, left: money ? n!.cost - n!.worn : null, page: q.page, pageSize: q.pageSize };
+  });
+  /** Các giá trị đang có của một cột, để bày ra trong bộ lọc. */
+  app.get('/api/assets/values', view, async (req): Promise<GridValues> => {
+    const v = parse(ValuesQuery, req.query), q = parse(AssetQuery, req.query), { me } = sessionOf(req);
+    return gridValues((await assetColumns(db, me)).cols, v.col, v.find, (sel) => db.select(sel).from(a), await assetWhere(db, me, q, v.col));
   });
   /** Danh mục để chọn; tải một lần dùng cho mọi biểu mẫu tài sản. */
   app.get('/api/assets/options', async (req): Promise<AssetOptions> => {
@@ -104,7 +114,7 @@ export function registerAssets(app: FastifyInstance, db: Db) {
   });
 
   app.get('/api/assets/:id', view, async (req): Promise<AssetDetail> => {
-    const id = idOf(req), { me } = sessionOf(req), [r] = await list().where(and(eq(a.id, id), isNull(a.deletedAt))); if (!r) throw new AppError(404, 'Không tìm thấy tài sản này'); const x = r.x; mustIn(me, 'asset.view', x); const money = seesMoney(me);
+    const id = idOf(req), { me } = sessionOf(req), [r] = await assetRows(db, sql<string>`assets.specs`).where(and(eq(a.id, id), isNull(a.deletedAt))); if (!r) throw new AppError(404, 'Không tìm thấy tài sản này'); const x = r.x; mustIn(me, 'asset.view', x); const money = seesMoney(me);
     const [[book], [fund], [supplier], dues, vs, wear, kin, takes, w] = await Promise.all([db.select().from(b).where(eq(b.id, x.bookId)), db.select({ n: c.name }).from(c).where(eq(c.id, x.fundId ?? 0)), db.select({ n: s.name }).from(s).where(eq(s.id, x.supplierId ?? 0)), db.select().from(d).where(eq(d.assetId, id)),
       db.select({ v, l: vl }).from(vl).innerJoin(v, eq(v.id, vl.voucherId)).where(eq(vl.assetId, id)).orderBy(desc(v.day), desc(v.id)).limit(60), db.select({ year: wr.year, amount: wl.amount, catchUp: wl.catchUp, after: wl.after }).from(wl).innerJoin(wr, and(eq(wr.id, wl.runId), eq(wr.state, 'DONE'))).where(eq(wl.assetId, id)).orderBy(desc(wr.year)),
       x.hostname ? db.select({ id: a.id, code: a.code, name: a.name }).from(a).where(and(isNull(a.deletedAt), ne(a.id, id), sql`lower(${a.hostname}) = lower(${x.hostname})`, x.unitId ? eq(a.unitId, x.unitId) : isNull(a.unitId))).orderBy(asc(a.code)).limit(12) : [],

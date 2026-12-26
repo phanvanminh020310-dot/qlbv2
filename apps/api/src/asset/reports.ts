@@ -16,9 +16,10 @@ import { within } from '../lib/reach.ts';
 import { cellText } from '../lib/sheet.ts';
 import { plain } from '../lib/text.ts';
 import { sendFile, toPdf } from '../print/pdf.ts';
-import { headOf, tableDoc, tableXlsx, type Cell, type Column } from '../print/table.ts';
+import { headOf, tableDoc, tableXlsx, type Cell, type Column, gridReport } from '../print/table.ts';
 import type { Settings } from '../settings/service.ts';
-import { GONE, assetOrder, assetWhere, createAssets, updateAsset } from './assets.ts';
+import { GONE, assetOrder, assetRows, assetWhere, createAssets, toItem, updateAsset } from './assets.ts';
+import { assetColumns } from './columns.ts';
 import { bookById, seesMoney, syncCounts } from './store.ts';
 
 const { assets: a, assetBooks: b, assetGroups: g, assetModels: m, places: pl, units, people: p, catalogItems: c, suppliers: s, assetDues: d, wearLines: wl, wearRuns: wr } = t;
@@ -36,7 +37,7 @@ export async function buildReport(db: Db, me: Me, q: ReportQuery): Promise<Asset
   const full = <T extends { cost: number; worn: number }>(l: T[]) => l.map((r) => ({ ...r, left: r.cost - r.worn }));
   switch (q.kind) {
     case 'LEDGER': {
-      const l = await db.select({ x: a, g: g.name, u: units.name, pl: pl.name, f: c.name }).from(a).innerJoin(g, eq(g.id, a.groupId)).leftJoin(units, eq(units.id, a.unitId)).leftJoin(pl, eq(pl.id, a.placeId)).leftJoin(c, eq(c.id, a.fundId)).where(live).orderBy(...assetOrder({ sort: 'PLACE' })).limit(20_000);
+      const l = await db.select({ x: a, g: g.name, u: units.name, pl: pl.name, f: c.name }).from(a).innerJoin(g, eq(g.id, a.groupId)).leftJoin(units, eq(units.id, a.unitId)).leftJoin(pl, eq(pl.id, a.placeId)).leftJoin(c, eq(c.id, a.fundId)).where(live).orderBy(...await assetOrder(db, me)).limit(20_000);
       const rows = l.map((r, i) => ({ stt: i + 1, code: r.x.code, name: r.x.name, serial: r.x.serial, group: r.g, unit: r.u ?? 'Trong kho', place: r.pl, day: r.x.usedOn ?? r.x.gotOn, fund: r.f, status: STATUSES[r.x.status], cost: r.x.cost, worn: r.x.worn, left: r.x.cost - r.x.worn }));
       return { title: 'Sổ tài sản', note: note(now), columns: [col('stt', 'STT', 6, 'number'), col('code', 'Mã tài sản', 17), col('name', 'Tên tài sản', 30), col('serial', 'Số máy', 16), col('group', 'Nhóm', 18), col('unit', 'Khoa, phòng', 22), col('place', 'Vị trí', 16), col('day', 'Ngày sử dụng', 12, 'date'), col('fund', 'Nguồn vốn', 14), col('status', 'Trạng thái', 13), col('cost', 'Nguyên giá', 15, 'money'), col('worn', 'Hao mòn', 15, 'money'), col('left', 'Còn lại', 15, 'money')], rows, total: add(rows, ['cost', 'worn', 'left']) };
     }
@@ -80,8 +81,14 @@ export function registerAssetReports(app: FastifyInstance, db: Db, conf: Setting
     const { as, ...q } = parse(z.intersection(ReportQuery, z.object({ as: z.enum(['json', 'xlsx', 'pdf']).default('json') })), req.query), r = await buildReport(db, sessionOf(req).me, q); if (as === 'json') return r; if (as === 'pdf' && r.rows.length > 5000) throw new AppError(400, 'Báo cáo quá dài để in. Hãy chọn một khoa hoặc một sổ, hoặc tải Excel.');
     const h = headOf(await conf.all()); return sendFile(reply, as, r.title, as === 'xlsx' ? await tableXlsx(r, h) : await toPdf(tableDoc(r, h, today())));
   });
+  /** Có `cols` thì ra đúng các cột đang xem trên bảng; không có thì ra tệp đầy đủ, sửa xong nhập lại được. */
   app.get('/api/assets/export', { preHandler: need('asset.view') }, async (req, reply) => {
-    const q = parse(AssetQuery, { ...(req.query as object), page: 1, pageSize: 10 }), { me } = sessionOf(req), money = seesMoney(me), l = await db.select({ x: a, g: g.name, m: m.code, mn: m.name, u: units.name, pl: pl.name, h: p.fullName, hc: p.staffCode, f: c.name, s: s.name }).from(a).innerJoin(g, eq(g.id, a.groupId)).leftJoin(m, eq(m.id, a.modelId)).leftJoin(units, eq(units.id, a.unitId)).leftJoin(pl, eq(pl.id, a.placeId)).leftJoin(p, eq(p.id, a.holderId)).leftJoin(c, eq(c.id, a.fundId)).leftJoin(s, eq(s.id, a.supplierId)).where(await assetWhere(db, me, q)).orderBy(...assetOrder(q)).limit(20_000);
+    const q = parse(AssetQuery, { ...(req.query as object), page: 1, pageSize: 10 }), { me } = sessionOf(req), money = seesMoney(me), seen = String((req.query as { cols?: unknown }).cols ?? '').split(',').filter(Boolean);
+    if (seen.length) {
+      const { defs, specs } = await assetColumns(db, me), cols = seen.flatMap((k) => defs.find((x) => x.key === k) ?? []), rows = (await assetRows(db, specs).where(await assetWhere(db, me, q)).orderBy(...await assetOrder(db, me, q.order)).limit(20_000)).map((r) => toItem(r, money));
+      return sendFile(reply, 'xlsx', `Tài sản ${viDay(today()).replaceAll('/', '-')}`, await tableXlsx(gridReport('Danh sách tài sản', `${rows.length.toLocaleString('vi-VN')} tài sản, ngày ${viDay(today())}`, cols, rows), headOf(await conf.all())));
+    }
+    const l = await db.select({ x: a, g: g.name, m: m.code, mn: m.name, u: units.name, pl: pl.name, h: p.fullName, hc: p.staffCode, f: c.name, s: s.name }).from(a).innerJoin(g, eq(g.id, a.groupId)).leftJoin(m, eq(m.id, a.modelId)).leftJoin(units, eq(units.id, a.unitId)).leftJoin(pl, eq(pl.id, a.placeId)).leftJoin(p, eq(p.id, a.holderId)).leftJoin(c, eq(c.id, a.fundId)).leftJoin(s, eq(s.id, a.supplierId)).where(await assetWhere(db, me, q)).orderBy(...await assetOrder(db, me, q.order)).limit(20_000);
     const fields = q.bookId ? (await bookById(db, q.bookId)).fields : [], keys = KEYS.filter((k) => money || k !== 'cost'), named = (r: (typeof l)[number]): Partial<Record<Key, Cell>> => ({ groupId: r.g, modelId: r.m, unitId: r.u, placeId: r.pl, holderId: r.hc || r.h, fundId: r.f, supplierId: r.s, condition: CONDITIONS[r.x.condition] });
     const rows = l.map((r) => { const over = named(r); return { ...Object.fromEntries(keys.map((k) => [k, k in over ? over[k] : (r.x[k] as Cell)])), status: STATUSES[r.x.status], ...(money ? { worn: r.x.worn, left: r.x.cost - r.x.worn } : {}), ...Object.fromEntries(fields.map((f) => [`x.${f.key}`, r.x.extra[f.key] ?? ''])) }; });
     return sendFile(reply, 'xlsx', `Tài sản ${viDay(today()).replaceAll('/', '-')}`, await tableXlsx({ title: 'Danh sách tài sản', note: `${rows.length.toLocaleString('vi-VN')} tài sản, ngày ${viDay(today())}`, rows, total: {}, columns: [...keys.map((k) => col(k, F[k].label, F[k].width, F[k].type)), col('status', 'Trạng thái', 14), ...(money ? [col('worn', 'Hao mòn luỹ kế', 16, 'money'), col('left', 'Giá trị còn lại', 16, 'money')] : []), ...fields.map((f) => col(`x.${f.key}`, f.label, 18))] }, headOf(await conf.all())));

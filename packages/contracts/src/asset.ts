@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Day, id, need, page, paged, seen, text } from './base.ts';
+import { gridQuery } from './grid.ts';
 
 const Money = z.number('Nhập số tiền').min(0, 'Số tiền không âm').max(9_000_000_000_000, 'Số tiền quá lớn'), Months = z.number('Nhập số tháng').int().min(0).max(1200), Rate = z.number('Nhập tỉ lệ').min(0).max(100, 'Tối đa 100%'), Year = z.number('Nhập năm').int().min(1950, 'Năm chưa đúng').max(2100, 'Năm chưa đúng');
 const pick = id.nullable().default(null), sort = z.number().int().min(0).max(1_000_000).default(0), ids = z.array(id).max(2000);
@@ -57,15 +58,16 @@ export type NewAssetInput = z.infer<typeof NewAssetInput>;
 const num = z.coerce.number().int().positive().optional();
 export const AssetQuery = z.object({
   q: text(100).default(''), bookId: num, groupId: num, /** 0 là trong kho. */ unitId: z.coerce.number().int().min(0).optional(), placeId: num, modelId: num, status: AssetStatus.optional(), condition: Condition.optional(), /** ACTIVE đang theo dõi · GONE đã thanh lý, mất · FLAW hồ sơ còn thiếu */ show: z.enum(['ACTIVE', 'GONE', 'FLAW']).default('ACTIVE'),
-  sort: z.enum(['PLACE', 'CODE', 'NAME', 'NEW', 'COST']).default('PLACE'), page, pageSize: z.coerce.number().int().min(10).max(200).default(50),
+  ...gridQuery, page, pageSize: z.coerce.number().int().min(10).max(200).default(50),
 });
 export type AssetQuery = z.infer<typeof AssetQuery>;
 export const AssetItem = z.object({
   id: z.number(), code: z.string(), name: z.string(), hostname: z.string(), serial: z.string(), model: z.string(), group: z.string(), bookId: z.number(), unitId: z.number().nullable(), unit: z.string(), place: z.string(), holder: z.string(), status: AssetStatus, condition: Condition, usedOn: z.string().nullable(),
-  /** Trống khi người xem không có quyền xem giá trị. */ cost: z.number().nullable(), left: z.number().nullable(), dueOn: z.string().nullable(),
+  /** Trống khi người xem không có quyền xem giá trị. */ cost: z.number().nullable(), left: z.number().nullable(), worn: z.number().nullable(), dueOn: z.string().nullable(),
+  /** Thông số chung ghép với các ô riêng thuộc phần Cấu hình. */ specs: z.string(), book: z.string(), unitName: z.string(), quantity: z.number(), grade: z.number().nullable(), rate: z.number(), lifeMonths: z.number(), wornYear: z.number().nullable(), maker: z.string(), madeIn: z.string(), madeYear: z.number().nullable(), gotOn: z.string().nullable(), fund: z.string(), supplier: z.string(), papers: z.string(), countedAt: z.string().nullable(), note: z.string(), createdAt: z.string(), updatedAt: z.string(), extra: z.record(z.string(), z.string()),
 });
 export type AssetItem = z.infer<typeof AssetItem>;
-export const AssetPage = paged(AssetItem).extend({ cost: z.number().nullable(), left: z.number().nullable() });
+export const AssetPage = paged(AssetItem).extend({ cost: z.number().nullable(), left: z.number().nullable(), worn: z.number().nullable(), quantity: z.number() });
 export type AssetPage = z.infer<typeof AssetPage>;
 export const AssetDetail = AssetInput.safeExtend({
   id: z.number(), code: z.string(), status: AssetStatus, unitId: z.number().nullable(), unit: z.string(), place: z.string(), holder: z.string(), book: z.string(), group: z.string(), model: z.string(), fund: z.string(), supplier: z.string(), fields: z.array(AssetField),

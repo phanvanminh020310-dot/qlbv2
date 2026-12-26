@@ -2,9 +2,9 @@ import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { AssetDetail, AssetEvent, AssetOptions, AssetPage, AssetReport, AssetSetup, DueItem, LinePage, PersonName, StocktakeDetail, StocktakeItem, VoucherDetail, VoucherPage, WearLine, WearPolicyItem, WearPreview, WearRunItem, type AssetQuery, type LineQuery, type ReportQuery, type StocktakeState, type VoucherKind, type VoucherQuery, type VoucherState } from '@qlbs/contracts';
 import { CONDITIONS, STATUSES, VOUCHERS, type AssetStatus } from '@qlbs/rules';
 import { z } from 'zod';
-import { api } from './api.ts';
+import { api, params } from './api.ts';
 
-export const params = (q: object) => new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])).toString();
+export { params };
 export const assetsQuery = (q: AssetQuery) => queryOptions({ queryKey: ['asset', 'list', q], queryFn: () => api(AssetPage, `/assets?${params(q)}`), placeholderData: keepPreviousData });
 export const assetQuery = (id: number) => queryOptions({ queryKey: ['asset', 'one', id], queryFn: () => api(AssetDetail, `/assets/${id}`), staleTime: 0 });
 export const historyQuery = (id: number) => queryOptions({ queryKey: ['asset', 'history', id], queryFn: () => api(AssetEvent.array(), `/assets/${id}/history`), staleTime: 0 });
