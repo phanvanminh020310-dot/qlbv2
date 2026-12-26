@@ -3,7 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { alias } from 'drizzle-orm/pg-core';
 import { and, asc, count, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { CountScope, FinishInput, LineQuery, LinesInput, ReasonInput, ScanInput, SettleInput, StocktakeInput, type CountLine, type LinePage, type Me, type ScanResult, type StocktakeDetail, type StocktakeItem, type Tally, type VoucherInput } from '@qlbs/contracts';
-import { codeInTag, countResult, today, type Condition } from '@qlbs/rules';
+import { codeInTag, countResult, today, VOUCHERS, type Condition } from '@qlbs/rules';
 import { record, type Entry } from '../activity/log.ts';
 import { need, sessionOf } from '../auth/plugin.ts';
 import type { Db } from '../db/client.ts';
@@ -169,17 +169,17 @@ export function registerStocktakes(app: FastifyInstance, db: Db, conf: Settings)
     const made = await db.transaction(async (tx) => {
       const x = await lock(tx, id, me, ['REVIEW', 'DONE'], 'xử lý'), rows = await tx.select({ l: sl, x: a }).from(sl).leftJoin(a, eq(a.id, sl.assetId)).where(and(eq(sl.stocktakeId, id), inArray(sl.id, y.ids), counted)).orderBy(asc(sl.id)), FIT: Record<typeof y.how, string[]> = { MOVE: ['MOVED', 'EXTRA'], LOST: ['MISSING'], BROKEN: ['WORN', 'MATCH', 'MOVED', 'EXTRA'], ACCEPT: ['MOVED', 'WORN', 'MISSING', 'EXTRA', 'UNKNOWN'] };
       const fit = rows.filter((r) => FIT[y.how].includes(r.l.result) && !r.l.voucherId && (y.how !== 'BROKEN' || r.l.condition === 'BROKEN') && (y.how === 'ACCEPT' || (r.x && !r.x.deletedAt))); if (!fit.length) throw new AppError(400, 'Các dòng đã chọn không xử lý theo cách này được, hoặc đã xử lý rồi');
-      if (y.how === 'ACCEPT') { await tx.update(sl).set({ settle: 'ACCEPT' }).where(inArray(sl.id, fit.map((r) => r.l.id))); return { codes: [] as string[], n: fit.length }; }
-      const groups = new Map<string, { kind: VoucherInput['kind']; unitId: number | null; placeId: number | null; rows: typeof fit }>();
+      if (y.how === 'ACCEPT') { await tx.update(sl).set({ settle: 'ACCEPT' }).where(inArray(sl.id, fit.map((r) => r.l.id))); return { codes: [] as string[], n: fit.length, busy: 0 }; }
+      let busy = 0; const groups = new Map<string, { kind: VoucherInput['kind']; unitId: number | null; placeId: number | null; rows: typeof fit }>();
       for (const r of fit) {
-        const unitId = y.how === 'MOVE' ? r.l.unitId : null, placeId = y.how === 'MOVE' ? r.l.placeId : null, kind: VoucherInput['kind'] = y.how === 'LOST' ? 'LOSE' : y.how === 'BROKEN' ? 'BREAK' : r.x!.status === 'STORED' ? 'ISSUE' : unitId ? 'TRANSFER' : 'RETURN'; if (y.how === 'MOVE' && unitId === r.x!.unitId && (!placeId || placeId === r.x!.placeId)) continue;
+        const unitId = y.how === 'MOVE' ? r.l.unitId : null, placeId = y.how === 'MOVE' ? r.l.placeId : null, kind: VoucherInput['kind'] = y.how === 'LOST' ? 'LOSE' : y.how === 'BROKEN' ? 'BREAK' : r.x!.status === 'STORED' ? 'ISSUE' : unitId ? 'TRANSFER' : 'RETURN'; if (y.how === 'MOVE' && unitId === r.x!.unitId && (!placeId || placeId === r.x!.placeId)) continue; if (!VOUCHERS[kind].from.includes(r.x!.status)) { busy++; continue; }
         const k = `${kind}|${unitId}|${placeId}|${r.x!.bookId}`, s = groups.get(k) ?? { kind, unitId, placeId, rows: [] as typeof fit }; s.rows.push(r); groups.set(k, s);
       }
-      if (!groups.size) throw new AppError(400, 'Nơi thấy khi kiểm kê đã trùng với hồ sơ, không cần lập chứng từ'); const codes: string[] = []; let total = 0;
+      if (!groups.size) throw new AppError(400, busy ? 'Các tài sản này đang sửa hoặc chờ thanh lý nên không lập chứng từ này được. Hãy chọn Chỉ ghi nhận.' : 'Nơi thấy khi kiểm kê đã trùng với hồ sơ, không cần lập chứng từ'); const codes: string[] = []; let total = 0;
       for (const s of groups.values()) { const one = await insertVoucher(tx, req, { kind: s.kind, day: today(), toUnitId: s.unitId, toPlaceId: s.placeId, toHolderId: null, supplierId: null, decisionNo: x.decisionNo, reason: `Theo kết quả kiểm kê ${x.code}`, note: '', send: false, lines: s.rows.map((r) => ({ assetId: r.x!.id, amount: 0, condition: r.l.condition || null, note: r.l.note })) }, id); await tx.update(sl).set({ settle: y.how, voucherId: one.id }).where(inArray(sl.id, s.rows.map((r) => r.l.id))); codes.push(one.code); total += s.rows.length; }
-      await record(tx, req, log(x, 'SETTLE', `Xử lý ${total} chênh lệch của ${x.code}: ${codes.join(', ')}`)); return { codes, n: total };
+      await record(tx, req, log(x, 'SETTLE', `Xử lý ${total} chênh lệch của ${x.code}: ${codes.join(', ')}`)); return { codes, n: total, busy };
     });
-    return { message: made.codes.length ? `Đã lập nháp ${made.codes.join(', ')} cho ${made.n} tài sản. Hãy mở ra xem rồi gửi duyệt.` : `Đã ghi nhận ${made.n} dòng` };
+    return { message: made.codes.length ? `Đã lập nháp ${made.codes.join(', ')} cho ${made.n} tài sản. Hãy mở ra xem rồi gửi duyệt.${made.busy ? ` Bỏ qua ${made.busy} tài sản đang sửa hoặc chờ thanh lý; các dòng đó chọn Chỉ ghi nhận.` : ''}` : `Đã ghi nhận ${made.n} dòng` };
   });
   app.post('/api/stocktakes/:id/complete', approve, async (req) => {
     const id = idOf(req), y = parse(FinishInput, req.body ?? {}), { me } = sessionOf(req), self = await conf.get<boolean>('asset.selfApprove');

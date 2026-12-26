@@ -2,7 +2,8 @@
 # Chuyển dữ liệu từ phần mềm cũ chạy trên cùng máy. Chỉ đọc bản cũ; bản mới đã dùng thật thì từ chối ghi đè.
 # Thêm --ghi-de khi bản mới đã có người thử và chấp nhận bỏ các thao tác thử đó.
 source "$(dirname "$0")/chung.sh"
-GHI_DE=''; [ "${1:-}" = --ghi-de ] && GHI_DE=--ghi-de && shift
+# Thêm --bo-sung <phân hệ> để chỉ thêm dữ liệu của phân hệ mới viết xong, giữ nguyên mọi thứ đang có.
+CACH=(); case "${1:-}" in --ghi-de) CACH=(--ghi-de); shift ;; --bo-sung) CACH=(--bo-sung "${2:?Cần tên phân hệ, ví dụ tai-san}"); shift 2 ;; esac
 CU=${1:-qlbs-postgres}; CU_APP=${2:-qlbs-api}
 bang=$(docker compose run --rm --no-deps -T app node -e "import('/app/tools/chuyen-du-lieu/nguon.ts').then(m=>console.log(m.BANG_CU.join(' ')))")
 [ -n "$bang" ] || loi "Không đọc được danh sách bảng"
@@ -17,7 +18,7 @@ docker exec "$CU" sh -c 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc 
 bao "Chuyển và đối chiếu từng bảng"
 KHOA_KHUON_MAT_CU=$(docker exec "$CU_APP" sh -c 'printenv BIOMETRIC_SECRET || grep -rhoE "qlbs_biometric_salt[A-Za-z0-9_]+" dist | head -n 1'); export KHOA_KHUON_MAT_CU
 [ -n "$KHOA_KHUON_MAT_CU" ] || loi "Không đọc được khoá khuôn mặt của bản cũ"
-docker compose run --rm -T -e KHOA_KHUON_MAT_CU app sh -c 'OLD_DATABASE_URL="${DATABASE_URL%/*}/qlbs_cu" exec node tools/chuyen-du-lieu/chay.ts "$@"' sh $GHI_DE --bao-cao /du-lieu/so-quyen.json
+docker compose run --rm -T -e KHOA_KHUON_MAT_CU app sh -c 'OLD_DATABASE_URL="${DATABASE_URL%/*}/qlbs_cu" exec node tools/chuyen-du-lieu/chay.ts "$@"' sh "${CACH[@]}" --bao-cao /du-lieu/so-quyen.json
 docker compose restart app; doi_khoe || loi "Phần mềm chưa chạy lại được"
 bao "Sao lưu dữ liệu vừa chép"; docker compose exec -T app node apps/api/scripts/sao-luu.ts "Sau khi chép từ phần mềm cũ" || loi "Dữ liệu đã chép xong nhưng sao lưu chưa đạt"
 bao "Xong"

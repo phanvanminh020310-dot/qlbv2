@@ -143,5 +143,12 @@ export const BUOC: Buoc[] = [
 ];
 /** Bảng cũ cần chép sang bản sao: của các bước trên, của phần quyền và khuôn mặt. */
 export const BANG_CU = [...new Set([...BUOC.flatMap((b) => b.cu), 'roles', 'user_roles', 'permissions', 'role_permissions', 'user_department_scopes', 'user_permission_overrides', 'user_scope_overrides', 'user_biometrics'])];
+/**
+ * Bổ sung riêng một phân hệ vào bản mới đang có người dùng: chỉ thêm, không xoá và không sửa dòng nào.
+ * `loc` là phần thuộc phân hệ đó trong bảng dùng chung; `boId` để bản mới tự cấp mã số.
+ */
+export const BO_SUNG: Record<string, { bang: string; loc?: string; boId?: boolean }[]> = {
+  'tai-san': [{ bang: 'catalog_items', loc: `id > ${DOI.nguonVon}` }, ...['asset_books', 'asset_groups', 'asset_models', 'places', 'suppliers', 'assets', 'asset_dues', 'vouchers', 'voucher_lines', 'stocktakes', 'stocktake_lines', 'stocktake_scans', 'wear_policies'].map((bang) => ({ bang })), { bang: 'activities', loc: `origin = 'asset_events'`, boId: true }],
+};
 /** Đặt khoá này trong bảng settings của bản mới khi đã dùng thật: công cụ sẽ từ chối ghi đè. */
 export const KHOA_VAN_HANH = 'he_thong.da_van_hanh';

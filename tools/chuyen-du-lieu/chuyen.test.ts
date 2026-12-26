@@ -7,7 +7,7 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { DEFAULT_ROLES } from '../../packages/rules/src/index.ts';
 import { FaceVault, unpackVector } from '../../apps/api/src/people/vault.ts';
-import { chuyen, type Khach } from './chuyen.ts';
+import { boSung, chuyen, type Khach } from './chuyen.ts';
 import { khoaCu } from './khuon-mat.ts';
 import { DOI_VAI_TRO } from './quyen.ts';
 
@@ -144,6 +144,14 @@ it('khuôn mặt mở được bằng khoá mới, đúng người, bỏ ngườ
 it('không mang cấu hình bí mật sang; vai trò cũ lạ thì dừng, không đoán', async () => {
   expect((await moi.query(`select key from settings where key not like 'time.%'`)).rows).toEqual([{ key: 'hospital.name' }]);
   await cu.exec(`insert into roles(id, code, data_scope) values (9, 'LA', 'ALL'); insert into user_roles values (45, 9)`); await expect(chay()).rejects.toThrow(/LA/); await cu.exec('delete from user_roles where role_id = 9');
+});
+it('bổ sung một phân hệ: đủ dữ liệu mới, thao tác đang có giữ nguyên, chạy lần hai thì từ chối', async () => {
+  await chay(); const lay = async (q: string) => (await moi.query(q)).rows, dem = () => lay('select (select count(*) from assets)::int as ts, (select count(*) from activities)::int as nk, (select count(*) from catalog_items)::int as dm'), du = await dem();
+  await moi.exec(`delete from activities where origin = 'asset_events'; truncate assets, asset_books, asset_groups, asset_models, places, suppliers, asset_dues, vouchers, voucher_lines, stocktakes, stocktake_lines, stocktake_scans, wear_policies cascade; delete from catalog_items where id > 40000`);
+  await moi.exec(`insert into activities(actor_id, area, action, summary) values (41, 'duty', 'ASSIGN', 'Người dùng vừa xếp lịch'); update people set phone = '0900' where id = 41`);
+  expect((await boSung(cu as Khach, moi as Khach, 'tai-san')).every((b) => b.khop)).toBe(true); expect(await dem()).toEqual([{ ...(du[0] as object), nk: (du[0] as { nk: number }).nk + 1 }]);
+  expect(await lay(`select phone from people where id = 41`)).toEqual([{ phone: '0900' }]); expect(await lay(`select 1 as co from activities where summary = 'Người dùng vừa xếp lịch'`)).toHaveLength(1);
+  await expect(boSung(cu as Khach, moi as Khach, 'tai-san')).rejects.toThrow(/đã có .* dòng/); await expect(boSung(cu as Khach, moi as Khach, 'la')).rejects.toThrow(/Không có phân hệ/); await moi.exec(`delete from activities where origin = ''`);
 });
 it('bản mới đã có người thao tác thì phải xác nhận; đã dùng thật thì từ chối hẳn', async () => {
   await moi.exec(`insert into activities(actor_id, area, action) values (41, 'people', 'UPDATE')`); await expect(chay()).rejects.toThrow(/1 thao tác/); expect((await chay(true)).bang.every((b) => b.khop)).toBe(true);
