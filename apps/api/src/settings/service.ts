@@ -38,6 +38,7 @@ export const DEFS: Def[] = [
   def('Bản in chấm công', 'print.timeTitle', 'text', 'Tiêu đề', 'BẢNG CHẤM CÔNG', { min: 1, max: 200 }),
   def('Bản in chấm công', 'print.timeSigners', 'text', 'Những người ký', 'Người chấm công; Trưởng khoa; Phòng Kế hoạch tổng hợp; Giám đốc', { max: 300, hint: 'Cách nhau bằng dấu chấm phẩy' }),
   def('Tài sản', 'asset.selfApprove', 'boolean', 'Người lập được tự duyệt chứng từ của mình', false, { hint: 'Tắt thì phải có người khác duyệt. Quản trị tối cao luôn duyệt được.' }),
+  def('Tài sản', 'print.stocktakeHead', 'boolean', 'In cơ quan cấp trên và địa danh trên mẫu kiểm kê', false, { hint: 'Tắt thì để trống như mẫu đang dùng' }),
   def('Tài sản', 'asset.remindDays', 'number', 'Nhắc trước hạn, số ngày', 30, { min: 0, max: 365, hint: 'Bảo dưỡng, kiểm định, hết bảo hành, hết bản quyền' }),
   def('Đăng nhập', 'system.passwordMinLength', 'number', 'Độ dài mật khẩu tối thiểu', 8, { min: 8, max: 64, hint: 'Áp dụng khi đặt mật khẩu mới' }),
   def('Đăng nhập', 'system.sessionHours', 'number', 'Số giờ giữ đăng nhập', 12, { min: 1, max: 168, hint: 'Áp dụng từ lần đăng nhập sau' }),

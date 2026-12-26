@@ -23,11 +23,13 @@ const vanTay = async (k: Khach, tu: string, cots: string[]) => {
 async function chep(cu: Khach, moi: Khach, b: Buoc, { loc = 'true', boId = false } = {}) {
   if (b.chan) { const n = (await cu.query(`select count(*)::int as n from (${b.chan.lay}) x`)).rows[0]!.n as number; if (n) throw new Error(`Bảng ${b.bang}: có ${n} ${b.chan.loi}. Cần xem lại trước khi chuyển.`); }
   const tu = `(select * from (${b.lay}) y where ${loc}) x`, cot = (await moi.query(`select column_name as c, data_type as t from information_schema.columns where table_schema = 'public' and table_name = $1`, [b.bang])).rows as { c: string; t: string }[];
-  const rows = (await cu.query(`select * from ${tu}${boId ? ' order by id' : ''}`)).rows, ten = (rows[0] ? Object.keys(rows[0]) : []).filter((c) => !boId || c !== 'id'), kieu = new Map(cot.map((x) => [x.c, x.t]));
+  const mau = (await cu.query(`select * from ${tu} limit 1`)).rows[0], ten = Object.keys(mau ?? {}).filter((c) => !boId || c !== 'id'), kieu = new Map(cot.map((x) => [x.c, x.t]));
   const la = ten.filter((c) => !kieu.has(c)); if (la.length) throw new Error(`Bảng ${b.bang} không có cột ${la.join(', ')}`);
+  // Ô jsonb lấy ở dạng chữ: đi qua đối tượng JavaScript thì 3.50 thành 3.5.
+  const rows = ten.length ? (await cu.query(`select ${ten.map((c) => (kieu.get(c) === 'jsonb' ? `to_jsonb(${q(c)})::text as ${q(c)}` : q(c))).join(', ')} from ${tu}${boId ? ' order by id' : ''}`)).rows : [];
   const lo = Math.max(1, Math.floor(20_000 / Math.max(1, ten.length)));
   for (let i = 0; i < rows.length; i += lo) {
-    const gt: unknown[] = [], dong = rows.slice(i, i + lo).map((r) => `(${ten.map((c) => { const json = kieu.get(c) === 'jsonb', v = r[c]; gt.push(json && v !== null ? JSON.stringify(v) : v); return `$${gt.length}${json ? '::jsonb' : ''}`; }).join(',')})`);
+    const gt: unknown[] = [], dong = rows.slice(i, i + lo).map((r) => `(${ten.map((c) => { gt.push(r[c]); return `$${gt.length}${kieu.get(c) === 'jsonb' ? '::text::jsonb' : ''}`; }).join(',')})`);
     await moi.query(`insert into ${q(b.bang)} (${ten.map(q).join(',')}) values ${dong.join(',')}`, gt);
   }
   if (kieu.has('id')) await moi.query(`select setval(pg_get_serial_sequence('${b.bang}', 'id'), greatest(coalesce((select max(id) from ${q(b.bang)}), 0), 1), exists(select 1 from ${q(b.bang)}))`);
