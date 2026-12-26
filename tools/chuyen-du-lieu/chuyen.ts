@@ -32,6 +32,7 @@ export async function chuyen(cu: Khach, moi: Khach, opt: TuyChon): Promise<KetQu
       const co = (await moi.query(`select table_name as t from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'`)).rows.map((r) => q(String(r.t)));
       await moi.query(`truncate ${co.join(', ')} restart identity`);
       for (const b of BUOC) {
+        if (b.chan) { const n = (await cu.query(`select count(*)::int as n from (${b.chan.lay}) x`)).rows[0]!.n as number; if (n) throw new Error(`Bảng ${b.bang}: có ${n} ${b.chan.loi}. Cần xem lại trước khi chuyển.`); }
         const tu = `(${b.lay}) x`, cot = (await moi.query(`select column_name as c, data_type as t from information_schema.columns where table_schema = 'public' and table_name = $1`, [b.bang])).rows as { c: string; t: string }[];
         const rows = (await cu.query(`select * from ${tu}`)).rows, ten = rows[0] ? Object.keys(rows[0]) : [], kieu = new Map(cot.map((x) => [x.c, x.t]));
         const la = ten.filter((c) => !kieu.has(c)); if (la.length) throw new Error(`Bảng ${b.bang} không có cột ${la.join(', ')}`);

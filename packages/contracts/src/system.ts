@@ -15,7 +15,7 @@ export const ActivityPage = paged(ActivityItem).extend({ areas: z.array(z.string
 export type ActivityPage = z.infer<typeof ActivityPage>;
 
 export const SettingItem = z.object({
-  key: z.string(), group: z.string(), label: z.string(), hint: z.string(), type: z.enum(['text', 'number', 'boolean', 'time', 'image']),
+  key: z.string(), group: z.string(), label: z.string(), hint: z.string(), type: z.enum(['text', 'number', 'boolean', 'time', 'image', 'choice']), options: z.array(z.object({ value: z.string(), label: z.string() })).optional(),
   value: z.union([z.string(), z.number(), z.boolean()]), min: z.number().optional(), max: z.number().optional(),
 });
 export type SettingItem = z.infer<typeof SettingItem>;

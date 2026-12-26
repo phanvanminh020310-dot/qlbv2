@@ -1,0 +1,135 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { addDays, monday, today } from '@qlbs/rules';
+import * as t from '../src/db/schema/index.ts';
+import { applyEdit, limitsOf } from '../src/duty/store.ts';
+import { Settings } from '../src/settings/service.ts';
+import { PASSWORD_HASH, setup, type Jar } from './helpers.ts';
+
+let s: Awaited<ReturnType<typeof setup>>, sa: Jar, noi: Jar, ds: Jar, dieuHanh: Jar;
+const start = addDays(monday(today()), 14), d2 = addDays(start, 1), d3 = addDays(start, 2);
+type P = { id: number; day: string; roomId: number; shiftId: number; need: number; who: { id: number; source: string }[] };
+const board = async (c: Jar, day = start) => (await s.call(c, 'GET', `/duty/board?day=${day}`)).body as { week: { id: number; state: string; locked: boolean; missing: number; posts: number; updatedAt: string } | null; posts: P[]; people: { id: number; mine: boolean; aways: unknown[] }[]; canSelf: boolean; waiting: number };
+const post = async (day: string, roomId: number, shiftId: number, c = sa) => (await board(c, day)).posts.find((p) => p.day === day && p.roomId === roomId && p.shiftId === shiftId)!;
+const put = (c: Jar, week: number, add: [number, number][], remove: [number, number][] = [], more = {}) => { const f = (l: [number, number][]) => l.map(([postId, personId]) => ({ postId, personId })); return s.call(c, 'POST', `/duty/weeks/${week}/people`, { add: f(add), remove: f(remove), ...more }); };
+
+beforeAll(async () => {
+  s = await setup();
+  await s.db.insert(t.people).values([{ id: 10, fullName: 'Vũ Minh Khoa', unitId: 1, professionId: 1 }, { id: 11, fullName: 'Ngô Thu Hà', unitId: 1, professionId: 1 }, { id: 12, fullName: 'Lê Gia Huy', unitId: 2, professionId: 1 }, { id: 13, fullName: 'Phạm Điều Hành', unitId: 1 }]);
+  const passwordHash = PASSWORD_HASH;
+  await s.db.insert(t.accounts).values([{ personId: 10, username: 'khoa', passwordHash }, { personId: 11, username: 'ha', passwordHash }, { personId: 13, username: 'dieuhanh', passwordHash }]);
+  await s.give(13, 'KE_HOACH');
+  await s.db.insert(t.clinicRooms).values([{ code: 'P1', name: 'Phòng 1' }, { code: 'P2', name: 'Phòng 2' }]);
+  await s.db.insert(t.dutyShifts).values([{ code: 'S', name: 'Sáng', startTime: '06:30', endTime: '11:30', sortOrder: 1 }, { code: 'C', name: 'Chiều', startTime: '13:30', endTime: '16:30', sortOrder: 2 }, { code: 'HC', name: 'Hành chính', startTime: '06:30', endTime: '16:30', span: 'WHOLE', sortOrder: 3 }]);
+  await s.db.execute(`select setval(pg_get_serial_sequence('people','id'), 100)`);
+  sa = (await s.login('quantri')).cookie; noi = (await s.login('truongkhoa')).cookie; ds = (await s.login('khoa')).cookie; dieuHanh = (await s.login('dieuhanh')).cookie;
+}, 60_000);
+afterAll(() => s.close());
+
+describe('lịch khám', () => {
+  let week = 0;
+  it('lập tuần, chỉ người điều hành lịch làm được, không lập trùng', async () => {
+    expect((await s.call(noi, 'POST', '/duty/weeks', { startDay: start, copyFrom: null, withPeople: false })).code).toBe(403);
+    expect((await s.call(dieuHanh, 'POST', '/duty/weeks', { startDay: d3, copyFrom: null, withPeople: false })).code).toBe(201);
+    expect((await s.call(sa, 'POST', '/duty/weeks', { startDay: start, copyFrom: null, withPeople: false })).code).toBe(409);
+    const b = await board(sa); week = b.week!.id; expect(b.posts).toHaveLength(28); expect(b.week!.missing).toBe(28);
+    expect((await board(ds)).week).toBeNull(); // bản nháp chưa ai khác thấy
+  });
+  it('khoa chỉ xếp người của mình; cùng ca nhiều phòng được, trùng giờ thì không', async () => {
+    const p1 = await post(start, 1, 1), p2 = await post(start, 2, 1);
+    expect((await put(noi, week, [[p1.id, 12]])).code).toBe(403);
+    expect((await put(noi, week, [[p1.id, 10], [p2.id, 10]])).code).toBe(200);
+    const again = await put(noi, week, [[p1.id, 10]]); expect(again.code).toBe(409);
+    expect((await put(noi, week, [[p1.id, 3]])).code).toBe(403);
+    expect((await put(dieuHanh, week, [[p1.id, 3]])).body.message).toContain('không phải bác sĩ');
+    expect((await s.call(dieuHanh, 'PUT', `/duty/weeks/${week}/cells`, { cells: [{ day: start, roomId: 2 }], mode: 'WHOLE', anyway: true })).code).toBe(200);
+    const hc = await post(start, 2, 3); expect(hc.who).toHaveLength(0); // sáng không đủ cả ngày nên không mang sang
+  });
+  it('đổi cách mở phòng: không âm thầm bỏ người, đủ mọi buổi thì mang theo', async () => {
+    const a = await post(d2, 1, 1), b = await post(d2, 1, 2); await put(sa, week, [[a.id, 10], [b.id, 10], [a.id, 11]]);
+    const cells = { cells: [{ day: d2, roomId: 1 }], mode: 'WHOLE' };
+    const ask = await s.call(sa, 'PUT', `/duty/weeks/${week}/cells`, cells); expect(ask.code).toBe(409); expect(ask.body.fields.anyway).toBe('1');
+    expect((await s.call(sa, 'PUT', `/duty/weeks/${week}/cells`, { ...cells, anyway: true })).code).toBe(200);
+    expect((await post(d2, 1, 3)).who.map((w) => w.id)).toEqual([10]);
+    await s.call(sa, 'PUT', `/duty/weeks/${week}/cells`, { cells: cells.cells, mode: 'HALF' });
+    expect((await post(d2, 1, 1)).who.map((w) => w.id)).toEqual([10]); expect((await post(d2, 1, 2)).who.map((w) => w.id)).toEqual([10]);
+  });
+  it('kéo đổi chỗ hai người là một lần sửa trọn vẹn', async () => {
+    const a = await post(d3, 1, 1), b = await post(d3, 2, 2); await put(sa, week, [[a.id, 10], [b.id, 11]]);
+    expect((await put(sa, week, [[a.id, 11], [b.id, 10]], [[a.id, 10], [b.id, 11]])).code).toBe(200);
+    expect((await post(d3, 1, 1)).who[0]!.id).toBe(11);
+    const bad = await put(sa, week, [[a.id, 3]], [[a.id, 11]]); expect(bad.code).toBe(409); expect((await post(d3, 1, 1)).who[0]!.id).toBe(11); // hỏng thì không gì đổi
+  });
+  it('công bố có hỏi khi còn trống, báo cho từng bác sĩ', async () => {
+    const go = (x = {}) => s.call(dieuHanh, 'POST', `/duty/weeks/${week}/state`, { action: 'open', ...x });
+    expect((await go()).body.fields.anyway).toBeTruthy(); expect((await go({ anyway: true })).code).toBe(200);
+    const n = (await s.call(ds, 'GET', '/notices')).body; expect(n.unread).toBe(1); expect(n.items[0].title).toContain('Đã có lịch khám');
+    expect((await s.call(ds, 'GET', `/duty/mine?from=${start}&to=${addDays(start, 6)}`)).body.length).toBe(4); // thứ hai sáng, thứ ba sáng và chiều, thứ tư chiều
+  });
+  it('người xem thường không thấy chuyện vắng mặt của người khác', async () => { expect((await board(ds)).people.every((p) => p.aways.length === 0)).toBe(true); });
+  it('bác sĩ tự nhận ca trống và tự bỏ, ca do khoa xếp thì không tự bỏ được', async () => {
+    const day = addDays(start, 4), p = await post(day, 1, 1), self = (on: boolean, id = p.id, c = ds) => s.call(c, 'POST', `/duty/posts/${id}/self`, { on });
+    expect((await board(ds)).canSelf).toBe(true); expect((await self(true)).code).toBe(200); expect((await self(true, p.id, (await s.login('ha')).cookie)).body.message).toContain('đủ người');
+    expect((await self(false)).code).toBe(200); expect((await self(false, (await post(d2, 1, 1)).id)).code).toBe(409);
+  });
+  it('nhường ca: người kia đồng ý, rồi khoa duyệt', async () => {
+    const p = await post(d2, 1, 1), ha = (await s.login('ha')).cookie;
+    expect((await s.call(ds, 'POST', '/duty/changes', { kind: 'GIVE', postId: p.id, outId: 10, inId: 11, otherPostId: null, urgent: false, reason: 'Bận họp' })).code).toBe(201);
+    const c = (await s.call(ha, 'GET', '/duty/changes')).body.items[0]; expect(c.can).toEqual(['accept', 'decline']); expect((await board(ha)).waiting).toBe(1);
+    expect((await s.call(ds, 'POST', `/duty/changes/${c.id}`, { action: 'accept' })).code).toBe(403);
+    expect((await s.call(ha, 'POST', `/duty/changes/${c.id}`, { action: 'accept' })).code).toBe(200); expect((await post(d2, 1, 1)).who[0]!.id).toBe(10);
+    expect((await s.call(noi, 'POST', `/duty/changes/${c.id}`, { action: 'approve' })).code).toBe(200); expect((await post(d2, 1, 1)).who[0]).toMatchObject({ id: 11, source: 'SWAP' });
+    expect((await s.call(noi, 'POST', `/duty/changes/${c.id}`, { action: 'approve' })).code).toBe(409);
+  });
+  it('đổi ca hai chiều', async () => {
+    const a = await post(d2, 1, 1), b = await post(d2, 1, 2), ha = (await s.login('ha')).cookie;
+    await s.call(ha, 'POST', '/duty/changes', { kind: 'SWAP', postId: a.id, outId: 11, inId: 10, otherPostId: b.id, urgent: false, reason: 'Đổi buổi' });
+    const c = (await s.call(ds, 'GET', '/duty/changes')).body.items[0]; await s.call(ds, 'POST', `/duty/changes/${c.id}`, { action: 'accept' }); expect((await s.call(noi, 'POST', `/duty/changes/${c.id}`, { action: 'approve' })).code).toBe(200);
+    expect([(await post(d2, 1, 1)).who[0]!.id, (await post(d2, 1, 2)).who[0]!.id]).toEqual([10, 11]);
+  });
+  it('vắng mặt: buộc xử lý ca khám bị ảnh hưởng, thay người ngay', async () => {
+    const p = await post(d2, 1, 1), v = { personIds: [10], kind: 'LEAVE', fromDay: d2, toDay: d2, part: 'DAY', weekdays: [], note: '' };
+    expect((await s.call(noi, 'POST', '/away/clashes', v)).body).toMatchObject([{ postId: p.id, personId: 10, room: 'P1' }]);
+    expect((await s.call(noi, 'POST', '/away', v)).body.fields.clash).toBe('1');
+    expect((await s.call(noi, 'POST', '/away', { ...v, replace: [{ postId: p.id, personId: 10, byId: 11 }] })).code).toBe(201);
+    expect((await post(d2, 1, 1)).who[0]).toMatchObject({ id: 11, source: 'REPLACED' });
+    expect((await put(noi, week, [[(await post(d2, 2, 1)).id, 10]])).body.message).toContain('đang vắng mặt');
+    expect((await s.call(noi, 'POST', '/away', v)).code).toBe(409); // khai trùng
+  });
+  it('đi học chỉ nhắc, không chặn; tự khai thì chờ duyệt', async () => {
+    const day = addDays(start, 5), r = await s.call(ds, 'POST', '/away', { personIds: [10], kind: 'STUDY', fromDay: day, toDay: day, part: 'MORNING', weekdays: [], note: 'Học buổi sáng' }); expect(r.body.message).toContain('Chờ');
+    const w = (await s.call(noi, 'GET', `/away?from=${start}&to=${addDays(start, 6)}`)).body.waiting; expect(w).toHaveLength(1); expect((await s.call(ds, 'POST', `/away/${w[0].id}/decision`, { action: 'approve' })).code).toBe(403);
+    expect((await s.call(noi, 'POST', `/away/${w[0].id}/decision`, { action: 'approve' })).code).toBe(200);
+    const x = await put(noi, week, [[(await post(day, 1, 1)).id, 10]]); expect(x.code).toBe(200); expect(x.body.warnings[0]).toContain('có lịch học');
+    expect((await s.call((await s.login('duocsi')).cookie, 'GET', `/away?from=${start}&to=${addDays(start, 6)}`)).body.items).toHaveLength(0);
+  });
+  it('sau khi chốt: khoa phải gửi yêu cầu, điều hành sửa được khi có lý do', async () => {
+    expect((await s.call(dieuHanh, 'POST', `/duty/weeks/${week}/state`, { action: 'lock' })).code).toBe(200);
+    const p = await post(d3, 1, 1); expect((await put(noi, week, [], [[p.id, 11]])).body.fields.locked).toBe('LOCKED');
+    expect((await put(dieuHanh, week, [], [[p.id, 11]])).code).toBe(400);
+    const v = { personIds: [11], kind: 'SICK', fromDay: d3, toDay: d3, part: 'DAY', weekdays: [], note: '', replace: [{ postId: p.id, personId: 11, byId: null }] };
+    expect((await s.call(noi, 'POST', '/away', v)).body.message).toContain('gửi 1 yêu cầu'); expect((await post(d3, 1, 1)).who[0]!.id).toBe(11);
+    const c = (await s.call(dieuHanh, 'GET', '/duty/changes')).body.items[0]; expect(c.can).toContain('approve'); expect((await s.call(noi, 'POST', `/duty/changes/${c.id}`, { action: 'approve', inId: 10 })).code).toBe(403);
+    expect((await s.call(dieuHanh, 'POST', `/duty/changes/${c.id}`, { action: 'approve', inId: 10 })).code).toBe(200); expect((await post(d3, 1, 1)).who[0]).toMatchObject({ id: 10, source: 'REPLACED' });
+    const q = await post(addDays(start, 4), 1, 2); expect((await put(dieuHanh, week, [[q.id, 11]], [], { reason: 'Bổ sung' })).code).toBe(200); expect((await post(addDays(start, 4), 1, 2)).who[0]!.source).toBe('ADJUSTED');
+    expect((await s.call(dieuHanh, 'GET', `/duty/weeks/${week}/log`)).body.length).toBeGreaterThan(8);
+  });
+  it('chép tuần: mang người theo, bỏ người đang vắng và nói rõ', async () => {
+    const next = addDays(start, 7); await s.call(noi, 'POST', '/away', { personIds: [11], kind: 'LEAVE', fromDay: addDays(d2, 7), toDay: addDays(d2, 7), part: 'DAY', weekdays: [], note: '' });
+    const r = await s.call(sa, 'POST', '/duty/weeks', { startDay: next, copyFrom: week, withPeople: true }); expect(r.code).toBe(201); expect(r.body.warnings.some((w: string) => w.startsWith('Ngô Thu Hà'))).toBe(true);
+    expect((await post(addDays(d3, 7), 1, 1)).who[0]!.id).toBe(10);
+  });
+  it('in được PDF, Word, Excel; người thường không in được bản nháp', async () => {
+    const pdf = await s.call(ds, 'GET', `/duty/weeks/${week}/print`); expect(pdf.raw.subarray(0, 5).toString()).toBe('%PDF-');
+    for (const as of ['docx', 'xlsx']) expect((await s.call(ds, 'GET', `/duty/weeks/${week}/print?as=${as}`)).raw.subarray(0, 2).toString()).toBe('PK');
+    const draft = (await board(sa, addDays(start, 7))).week!.id; expect((await s.call(ds, 'GET', `/duty/weeks/${draft}/print`)).code).toBe(404);
+  });
+  it('không xoá phòng, không đổi giờ ca đã dùng trong lịch', async () => {
+    expect((await s.call(sa, 'DELETE', '/duty/rooms/1')).code).toBe(400);
+    const c = (await s.call(sa, 'GET', '/duty/shifts')).body[0]; expect((await s.call(sa, 'PUT', `/duty/shifts/${c.id}`, { ...c, startTime: '07:00' })).code).toBe(400); expect((await s.call(sa, 'PUT', `/duty/shifts/${c.id}`, { ...c, name: 'Buổi sáng' })).code).toBe(200);
+  });
+  it('giới hạn số ca trong ngày', async () => {
+    const day = addDays(start, 8), a = await post(day, 1, 1), b = await post(day, 1, 2), limits = { ...await limitsOf(new Settings(s.db)), perDay: 1 };
+    const go = (postId: number) => s.db.transaction((tx) => applyEdit(tx, limits, { remove: [], add: [{ postId, personId: 12 }], source: 'ARRANGED', by: 1 }));
+    await go(a.id); await expect(go(b.id)).rejects.toThrow('quá 1 ca trong ngày');
+  });
+});

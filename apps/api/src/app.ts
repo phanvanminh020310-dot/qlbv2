@@ -11,7 +11,13 @@ import { registerBackup } from './backup/routes.ts';
 import { Backups } from './backup/service.ts';
 import type { Config } from './config.ts';
 import type { Db } from './db/client.ts';
+import { registerAway } from './duty/away.ts';
+import { registerDutyChanges } from './duty/changes.ts';
+import { registerDutyPrint } from './duty/print.ts';
+import { registerDutySetup } from './duty/setup.ts';
+import { registerDutyWeeks } from './duty/weeks.ts';
 import { AppError } from './lib/errors.ts';
+import { registerNotices } from './lib/notices.ts';
 import { registerCatalogs } from './org/catalogs.ts';
 import { registerRoles, seedRoles } from './org/roles.ts';
 import { registerUnits } from './org/units.ts';
@@ -47,7 +53,8 @@ export async function buildApp(db: Db, cfg: Config, opt: { logger?: boolean; res
   registerSettings(app, db, conf, cfg.version);
   await seedRoles(db);
   registerPeople(app, db, auth); registerAccounts(app, db, auth); registerFaces(app, db, new FaceVault(cfg.faceKey));
-  registerRoles(app, db); registerUnits(app, db); registerCatalogs(app, db); registerActivity(app, db);
+  registerRoles(app, db); registerUnits(app, db); registerCatalogs(app, db); registerActivity(app, db); registerNotices(app, db);
+  registerDutySetup(app, db); registerDutyWeeks(app, db, conf); registerDutyChanges(app, db, conf); registerAway(app, db, conf); registerDutyPrint(app, db, conf);
 
   const web = existsSync(cfg.webDist);
   if (web) await app.register(serveStatic, { root: cfg.webDist, setHeaders: (res, path) => { res.header('cache-control', /[\\/]assets[\\/]/.test(path) ? 'public, max-age=31536000, immutable' : 'no-cache'); } });

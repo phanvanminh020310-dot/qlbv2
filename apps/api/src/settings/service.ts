@@ -4,7 +4,7 @@ import { settings } from '../db/schema/index.ts';
 
 /** Chỉ khai cấu hình mà phần mềm thật sự dùng. Giá trị trong bảng sai kiểu hoặc ngoài khoảng thì dùng giá trị an toàn gần nhất. */
 type Def = Omit<SettingItem, 'value'> & { value: string | number | boolean };
-const def = (group: string, key: string, type: Def['type'], label: string, value: Def['value'], extra: { hint?: string; min?: number; max?: number } = {}): Def => ({ key, group, label, hint: '', type, value, ...extra });
+const def = (group: string, key: string, type: Def['type'], label: string, value: Def['value'], extra: Partial<Pick<Def, 'hint' | 'min' | 'max' | 'options'>> = {}): Def => ({ key, group, label, hint: '', type, value, ...extra });
 export const DEFS: Def[] = [
   def('Bệnh viện', 'hospital.logo', 'image', 'Logo', '', { hint: 'Ảnh PNG, JPEG hoặc WebP, tối đa 512 KB' }),
   def('Bệnh viện', 'hospital.name', 'text', 'Tên bệnh viện', 'BỆNH VIỆN QUÂN Y 4', { min: 1, max: 200 }),
@@ -13,6 +13,22 @@ export const DEFS: Def[] = [
   def('Bệnh viện', 'hospital.address', 'text', 'Địa chỉ', '', { max: 300, hint: 'Hiện ở chân trang' }),
   def('Bệnh viện', 'hospital.phone', 'text', 'Điện thoại', '', { max: 60, hint: 'Hiện ở chân trang' }),
   def('Bệnh viện', 'hospital.website', 'text', 'Trang web', '', { max: 200 }),
+  def('Bệnh viện', 'hospital.parentName', 'text', 'Cơ quan cấp trên', 'CỤC HẬU CẦN - KỸ THUẬT QĐ34', { max: 200, hint: 'Dòng đầu trên bản in' }),
+  def('Bệnh viện', 'hospital.place', 'text', 'Địa danh', 'Thành phố Hồ Chí Minh', { max: 100, hint: 'Đứng trước ngày tháng trên bản in' }),
+  def('Lịch khám', 'duty.selfRegister', 'boolean', 'Bác sĩ tự nhận ca còn trống', true, { hint: 'Sau khi công bố và trước khi chốt' }),
+  def('Lịch khám', 'duty.changeReview', 'boolean', 'Nhường ca, đổi ca phải được duyệt', true, { hint: 'Tắt thì người kia đồng ý là xong' }),
+  def('Lịch khám', 'duty.fullBeforeOpen', 'boolean', 'Nhắc khi công bố lịch còn chỗ trống', true),
+  def('Lịch khám', 'duty.otherUnit', 'choice', 'Bác sĩ khác khoa với phòng', 'WARN', { options: [{ value: 'ALLOW', label: 'Cho xếp' }, { value: 'WARN', label: 'Cho xếp, có nhắc' }, { value: 'BLOCK', label: 'Không cho xếp' }] }),
+  def('Lịch khám', 'duty.perDay', 'number', 'Số ca nhiều nhất một ngày', 0, { min: 0, max: 10, hint: '0 là không giới hạn' }),
+  def('Lịch khám', 'duty.perWeek', 'number', 'Số ca nhiều nhất một tuần', 0, { min: 0, max: 100, hint: '0 là không giới hạn' }),
+  def('Lịch khám', 'duty.nightPerWeek', 'number', 'Số ca đêm nhiều nhất một tuần', 0, { min: 0, max: 50, hint: '0 là không giới hạn' }),
+  def('Lịch khám', 'duty.hoursPerDay', 'number', 'Số giờ khám nhiều nhất một ngày', 0, { min: 0, max: 24, hint: '0 là không giới hạn' }),
+  def('Lịch khám', 'duty.hoursPerWeek', 'number', 'Số giờ khám nhiều nhất một tuần', 0, { min: 0, max: 168, hint: '0 là không giới hạn' }),
+  def('Lịch khám', 'duty.restHours', 'number', 'Số giờ nghỉ giữa hai ca', 0, { min: 0, max: 72, hint: '0 là không bắt buộc' }),
+  def('Bản in lịch khám', 'print.dutyScheduleTitle', 'text', 'Tiêu đề', 'Bác sĩ ngồi khám bệnh tại khu vực phòng khám', { min: 1, max: 200 }),
+  def('Bản in lịch khám', 'print.dutyScheduleDocNo', 'text', 'Ký hiệu văn bản', '/DS-BV4', { max: 60 }),
+  def('Bản in lịch khám', 'print.dutyScheduleSignerTitle', 'text', 'Chức vụ người ký', 'GIÁM ĐỐC', { max: 100 }),
+  def('Bản in lịch khám', 'print.dutyScheduleSignerName', 'text', 'Họ tên người ký', '', { max: 100, hint: 'Để trống thì chừa chỗ ký tay' }),
   def('Đăng nhập', 'system.passwordMinLength', 'number', 'Độ dài mật khẩu tối thiểu', 8, { min: 8, max: 64, hint: 'Áp dụng khi đặt mật khẩu mới' }),
   def('Đăng nhập', 'system.sessionHours', 'number', 'Số giờ giữ đăng nhập', 12, { min: 1, max: 168, hint: 'Áp dụng từ lần đăng nhập sau' }),
   def('Đăng nhập', 'system.forcePasswordChange', 'boolean', 'Bắt buộc đổi mật khẩu với tài khoản đã đánh dấu', false, { hint: 'Tài khoản được đánh dấu ở phần mềm cũ phải đổi mật khẩu ở lần dùng tới' }),
@@ -36,6 +52,7 @@ export function problem(d: Def, v: unknown): string | null {
   if (typeof v !== typeof d.value) return `${d.label}: giá trị chưa đúng`;
   if (d.type === 'number') return Number.isInteger(v) && (v as number) >= d.min! && (v as number) <= d.max! ? null : `${d.label}: nhập số từ ${d.min} đến ${d.max}`;
   if (d.type === 'time') return /^([01]\d|2[0-3]):[0-5]\d$/.test(v as string) ? null : `${d.label}: nhập giờ dạng 23:30`;
+  if (d.type === 'choice') return d.options!.some((o) => o.value === v) ? null : `${d.label}: chọn lại`;
   if (d.type === 'image') return v === '' || readImage(v as string) ? null : `${d.label}: chỉ nhận ảnh PNG, JPEG hoặc WebP, tối đa 512 KB`;
   if (d.type === 'text') { const n = (v as string).trim().length; return n < (d.min ?? 0) ? `Nhập ${d.label.toLowerCase()}` : n > d.max! ? `${d.label}: tối đa ${d.max} ký tự` : null; }
   return null;
