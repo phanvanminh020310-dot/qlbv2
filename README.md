@@ -31,6 +31,7 @@ Cần Docker. Trong thư mục mã nguồn:
 
 - `.env` chứa mật khẩu cơ sở dữ liệu và khoá mã hoá khuôn mặt, tự sinh khi cài, không đưa vào mã nguồn. Cất một bản ở nơi khác: mất khoá là phải chụp lại toàn bộ khuôn mặt.
 - Quét khuôn mặt bằng điện thoại cần địa chỉ HTTPS: trình duyệt không cho dùng camera ở địa chỉ http.
+  Dùng Tailscale thì chạy một lần, cần mật khẩu quản trị máy: `sudo tailscale serve --bg --https=8443 http://<QLBS_DIA_CHI>:4200`, rồi đặt `TRUST_PROXY` trong `.env` là địa chỉ cổng ra của mạng Docker (`docker inspect` container app, mục Gateway) và chạy `docker compose up -d app`. Gỡ bằng `sudo tailscale serve --https=8443 off`.
 - Bản sao lưu nằm trong ổ `du-lieu` của Docker. Hằng ngày phải có một bản cất ở máy khác.
 - Nếu `QLBS_DIA_CHI` là địa chỉ Tailscale: sau khi khởi động lại máy, Docker có thể lên trước Tailscale nên phần mềm không mở được cổng. Khi đó chạy `docker compose up -d`.
 - Khi đã nhập liệu thật ở bản mới, thêm dòng `he_thong.da_van_hanh` vào bảng `settings`: lệnh chép từ phần mềm cũ sẽ từ chối ghi đè.
