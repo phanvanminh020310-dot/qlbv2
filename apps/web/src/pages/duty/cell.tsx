@@ -13,8 +13,8 @@ import { ChangeForm } from './change-form.tsx';
 import type { Change } from './edit.tsx';
 
 const SOURCE = { ARRANGED: '', SELF: 'tự nhận', SWAP: 'đổi ca', REPLACED: 'thay người', ADJUSTED: 'điều chỉnh' };
-export function CellPanel({ b, x, me, roomId, day, edit, busy, days }: { b: DutyBoard; x: BoardIndex; me: Me; roomId: number; day: string; edit: (c: Change) => void; busy: boolean; days: string[] }) {
-  const posts = x.cells.get(`${roomId}|${day}`) ?? [], week = b.week!, [part, setPart] = useState(0), [form, setForm] = useState<{ postId: number; outId: number } | null>(null);
+export function CellPanel({ b, x, me, part, setPart, roomId, day, edit, busy, days }: { b: DutyBoard; x: BoardIndex; me: Me; /** Ca đang xếp; 0 là cả ngày. */ part: number; setPart: (postId: number) => void; roomId: number; day: string; edit: (c: Change) => void; busy: boolean; days: string[] }) {
+  const posts = x.cells.get(`${roomId}|${day}`) ?? [], week = b.week!, [form, setForm] = useState<{ postId: number; outId: number } | null>(null);
   const targets = part && posts.some((p) => p.id === part) ? posts.filter((p) => p.id === part) : posts, past = posts.length > 0 && posts.every((p) => x.posts.get(p.id)!.start <= Date.now()), frozen = week.locked || (past && week.state !== 'DRAFT'), may = b.canArrange && (!frozen || b.canRun);
   const items = useMemo<PickItem[]>(() => {
     if (!may || !targets.length) return [];

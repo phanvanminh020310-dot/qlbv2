@@ -74,6 +74,23 @@ export function checkDuty(c: DutyCheck): DutyProblem[] {
   if (s.night && r.nightPerWeek && week.filter((d) => d.night).length + extra > r.nightPerWeek) bad('NIGHT_WEEK', `Quá ${r.nightPerWeek} ca đêm trong tuần`);
   return out;
 }
+/** Ca khám, phần cần để chia dòng trong bảng lịch tuần. */
+export interface SessionShift { id: number; code: string; name: string; span: ShiftSpan; night: boolean; active: boolean; startTime: string; sortOrder: number }
+/** Một dòng của phòng. `whole`: dòng này nhận cả ca cả ngày. */
+export interface SessionRow { shift: SessionShift; whole: boolean }
+/**
+ * Bảng lịch tuần có cột Buổi: mỗi buổi một dòng, mọi phòng chia dòng như nhau. Ca cả ngày nằm trong các dòng buổi;
+ * tuần nào chỉ mở cả ngày thì mỗi phòng một dòng. Ca riêng (ca đêm, ca đã ngừng dùng) thêm dòng ở đúng phòng có mở.
+ */
+export function sessionRows(shifts: SessionShift[], posts: { roomId: number; shiftId: number }[]): (roomId: number) => SessionRow[] {
+  const order = [...shifts].sort((a, b) => a.startTime.localeCompare(b.startTime) || a.sortOrder - b.sortOrder || a.id - b.id), used = new Set(posts.map((p) => p.shiftId)), byRoom = new Map<number, Set<number>>();
+  for (const p of posts) { const s = byRoom.get(p.roomId); if (s) s.add(p.shiftId); else byRoom.set(p.roomId, new Set([p.shiftId])); }
+  const half = (s: SessionShift) => s.span === 'HALF' && !s.night && s.active, parts = order.some((s) => half(s) && used.has(s.id)) || !used.size ? order.filter(half) : [], split = parts.length > 0, base = split ? parts : order.filter((s) => s.span === 'WHOLE' && used.has(s.id));
+  return (roomId) => {
+    const own = byRoom.get(roomId), more = own ? order.filter((s) => own.has(s.id) && !base.includes(s) && !(split && s.span === 'WHOLE')) : [];
+    return [...base.map((shift) => ({ shift, whole: split })), ...more.map((shift) => ({ shift, whole: false }))];
+  };
+}
 export const blocked = (list: DutyProblem[]) => list.filter((p) => p.block);
 
 export type WeekState = 'DRAFT' | 'OPEN' | 'LOCKED';

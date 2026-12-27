@@ -1,8 +1,9 @@
 /**
- * Bản in lịch bác sĩ ngồi khám: GIỮ NGUYÊN mẫu của bản cũ theo yêu cầu, kể cả độ rộng cột và khoảng cách.
+ * Bản in lịch bác sĩ ngồi khám: giữ mẫu của bản cũ theo yêu cầu, kể cả độ rộng cột và khoảng cách.
+ * Bảng lịch khám đổi theo yêu cầu ngày 27/12/2026: thêm cột Buổi sau cột Phòng, mỗi buổi một dòng, ô chưa có bác sĩ ghi "x".
  * Bản Word dịch thẳng từ định nghĩa này nên luôn giống bản PDF. Không đổi bố cục ở đây khi chưa có yêu cầu.
  */
-import { WEEKDAYS, daysBetween, dm, dmyy, weekday } from '@qlbs/rules';
+import { WEEKDAYS, daysBetween, dm, dmyy, sessionRows, weekday, type SessionShift } from '@qlbs/rules';
 
 export interface SchedulePrintSlot {
   roomId: number;
@@ -17,6 +18,8 @@ export interface SchedulePrintInput {
   period: { startDate: string; endDate: string };
   rooms: Array<{ id: number; code: string; name: string }>;
   days: Array<{ date: string; closed?: boolean; closedName?: string }>;
+  /** Các ca khám, để chia dòng theo buổi. */
+  shifts: SessionShift[];
   slots: SchedulePrintSlot[];
   /** null = tài khoản không được xem lịch học → bỏ hẳn phần 2 */
   learning: null | {
@@ -32,20 +35,18 @@ export interface SchedulePrintInput {
   };
 }
 
-/** Nội dung một ô Phòng × Ngày. */
-export function scheduleCellText(slots: SchedulePrintSlot[]): string {
-  const byShift = new Map<number, { code: string; start: number; names: string[] }>();
-  for (const slot of [...slots].sort((a, b) => a.start - b.start || a.shiftId - b.shiftId)) {
-    const entry = byShift.get(slot.shiftId) ?? { code: slot.shiftCode, start: slot.start, names: [] };
-    for (const person of slot.assignments) if (!entry.names.includes(person.fullName)) entry.names.push(person.fullName);
-    byShift.set(slot.shiftId, entry);
-  }
-  const shifts = [...byShift.values()];
-  const staffed = shifts.filter((shift) => shift.names.length);
-  if (!staffed.length) return '';
-  const same = staffed.length === shifts.length && staffed.every((shift) => shift.names.join('|') === staffed[0]!.names.join('|'));
-  if (shifts.length <= 1 || same) return staffed[0]!.names.join(', ');
-  return staffed.map((shift) => `${shift.code}: ${shift.names.join(', ')}`).join('\n');
+/** Ô chưa có bác sĩ ghi dấu này để người đọc biết là không khám, không phải in thiếu. */
+export const NO_DOCTOR = 'x';
+/** Các dòng của một phòng: mỗi buổi một dòng, mỗi ngày một ô. Ca cả ngày ghi tên ở mọi buổi. Bản PDF, Word và Excel dùng chung. */
+export function scheduleRows(input: Pick<SchedulePrintInput, 'shifts' | 'slots'>, dates: string[]): (roomId: number) => { session: string; cells: string[] }[] {
+  const rowsOf = sessionRows(input.shifts, input.slots), whole = new Set(input.shifts.filter((s) => s.span === 'WHOLE').map((s) => s.id));
+  return (roomId) => rowsOf(roomId).map((row) => ({
+    session: row.shift.code,
+    cells: dates.map((date) => {
+      const mine = input.slots.filter((s) => s.roomId === roomId && s.dutyDate === date && (s.shiftId === row.shift.id || (row.whole && whole.has(s.shiftId)))).sort((a, b) => a.start - b.start || a.shiftId - b.shiftId);
+      return [...new Set(mine.flatMap((s) => s.assignments.map((p) => p.fullName)))].join(', ') || NO_DOCTOR;
+    }),
+  }));
 }
 
 /** Chia các ngày của kỳ thành từng tuần (Thứ Hai → Chủ nhật) — kỳ 1 tuần là một bảng như mẫu giấy. */
@@ -67,18 +68,14 @@ export function learnerText(person: { fullName: string; note?: string | null }):
 
 const cell = (text: string, extra: Record<string, unknown> = {}) => ({ text, ...extra });
 
-/** Định nghĩa tài liệu pdfmake (tách riêng để kiểm thử không cần dựng PDF). */
-export function buildSchedulePrintDoc(input: SchedulePrintInput) {
+/** Định nghĩa tài liệu pdfmake (tách riêng để kiểm thử không cần dựng PDF). `newPage`: những phòng phải sang trang mới, xem `schedulePdf`. */
+export function buildSchedulePrintDoc(input: SchedulePrintInput, newPage: ReadonlySet<string> = new Set()) {
   const { period, header } = input;
   const days: SchedulePrintInput['days'] = input.days.length ? input.days : daysBetween(period.startDate, period.endDate).map((date) => ({ date }));
   const chunks = weekChunks(days);
   const multiWeek = chunks.length > 1;
-  const slotsByCell = new Map<string, SchedulePrintSlot[]>();
-  for (const slot of input.slots) {
-    const key = `${slot.roomId}|${slot.dutyDate}`;
-    (slotsByCell.get(key) ?? slotsByCell.set(key, []).get(key)!).push(slot);
-  }
-  const rooms = input.rooms.filter((room) => days.some((day) => slotsByCell.has(`${room.id}|${day.date}`)));
+  const dates = new Set(days.map((day) => day.date)), open = new Set(input.slots.filter((slot) => dates.has(slot.dutyDate)).map((slot) => slot.roomId));
+  const rooms = input.rooms.filter((room) => open.has(room.id));
   const [y, m] = [period.startDate.slice(0, 4), period.startDate.slice(5, 7)];
   const tableLayout = { hLineWidth: () => 0.6, vLineWidth: () => 0.6, paddingLeft: () => 3, paddingRight: () => 3, paddingTop: () => 3, paddingBottom: () => 3 };
   const headCell = (text: string, extra: Record<string, unknown> = {}) => cell(text, { bold: true, alignment: 'center', ...extra });
@@ -112,11 +109,21 @@ export function buildSchedulePrintDoc(input: SchedulePrintInput) {
 
   chunks.forEach((week, index) => {
     if (multiWeek) content.push({ text: `Tuần ${index + 1}: ${dm(week[0]!.date)} – ${dm(week[week.length - 1]!.date)}`, italics: true, bold: true, margin: [20, index ? 8 : 0, 0, 3] });
-    const headRow = [headCell('Phòng'), ...week.map((day) => headCell(`${WEEKDAYS[weekday(day.date)]}\n${dm(day.date)}${day.closed ? `\n(${day.closedName || 'nghỉ'})` : ''}`))];
-    const body = rooms.length
-      ? rooms.map((room) => [cell(room.code || room.name, { alignment: 'center', bold: false }), ...week.map((day) => cell(scheduleCellText(slotsByCell.get(`${room.id}|${day.date}`) ?? []), { alignment: 'center' }))])
-      : [[cell('Chưa có ca khám trong kỳ', { colSpan: week.length + 1, alignment: 'center', italics: true }), ...week.map(() => ({}))]];
-    content.push({ table: { headerRows: 1, dontBreakRows: true, widths: [40, ...week.map(() => '*')], body: [headRow, ...body] }, layout: tableLayout });
+    const headRow = [headCell('Phòng'), headCell('Buổi'), ...week.map((day) => headCell(`${WEEKDAYS[weekday(day.date)]}\n${dm(day.date)}${day.closed ? `\n(${day.closedName || 'nghỉ'})` : ''}`))];
+    const rowsOf = scheduleRows(input, week.map((day) => day.date));
+    // Các buổi của một phòng luôn cùng trang: Word hiểu keepWithNext, bản PDF thì tách bảng ở những phòng trong newPage.
+    const parts: Array<{ fresh: boolean; body: unknown[][] }> = [{ fresh: false, body: [] }];
+    for (const room of rooms) {
+      const id = `${index}|${room.id}`, rows = rowsOf(room.id);
+      if (newPage.has(id)) parts.push({ fresh: true, body: [] });
+      rows.forEach((row, at) => {
+        const same = { alignment: 'center', keepWithNext: at < rows.length - 1 };
+        parts.at(-1)!.body.push([at ? {} : cell(room.code || room.name, { ...same, rowSpan: rows.length, margin: [0, (rows.length - 1) * 9, 0, 0] }), cell(row.session, { ...same, id: `${id}|${at}` }), ...row.cells.map((text) => cell(text, same))]);
+      });
+    }
+    if (!rooms.length) parts[0]!.body.push([cell('Chưa có ca khám trong kỳ', { colSpan: week.length + 2, alignment: 'center', italics: true }), {}, ...week.map(() => ({}))]);
+    // Mỗi phần cần dòng tiêu đề riêng vì pdfmake ghi thêm kích thước thẳng vào từng ô.
+    for (const part of parts) if (part.body.length) content.push({ table: { headerRows: 1, dontBreakRows: true, widths: [40, 32, ...week.map(() => '*')], body: [headRow.map((c) => ({ ...c })), ...part.body] }, layout: tableLayout, ...(part.fresh ? { pageBreak: 'before' } : {}) });
   });
 
   if (input.learning) {

@@ -1,6 +1,6 @@
 import { queryOptions, keepPreviousData } from '@tanstack/react-query';
 import { StudyBoard, ChangePage, ClosedDay, DutyBoard, DutyLogItem, LiveRoom, MyDuty, NoticeList, RoomItem, ShiftItem, StandIn, type SlotRef, type DutyPerson } from '@qlbs/contracts';
-import { WEEKDAYS, addDays, checkDuty, dm, dmyy, monday, shiftSpan, today, weekNo, weekday, type DutyPost, type DutyProblem } from '@qlbs/rules';
+import { WEEKDAYS, addDays, checkDuty, dm, dmyy, monday, sessionRows, shiftSpan, today, weekNo, weekday, type DutyPost, type DutyProblem } from '@qlbs/rules';
 import { api } from './api.ts';
 
 /** Lịch là việc nhiều người cùng làm: tự lấy lại đều đặn để không xếp trên bản cũ. */
@@ -33,7 +33,7 @@ export function indexBoard(b: DutyBoard) {
     const post = posts.get(postId)!, others = (byPerson.get(u.id) ?? []).filter((p) => !without.includes(p.id));
     return checkDuty({ post, person: u, limits: b.limits, aways: u.aways, others, already: others.some((p) => p.id === postId), now: Math.min(Date.now(), post.start - 1) });
   };
-  return { room, shift, person, posts, cells, byPerson, check };
+  return { room, shift, person, posts, cells, byPerson, check, rows: sessionRows(b.shifts, b.posts) };
 }
 export type BoardIndex = ReturnType<typeof indexBoard>;
 /**
