@@ -30,7 +30,7 @@ export const ClaimMoveInput = ClaimPick.safeExtend({ move: ClaimMove, note: text
 export const ClaimNote = z.object({ note: text(1000), updatedAt: seen });
 export const IssueInput = z.object({ keep: z.boolean(), reason: text(500).default('') }).refine((v) => !v.keep || v.reason, { path: ['reason'], message: 'Ghi lý do không phải lỗi' });
 
-export const BatchItem = z.object({ id: z.number(), name: z.string(), note: z.string(), fileName: z.string(), sheets: z.array(z.string()), by: z.string(), importedAt: z.string(), claims: z.number(), issues: z.number(), free: z.number(), states: z.record(ClaimState, z.number()), updatedAt: z.string(), canRemove: z.boolean() });
+export const BatchItem = z.object({ id: z.number(), name: z.string(), note: z.string(), fileName: z.string(), sheets: z.array(z.string()), by: z.string(), importedAt: z.string(), claims: z.number(), issues: z.number(), free: z.number(), /** Lượt chưa xử lý nhưng đã giao cho bác sĩ. */ given: z.number(), states: z.record(ClaimState, z.number()), updatedAt: z.string(), /** Còn lượt chưa xử lý, hoặc đợt trống. */ canRemove: z.boolean() });
 export type BatchItem = z.infer<typeof BatchItem>;
 export const BatchInput = z.object({ name: need('tên đợt', 200), note: text(1000).default(''), updatedAt: seen });
 

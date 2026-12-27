@@ -66,8 +66,13 @@ describe('giao và xử lý', () => {
     const [i] = await x.db.select().from(t.claimIssues).where(eq(t.claimIssues.claimId, c3)); expect((await x.call(doc2, 'PUT', `/claims/issues/${i!.id}`, { keep: true })).code).toBe(400); expect((await x.call(doc2, 'PUT', `/claims/issues/${i!.id}`, { keep: true, reason: 'Đã hội chẩn' })).code).toBe(200); expect((await x.call(doc1, 'PUT', `/claims/issues/${i!.id}`, { keep: false })).code).toBe(404);
     expect((await x.call(desk, 'PUT', `/claims/${a}/note`, { note: 'x' })).code).toBe(409); expect((await x.call(doc2, 'PUT', `/claims/${c3}/note`, { note: 'Chờ bệnh nhân' })).code).toBe(200);
   });
-  it('không xoá đợt đã xử lý; tìm theo hoạt chất không dấu; tải Excel', async () => {
-    const l = (await x.call(desk, 'GET', '/claim-batches')).body, one = l.find((y: { name: string }) => y.name === 'Tuần 1'); expect([one.claims, one.issues, one.canRemove]).toEqual([3, 6, false]); expect((await x.call(desk, 'DELETE', `/claim-batches/${one.id}`)).code).toBe(409);
+  it('xoá đợt chỉ xoá lượt chưa xử lý, lượt đã xử lý giữ nguyên; hết lượt thì xoá luôn đợt', async () => {
+    const find = async (name: string) => (await x.call(desk, 'GET', '/claim-batches')).body.find((y: { name: string }) => y.name === name), one = await find('Tuần 1'); expect([one.claims, one.issues, one.given, one.canRemove]).toEqual([3, 6, 1, true]); expect((await x.call(doc1, 'DELETE', `/claim-batches/${one.id}`)).code).toBe(403);
+    const kept = await x.db.select().from(t.claims).where(eq(t.claims.state, 'CLOSED')), r = await x.call(desk, 'DELETE', `/claim-batches/${one.id}`); expect([r.code, r.body.message]).toEqual([200, 'Đã xoá 1 lượt chưa xử lý, giữ lại 2 lượt']); expect(await x.db.select().from(t.claims).where(eq(t.claims.batchId, one.id))).toEqual(kept); expect(await x.db.select().from(t.claimIssues).where(eq(t.claimIssues.claimId, c3))).toEqual([]);
+    expect(await find('Tuần 1')).toMatchObject({ claims: 2, issues: 5, given: 0, canRemove: false }); expect((await x.call(desk, 'DELETE', `/claim-batches/${one.id}`)).body.message).toBe('Đợt này không còn lượt nào chưa xử lý để xoá');
+    const two = await find('Có bác sĩ'); expect((await x.call(desk, 'DELETE', `/claim-batches/${two.id}`)).body.message).toBe('Đã xoá đợt Có bác sĩ'); expect(await find('Có bác sĩ')).toBeUndefined(); expect((await x.call(boss, 'GET', '/activities?area=claim')).body.items[0].summary).toBe('Xoá đợt BHYT Có bác sĩ, 2 lượt chưa xử lý. Trong số bị xoá có 1 lượt đã giao');
+  });
+  it('tìm theo hoạt chất không dấu; tải Excel', async () => {
     expect((await list(desk, 'state=ALL&q=t7')).items.map((i: { code: string }) => i.code)).toEqual(['B2']); const r = await x.app.inject({ url: '/api/claims/export?state=ALL', cookies: desk }); expect(r.statusCode).toBe(200); const wb = new ExcelJS.Workbook(); await wb.xlsx.load(r.rawPayload as unknown as ArrayBuffer); expect(wb.worksheets[0]!.rowCount).toBeGreaterThan(8);
   });
   it('nhật ký đọc được', async () => { const r = (await x.call(boss, 'GET', '/activities?area=claim')).body; expect(r.items.length).toBeGreaterThan(5); });

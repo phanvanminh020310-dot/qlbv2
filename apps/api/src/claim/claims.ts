@@ -1,6 +1,6 @@
 /** Lỗi giám định BHYT: danh sách lượt khám, giao, chuyển bước, đợt. */
 import type { FastifyInstance } from 'fastify';
-import { and, arrayOverlaps, asc, count, desc, eq, gt, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { and, arrayOverlaps, asc, count, desc, eq, gt, inArray, isNotNull, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { BatchInput, ClaimAssign, ClaimMoveInput, ClaimNote, ClaimQuery, IssueInput, ValuesQuery, type BatchItem, type GridValues, type ClaimDetail, type ClaimItem, type ClaimPage, type Me } from '@qlbs/contracts';
 import { CLAIM_COLUMNS, CLAIM_MOVES, CLAIM_ORDER, CLAIM_STATES, claimAfter, icdKey, icdList, today, type ClaimMove, type ClaimState, type Permission } from '@qlbs/rules';
@@ -124,14 +124,20 @@ export function registerClaims(app: FastifyInstance, db: Db, conf: Settings) {
   });
 
   app.get('/api/claim-batches', run, async (): Promise<BatchItem[]> => {
-    const [rows, states, lines, free] = await Promise.all([db.select({ b, by: p.fullName }).from(b).leftJoin(p, eq(p.id, b.createdBy)).orderBy(desc(b.importedAt), desc(b.id)).limit(500), db.select({ id: c.batchId, s: c.state, n: count() }).from(c).groupBy(c.batchId, c.state), db.select({ id: c.batchId, n: count() }).from(ci).innerJoin(c, eq(c.id, ci.claimId)).groupBy(c.batchId), db.select({ id: c.batchId, n: count() }).from(c).where(isNull(c.assigneeId)).groupBy(c.batchId)]);
+    const [rows, states, lines, free, given] = await Promise.all([db.select({ b, by: p.fullName }).from(b).leftJoin(p, eq(p.id, b.createdBy)).orderBy(desc(b.importedAt), desc(b.id)).limit(500), db.select({ id: c.batchId, s: c.state, n: count() }).from(c).groupBy(c.batchId, c.state), db.select({ id: c.batchId, n: count() }).from(ci).innerJoin(c, eq(c.id, ci.claimId)).groupBy(c.batchId), db.select({ id: c.batchId, n: count() }).from(c).where(isNull(c.assigneeId)).groupBy(c.batchId), db.select({ id: c.batchId, n: count() }).from(c).where(and(eq(c.state, 'OPEN'), isNotNull(c.assigneeId))).groupBy(c.batchId)]);
     const find = (l: { id: number; n: number }[], id: number) => l.find((x) => x.id === id)?.n ?? 0;
-    return rows.map(({ b: x, by }) => { const s = { ...zero(), ...Object.fromEntries(states.filter((y) => y.id === x.id).map((y) => [y.s, y.n])) }, n = Object.values(s).reduce((m, y) => m + y, 0), left = find(free, x.id); return { id: x.id, name: x.name, note: x.note, fileName: x.fileName, sheets: x.sheets, by: by ?? '', importedAt: x.importedAt.toISOString(), claims: n, issues: find(lines, x.id), free: left, states: s, updatedAt: x.updatedAt.toISOString(), canRemove: s.OPEN === n && left === n }; });
+    return rows.map(({ b: x, by }) => { const s = { ...zero(), ...Object.fromEntries(states.filter((y) => y.id === x.id).map((y) => [y.s, y.n])) }, n = Object.values(s).reduce((m, y) => m + y, 0); return { id: x.id, name: x.name, note: x.note, fileName: x.fileName, sheets: x.sheets, by: by ?? '', importedAt: x.importedAt.toISOString(), claims: n, issues: find(lines, x.id), free: find(free, x.id), given: find(given, x.id), states: s, updatedAt: x.updatedAt.toISOString(), canRemove: s.OPEN > 0 || !n }; });
   });
   const batch = async (tx: Tx, id: number) => { const [x] = await tx.select().from(b).where(eq(b.id, id)).for('update'); if (!x) throw new AppError(404, 'Không tìm thấy đợt này'); return x; };
   app.put('/api/claim-batches/:id', run, async (req) => { const id = idOf(req), { updatedAt, ...y } = parse(BatchInput, req.body); await db.transaction(async (tx) => { const x = await batch(tx, id); assertFresh(x, updatedAt); const d = diff({ name: x.name, note: x.note }, y); if (!d.changed) return; await tx.update(b).set({ ...y, updatedAt: new Date() }).where(eq(b.id, id)); await record(tx, req, { area: 'claim', action: 'UPDATE', entity: 'claim_batch', entityId: id, summary: `Sửa đợt BHYT ${y.name}`, before: d.before, after: d.after }); }); return { message: 'Đã lưu' }; });
+  /** Xoá mọi lượt chưa xử lý của đợt, kể cả lượt đã giao. Lượt đang sửa, chờ đối chiếu, đã xong thì giữ; không còn lượt nào thì xoá luôn đợt. */
   app.delete('/api/claim-batches/:id', run, async (req) => {
-    const id = idOf(req); return db.transaction(async (tx) => { const x = await batch(tx, id), [busy] = await tx.select({ n: count() }).from(c).where(and(eq(c.batchId, id), sql`(claims.state <> 'OPEN' or claims.assignee_id is not null)`)); if (busy!.n) throw new AppError(409, `Đợt này có ${vn(busy!.n)} lượt đã giao hoặc đã xử lý nên không xoá được`); const [n] = await tx.select({ n: count() }).from(c).where(eq(c.batchId, id)); await tx.delete(b).where(eq(b.id, id)); await record(tx, req, { area: 'claim', action: 'DELETE', entity: 'claim_batch', entityId: id, summary: `Xoá đợt BHYT ${x.name}, ${vn(n!.n)} lượt chưa giao` }); return { message: `Đã xoá đợt ${x.name}` }; });
+    const id = idOf(req); return db.transaction(async (tx) => {
+      const x = await batch(tx, id), gone = await tx.delete(c).where(and(eq(c.batchId, id), eq(c.state, 'OPEN'))).returning({ assigneeId: c.assigneeId }), [rest] = await tx.select({ n: count() }).from(c).where(eq(c.batchId, id)), keep = rest!.n, given = gone.filter((y) => y.assigneeId).length;
+      if (!gone.length && keep) throw new AppError(409, 'Đợt này không còn lượt nào chưa xử lý để xoá'); if (!keep) await tx.delete(b).where(eq(b.id, id)); else await tx.update(b).set({ updatedAt: new Date() }).where(eq(b.id, id));
+      await record(tx, req, { area: 'claim', action: 'DELETE', entity: 'claim_batch', entityId: id, summary: `${keep ? `Xoá ${vn(gone.length)} lượt chưa xử lý của đợt BHYT ${x.name}, giữ lại ${vn(keep)} lượt` : `Xoá đợt BHYT ${x.name}, ${vn(gone.length)} lượt chưa xử lý`}${given ? `. Trong số bị xoá có ${vn(given)} lượt đã giao` : ''}` });
+      return { message: keep ? `Đã xoá ${vn(gone.length)} lượt chưa xử lý, giữ lại ${vn(keep)} lượt` : `Đã xoá đợt ${x.name}` };
+    });
   });
 }
 /** Mọi người có một trong các quyền này, kể cả chỉ với việc của mình. */
