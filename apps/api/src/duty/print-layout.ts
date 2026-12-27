@@ -60,7 +60,7 @@ export function weekChunks<T extends { date: string }>(days: T[]): T[][] {
   return chunks;
 }
 
-/** Một người trong ô lịch học: ghi chú khi nhập lịch học (nếu có) đặt trong ngoặc — “Lê Duy Giáp (Học buổi sáng)”. */
+/** Một người trong ô lịch học: ghi chú khi nhập lịch học (nếu có) đặt trong ngoặc — “Nguyễn Văn A (Học buổi sáng)”. */
 export function learnerText(person: { fullName: string; note?: string | null }): string {
   const note = (person.note ?? '').trim().replace(/\s+/g, ' ');
   return note ? `${person.fullName} (${note})` : person.fullName;
