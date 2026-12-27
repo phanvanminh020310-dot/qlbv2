@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Đổi tên miền từ phần mềm cũ sang phần mềm này, hoặc trả về. Chạy trên máy đang giữ Nginx.
 #   bash trien-khai/doi-ten-mien.sh             chỉ xem, không đổi gì
-#   sudo bash trien-khai/doi-ten-mien.sh doi    đổi sang phần mềm này
+#   sudo bash trien-khai/doi-ten-mien.sh doi    so số liệu lần cuối rồi đổi sang phần mềm này; số liệu lệch thì không đổi
+#   sudo bash trien-khai/doi-ten-mien.sh doi --van-doi   đổi dù số liệu lệch, khi đã xem và chấp nhận
 #   sudo bash trien-khai/doi-ten-mien.sh ve     trả về phần mềm cũ
 # Chỉ sửa đúng một dòng đích chuyển tiếp. Chứng chỉ, lịch gia hạn và đường vào bằng địa chỉ IP của bản cũ giữ nguyên.
 source "$(dirname "$0")/chung.sh"
@@ -28,6 +29,8 @@ case "${1:-}" in
     thang | grep -q '"startedAt"' || loi "Phần mềm này chưa trả lời ở $moi. Chưa đổi gì."
     [ "$(lay COOKIE_SECURE false)" = true ] || loi "Đặt COOKIE_SECURE=true trong .env và bật lại phần mềm trước khi đổi. Chưa đổi gì."
     [ -n "$(lay TRUST_PROXY)" ] || loi "Chưa đặt TRUST_PROXY trong .env nên nhật ký sẽ ghi sai địa chỉ máy. Chưa đổi gì."
+    bao "So số liệu với phần mềm cũ lần cuối"
+    bash trien-khai/so-voi-ban-cu.sh || [ "${2:-}" = --van-doi ] || loi "Số liệu chưa khớp nên chưa đổi gì. Có thể vừa có người nhập ở phần mềm cũ. Chép lại dữ liệu rồi chạy lại lệnh này."
     cp -p "$CH" "$LUU"; sua "$moi"; nap
     la_moi || { tra; loi "Mở qua tên miền chưa thấy phần mềm này, đã trả về phần mềm cũ"; }
     rm -f "$CH.truoc"; bao "Xong. https://$ten nay vào phần mềm này. Trả về bằng: sudo bash trien-khai/doi-ten-mien.sh ve"

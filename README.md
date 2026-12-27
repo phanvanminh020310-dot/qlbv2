@@ -29,6 +29,8 @@ Cần Docker. Trong thư mục mã nguồn:
 | Dữ liệu PostgreSQL hỏng, phần mềm không mở được: dựng lại từ kho | `bash trien-khai/dung-lai.sh` |
 | Hẹn giờ dọn rác, thêm `--go` để gỡ | `bash trien-khai/hen-gio.sh` |
 | Chép dữ liệu từ phần mềm cũ cùng máy | `bash trien-khai/chuyen-tu-ban-cu.sh` |
+| So số liệu với phần mềm cũ cùng máy, chỉ đọc | `bash trien-khai/so-voi-ban-cu.sh` |
+| Đổi tên miền sang phần mềm này, tự so số liệu trước | `sudo bash trien-khai/doi-ten-mien.sh doi` |
 | Lấy phông Times New Roman gốc của phần mềm cũ cùng máy | `bash trien-khai/phong-chu.sh` |
 | Soát khuôn mặt có khớp ảnh đã lưu không | `docker compose exec app node tools/chuyen-du-lieu/soat-khuon-mat.ts` (thêm `--sua` để tính lại mẫu sai do ảnh quá lớn) |
 | Tạo tài khoản quản trị, hoặc lấy lại quyền khi quên mật khẩu | `docker compose exec app node apps/api/scripts/quan-tri.ts <tên đăng nhập>` |

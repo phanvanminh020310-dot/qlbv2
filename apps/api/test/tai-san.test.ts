@@ -88,8 +88,17 @@ describe('kiểm kê', () => {
   });
   it('đang kiểm mà thêm, chuyển, xoá tài sản thì đợt tự khớp theo', async () => {
     const [a1] = await make(), [a2] = await make(), id = await take({ scope: { bookIds: [1], groupIds: [], unitIds: [1], placeIds: [], store: false } }), before = (await x.call(keeper, 'GET', `/stocktakes/${id}`)).body.expected; await scan(id, (await row(a1!)).code);
-    const [a3] = await make(); expect(await lineOf(id, a3!)).toMatchObject({ sync: 'ADDED', expected: true }); await done('TRANSFER', [a2!], { toUnitId: 2 }); expect((await lineOf(id, a2!)).sync).toBe('OUT'); await done('TRANSFER', [a1!], { toUnitId: 2 }); expect(await lineOf(id, a1!)).toMatchObject({ result: 'MATCH', bookUnitId: 2, unitId: 2 });
-    const no = await x.call(keeper, 'DELETE', `/assets/${a3}`); expect([no.code, no.body.fields.anyway]).toEqual([409, 'Vẫn xoá']); expect((await x.call(keeper, 'DELETE', `/assets/${a3}?anyway=1`)).code).toBe(200); expect((await lineOf(id, a3!)).sync).toBe('DELETED'); expect((await x.call(keeper, 'GET', `/stocktakes/${id}`)).body.expected).toBe(before - 1); await end(id);
+    const [a3] = await make(); expect(await lineOf(id, a3!)).toMatchObject({ sync: 'ADDED', expected: true }); await done('TRANSFER', [a2!], { toUnitId: 2 }); expect((await lineOf(id, a2!)).sync).toBe('OUT');
+    await done('TRANSFER', [a1!], { toUnitId: 1, toPlaceId: 1 }); expect(await lineOf(id, a1!)).toMatchObject({ result: 'MATCH', sync: '', bookPlaceId: 1, placeId: 1 }); // đổi chỗ trong phạm vi: đã đếm thì vẫn khớp
+    await done('TRANSFER', [a1!], { toUnitId: 2 }); expect(await lineOf(id, a1!)).toMatchObject({ sync: 'OUT', result: '' }); // ra khỏi phạm vi thì thôi tính, dù đã đếm
+    const no = await x.call(keeper, 'DELETE', `/assets/${a3}`); expect([no.code, no.body.fields.anyway]).toEqual([409, 'Vẫn xoá']); expect((await x.call(keeper, 'DELETE', `/assets/${a3}?anyway=1`)).code).toBe(200); expect((await lineOf(id, a3!)).sync).toBe('DELETED'); expect((await x.call(keeper, 'GET', `/stocktakes/${id}`)).body.expected).toBe(before - 2);
+    const wb = new ExcelJS.Workbook(); await wb.xlsx.load((await x.app.inject({ method: 'GET', url: `/api/stocktakes/${id}/print?what=xlsx`, cookies: keeper })).rawPayload as never); expect(JSON.stringify(wb.worksheets[0]!.getSheetValues())).toContain('Không tính vào tổng: hồ sơ đã xoá trong đợt 1, ngoài phạm vi trong đợt 2');
+    await done('TRANSFER', [a1!], { toUnitId: 1 }); expect(await lineOf(id, a1!)).toMatchObject({ sync: '', result: 'MATCH', state: 'SEEN' }); await end(id); // trở lại phạm vi thì kết quả cũ trở lại
+  });
+  it('đã lập chứng từ xử lý thì mở lại đợt vẫn giữ kết quả lúc đếm', async () => {
+    const [a1] = await make(), id = await take(); await scan(id, (await row(a1!)).code, { condition: 'BROKEN' }); expect((await x.call(keeper, 'POST', `/stocktakes/${id}/finish`, {})).code).toBe(200); const l = await lineOf(id, a1!); expect(l.result).toBe('WORN');
+    expect((await x.call(keeper, 'POST', `/stocktakes/${id}/settle`, { ids: [l.id], how: 'BROKEN' })).code).toBe(200); const v = (await lineOf(id, a1!)).voucherId!; expect((await x.call(keeper, 'POST', `/vouchers/${v}/send`)).code).toBe(200); expect((await x.call(judge, 'POST', `/vouchers/${v}/decide`, { ok: true })).code).toBe(200);
+    expect((await x.call(keeper, 'POST', `/stocktakes/${id}/reopen`, {})).code).toBe(200); await done('RETURN', [a1!]); await x.call(keeper, 'GET', `/stocktakes/${id}`); expect(await lineOf(id, a1!)).toMatchObject({ result: 'WORN', bookCondition: l.bookCondition, bookUnitId: 1, condition: 'BROKEN', sync: '' }); await end(id);
   });
   it('khoá sổ, xử lý chênh lệch thành chứng từ nháp, duyệt xong ghi tình trạng vào hồ sơ', async () => {
     const [a1] = await make(), [a2] = await make(), [a3] = await make(), id = await take(); await scan(id, (await row(a1!)).code, { unitId: 2 }); await scan(id, (await row(a2!)).code, { condition: 'POOR' });

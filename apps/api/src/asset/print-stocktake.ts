@@ -156,7 +156,7 @@ export function buildStocktakeDoc(input: StocktakePrint) {
     ...(input.appendix?.length
       ? [{
           stack: [
-            { text: 'PHỤ LỤC: THIẾT BỊ THỪA / NGOÀI SỔ SÁCH, BỔ SUNG VÀ HỒ SƠ ĐÃ XOÁ TRONG ĐỢT', bold: true, fontSize: 11, alignment: 'center', margin: [0, 14, 0, 4] },
+            { text: 'PHỤ LỤC: THIẾT BỊ THỪA / NGOÀI SỔ SÁCH, BỔ SUNG, HỒ SƠ ĐÃ XOÁ VÀ NGOÀI PHẠM VI TRONG ĐỢT', bold: true, fontSize: 11, alignment: 'center', margin: [0, 14, 0, 4] },
             {
               fontSize: 8.5,
               table: {

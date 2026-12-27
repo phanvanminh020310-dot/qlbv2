@@ -17,6 +17,13 @@ export interface Config {
 const root = resolve(import.meta.dirname, '../../..');
 const version = (JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as { version: string }).version;
 
+/** Cổng mạng của máy ảo Docker: mọi kết nối từ chính máy chủ đều đi qua địa chỉ này. Docker cấp lại dải mạng thì địa chỉ đổi, nên đọc lúc khởi động thay vì ghi cứng. */
+export function gatewayOf(read: () => string = () => readFileSync('/proc/net/route', 'utf8')): string {
+  let table = ''; try { table = read(); } catch { /* không phải Linux */ }
+  const hex = table.split('\n').map((l) => l.trim().split(/\s+/)).find((c) => c[1] === '00000000' && /^[0-9A-F]{8}$/i.test(c[2] ?? '') && c[2] !== '00000000')?.[2];
+  if (!hex) throw new Error('TRUST_PROXY=cong-mang nhưng không tìm thấy cổng mạng. Hãy ghi thẳng địa chỉ của máy đứng trước.');
+  return hex.match(/../g)!.reverse().map((x) => parseInt(x, 16)).join('.');
+}
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const production = env.NODE_ENV === 'production';
   if (production && !env.DATABASE_URL) throw new Error('Thiếu DATABASE_URL');
@@ -28,8 +35,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: num(env.PORT, 4100), host: env.HOST ?? (production ? '0.0.0.0' : '127.0.0.1'),
     databaseUrl: env.DATABASE_URL ?? `pglite:${resolve(root, 'data/dev')}`,
     production, version,
-    // Địa chỉ của máy đứng trước (nginx). Không đặt thì không tin tiêu đề X-Forwarded-For.
-    trustProxy: env.TRUST_PROXY || false,
+    // Địa chỉ của máy đứng trước (nginx). Không đặt thì không tin tiêu đề X-Forwarded-For. Đặt `cong-mang` khi nginx chạy ngay trên máy chủ, ngoài Docker.
+    trustProxy: (env.TRUST_PROXY === 'cong-mang' ? gatewayOf() : env.TRUST_PROXY) || false,
     webDist: env.WEB_DIST ?? resolve(root, 'apps/web/dist'),
     maxFailedLogins: num(env.MAX_FAILED_LOGINS, 8), lockMinutes: num(env.LOCK_MINUTES, 15),
     // Chứa bản sao lưu (`sao-luu`) và tệp người dùng gửi lên (`tep`).

@@ -65,16 +65,17 @@ export async function syncCounts(tx: Tx, only: { assetIds?: number[]; stocktakeI
     const scope = await scopeWhere(tx, s.scope), inside = sql<boolean>`coalesce((${scope}), false)`;
     const rows = await tx.select({ l: sl, x: a, inside }).from(sl).innerJoin(a, eq(a.id, sl.assetId)).where(and(eq(sl.stocktakeId, s.id), some, or(
       sql`(${a.deletedAt} is not null and ${sl.sync} <> 'DELETED')`,
-      and(isNull(a.deletedAt), or(eq(sl.sync, 'DELETED'), sql`(${sl.bookUnitId}, ${sl.bookPlaceId}, ${sl.bookStatus}, ${sl.bookCondition}, ${sl.bookCost}, ${sl.bookLeft}) is distinct from (${a.unitId}, ${a.placeId}, ${a.status}, ${a.condition}, ${a.cost}, ${a.cost} - ${a.worn})`,
-        sql`(${inside} and (not ${sl.expected} or ${sl.sync} = 'OUT'))`, sql`(not ${inside} and ${sl.expected} and ${sl.state} = 'WAIT' and ${sl.sync} <> 'OUT')`))))).orderBy(asc(sl.id)).for('update', { of: sl });
+      and(isNull(a.deletedAt), or(eq(sl.sync, 'DELETED'), sql`(${sl.voucherId} is null and (${sl.bookUnitId}, ${sl.bookPlaceId}, ${sl.bookStatus}, ${sl.bookCondition}, ${sl.bookCost}, ${sl.bookLeft}) is distinct from (${a.unitId}, ${a.placeId}, ${a.status}, ${a.condition}, ${a.cost}, ${a.cost} - ${a.worn}))`,
+        sql`(${inside} and (not ${sl.expected} or ${sl.sync} = 'OUT'))`, sql`(not ${inside} and ${sl.expected} and ${sl.sync} <> 'OUT')`))))).orderBy(asc(sl.id)).for('update', { of: sl });
     for (const { l, x, inside: ok } of rows) {
       const first = l.first ?? { code: x.code, name: x.name, unitId: l.bookUnitId, placeId: l.bookPlaceId, status: l.bookStatus, condition: l.bookCondition, cost: l.bookCost, left: l.bookLeft, sync: l.sync }; n++;
       if (x.deletedAt) { await tx.update(sl).set({ sync: 'DELETED', code: l.code || x.code, first }).where(eq(sl.id, l.id)); continue; }
-      const book = bookOf(x), out = !ok && l.expected && l.state === 'WAIT', next = { ...l, ...book, expected: ok || l.expected };
+      // Ra khỏi phạm vi (thanh lý, báo mất, đổi sổ) thì thôi tính dù đã đếm, để tổng luôn khớp danh mục. Dòng đã lập chứng từ xử lý thì giữ sổ sách lúc đếm làm bằng chứng.
+      const kept = !!l.voucherId && l.expected, book = kept ? {} : bookOf(x), out = !ok && l.expected, next = { ...l, ...book, expected: ok || l.expected };
       // Đã đếm khớp rồi mới điều chuyển, báo hỏng: thực tế đi theo sổ, không biến thành sai vị trí.
-      if (l.state === 'SEEN' && l.expected) { if (l.unitId === l.bookUnitId) next.unitId = book.bookUnitId; if (l.placeId === l.bookPlaceId) next.placeId = book.bookPlaceId; if (l.condition === l.bookCondition) next.condition = book.bookCondition; }
+      if (l.state === 'SEEN' && l.expected && !kept) { if (l.unitId === l.bookUnitId) next.unitId = next.bookUnitId; if (l.placeId === l.bookPlaceId) next.placeId = next.bookPlaceId; if (l.condition === l.bookCondition) next.condition = next.bookCondition; }
       const sync = out ? 'OUT' as const : l.sync === 'DELETED' || l.sync === 'OUT' || (ok && !l.expected) ? (!l.expected || first.sync === 'ADDED' ? 'ADDED' as const : '' as const) : l.sync;
-      await tx.update(sl).set({ ...book, expected: next.expected, unitId: next.unitId, placeId: next.placeId, condition: next.condition, result: countResult(next), sync, first }).where(eq(sl.id, l.id));
+      await tx.update(sl).set({ ...book, expected: next.expected, unitId: next.unitId, placeId: next.placeId, condition: next.condition, result: out ? '' : countResult(next), sync, first }).where(eq(sl.id, l.id));
     }
     const fresh = await tx.select().from(a).where(and(scope, some, sql`not exists (select 1 from stocktake_lines x where x.stocktake_id = ${s.id} and x.asset_id = assets.id)`));
     for (let i = 0; i < fresh.length; i += 500) n += (await tx.insert(sl).values(fresh.slice(i, i + 500).map((x) => ({ stocktakeId: s.id, assetId: x.id, ...bookOf(x), sync: 'ADDED' as const }))).onConflictDoNothing().returning({ id: sl.id })).length;

@@ -10,6 +10,7 @@ import { canSee, locate } from './lib/nav.ts';
 import { HomePage } from './pages/home.tsx';
 import { LoginPage } from './pages/login.tsx';
 import { PendingPage } from './pages/pending.tsx';
+import { newPath } from './lib/old-paths.ts';
 import './styles.css';
 
 const AccountPage = lazyRouteComponent(() => import('./pages/account.tsx'), 'AccountPage');
@@ -116,7 +117,7 @@ const routes = root.addChildren([login, scanFace, shell.addChildren([
   createRoute({ getParentRoute: () => shell, path: '/quan-tri/nhat-ky', component: guard(ActivitiesPage), validateSearch: (s: Record<string, unknown>): ActivityQuery => ActivityQuery.catch(ActivityQuery.parse({})).parse(s) }),
   createRoute({ getParentRoute: () => shell, path: '/quan-tri/cau-hinh', component: guard(SettingsPage) }),
   createRoute({ getParentRoute: () => shell, path: '/quan-tri/sao-luu', component: guard(BackupsPage) }),
-  createRoute({ getParentRoute: () => shell, path: '$', component: PendingPage }),
+  createRoute({ getParentRoute: () => shell, path: '$', component: PendingPage, beforeLoad: ({ location }) => { const to = newPath(location.pathname); if (to) throw redirect({ to }); } }),
 ])]);
 const router = createRouter({
   routeTree: routes, scrollRestoration: true, defaultPendingMs: 300,
