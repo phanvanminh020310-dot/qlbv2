@@ -1,4 +1,4 @@
-import { BarChart3, Boxes, CalendarDays, Clock, FileHeart, Home, ListTodo, Settings, ShieldPlus, type LucideIcon } from 'lucide-react';
+import { BarChart3, Boxes, CalendarDays, Clock, FileHeart, Home, ListTodo, Settings, ShieldPlus, Stethoscope, type LucideIcon } from 'lucide-react';
 import type { Me } from '@qlbs/contracts';
 import type { Permission } from '@qlbs/rules';
 
@@ -33,6 +33,11 @@ export const NAV: NavModule[] = [
   { id: 'benh-an', label: 'Bệnh án', icon: FileHeart, about: 'Phiếu đề nghị sửa hồ sơ và các bước ký', items: [
     { to: '/benh-an', label: 'Phiếu sửa hồ sơ', ready: true },
     { to: '/benh-an/quy-trinh', label: 'Quy trình ký', need: ['record.setup'], ready: true, setup: true }] },
+  { id: 'pttt', label: 'PT/TT', icon: Stethoscope, about: 'Phiếu phẫu thuật, thủ thuật và tiền chia cho ê-kíp', items: [
+    { to: '/pttt', label: 'Phiếu PT/TT', need: ['pttt.view', 'pttt.entry'], ready: true },
+    { to: '/pttt/tinh-thu', label: 'Tính thử', need: ['pttt.view', 'pttt.entry', 'pttt.setup'], ready: true },
+    { to: '/pttt/danh-muc', label: 'Danh mục kỹ thuật', need: ['pttt.view', 'pttt.entry', 'pttt.setup'], ready: true },
+    { to: '/pttt/ty-le', label: 'Tỷ lệ chia', need: ['pttt.view', 'pttt.setup'], ready: true, setup: true }] },
   { id: 'cong-viec', label: 'Công việc', icon: ListTodo, about: 'Việc được giao và việc mình giao', items: [
     { to: '/cong-viec', label: 'Việc cần làm', ready: true },
     { to: '/cong-viec/bao-cao', label: 'Báo cáo thực hiện', need: ['task.assign'], ready: true }] },

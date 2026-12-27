@@ -44,6 +44,9 @@ import { registerPeople } from './people/routes.ts';
 import { FaceVault } from './people/vault.ts';
 import { registerPrintFonts } from './print/fonts.ts';
 import { registerDocTemplates } from './print/templates.ts';
+import { ptttTalk, registerPttt } from './pttt/cases.ts';
+import { registerPtttRules, seedPtttRules } from './pttt/rules.ts';
+import { registerPtttServices } from './pttt/services.ts';
 import { registerRecordFlows } from './record/flows.ts';
 import { recordTalk, registerRecords } from './record/requests.ts';
 import { registerHeadcount } from './report/headcount.ts';
@@ -87,14 +90,15 @@ export async function buildApp(db: Db, cfg: Config, opt: { logger?: boolean; res
   registerBackup(app, db, auth, backups, cleaner); // đứng trước để chặn được mọi yêu cầu trong lúc phục hồi
   registerAuth(app, auth, cfg);
   registerSettings(app, db, conf, cfg.version); registerLayouts(app, db);
-  await seedRoles(db);
+  await seedRoles(db); await seedPtttRules(db);
   registerPeople(app, db, auth); registerAccounts(app, db, auth); const vault = new FaceVault(cfg.faceKey), engine = new FaceEngine(cfg.engineUrl, cfg.engineKey), scans = new Scans(), wire = new Wire(); registerFaces(app, db, vault, engine);
   registerRoles(app, db); registerUnits(app, db); registerCatalogs(app, db); registerActivity(app, db); registerNotices(app, db);
   registerDutySetup(app, db); registerDutyWeeks(app, db, conf); registerDutyChanges(app, db, conf); registerStudy(app, db); registerDutyPrint(app, db, conf);
   registerGate(app, db, conf, vault, engine, scans, wire); registerKioskBoard(app, db, conf, engine, scans, wire);
   registerTimeMonths(app, db, conf); registerTimeMarks(app, db, conf); registerTimeSetup(app, db); registerTimePrint(app, db, conf);
   registerClaims(app, db, conf); registerClaimImport(app, db); registerIcd(app, db);
-  registerDocTemplates(app, db, conf); registerPrintFonts(app, db); registerRecordFlows(app, db); registerRecords(app, db, conf); registerReports(app, db, conf); registerHeadcount(app, db, conf); registerTaskReport(app, db, conf); registerTasks(app, db, conf); registerTalk(app, db, { record: recordTalk, task: taskTalk });
+  registerPtttRules(app, db); registerPtttServices(app, db); registerPttt(app, db);
+  registerDocTemplates(app, db, conf); registerPrintFonts(app, db); registerRecordFlows(app, db); registerRecords(app, db, conf); registerReports(app, db, conf); registerHeadcount(app, db, conf); registerTaskReport(app, db, conf); registerTasks(app, db, conf); registerTalk(app, db, { record: recordTalk, task: taskTalk, pttt: ptttTalk });
   registerAssetSetup(app, db); registerAssetReports(app, db, conf); registerAssets(app, db); registerVouchers(app, db, conf); registerStocktakes(app, db, conf); registerWear(app, db); registerAssetPrint(app, db, conf);
 
   const web = existsSync(cfg.webDist);

@@ -8,3 +8,4 @@ export * from './record.ts';
 export * from './task.ts';
 export * from './report.ts';
 export * from './kiosk.ts';
+export * from './pttt.ts';

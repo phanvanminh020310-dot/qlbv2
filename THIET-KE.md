@@ -43,6 +43,7 @@ Khoá chính số nguyên; bảng ghi liên tục dùng bigint. Người giữ m
 - **Tài sản:** `asset_books` sổ, ô riêng của sổ · `asset_groups` · `asset_models` · `places` · `suppliers` · `assets` · `asset_dues` hạn bảo dưỡng, kiểm định · `vouchers`, `voucher_lines` chứng từ, giữ giá trị trước và sau · `stocktakes`, `stocktake_lines`, `stocktake_scans` kiểm kê · `wear_policies`, `wear_runs`, `wear_lines` hao mòn
 - **BHYT:** `claim_batches` đợt · `claims` lượt điều trị · `claim_issues` lỗi của lượt · `claim_sheets` cách đọc tệp HIS · `icd_codes`
 - **Sửa hồ sơ bệnh án:** `record_flows` quy trình · `record_requests` · `record_signs` chữ ký kèm vân tay nội dung
+- **Phẫu thuật, thủ thuật:** `pttt_services` danh mục kỹ thuật · `pttt_prices` giá theo ngày áp dụng · `pttt_rules` bộ tỷ lệ theo ngày · `pttt_cases` phiếu · `pttt_members` tiền từng vị trí · `pttt_funds` tiền quỹ khoa. Công thức ở `packages/rules/src/pttt.ts`, máy chủ và màn hình dùng chung; số tiền lưu luôn do máy chủ tính. Tỷ lệ, phụ cấp, giá đều sửa trên màn hình; bộ tỷ lệ đã có phiếu hoàn tất thì không sửa, chỉ thêm bộ mới.
 - **Công việc:** `tasks` · `task_people` · `task_steps`
 - **Báo cáo, quân số:** `report_forms`, `report_rows` mẫu · số liệu, chốt kỳ, quân số ngày trong `schema/report.ts`; người vắng đọc từ `absences`
 
@@ -98,6 +99,8 @@ Phạm vi (khoa mình, một số khoa, toàn viện) chọn lúc giao và chỉ
 | Tài chính | Xem phiếu sửa hồ sơ; ký khi được giao | TAI_CHINH |
 | Kế toán tài sản | Nguyên giá, hao mòn | KE_TOAN_TAI_SAN |
 | Quản lý tài sản | Sổ, chứng từ, kiểm kê, bảo dưỡng | QL_TAI_SAN, QL_TAI_SAN_THEO_KHOA |
+| Phiếu PT/TT của khoa | Lập, hoàn tất, mở lại phiếu PT/TT của khoa | (mới) |
+| Quản lý PT/TT | Xem phiếu toàn viện, danh mục kỹ thuật, giá, tỷ lệ chia | (mới) |
 
 Mọi người đi làm tự có phần việc của nhân viên (xem lịch, công của mình, xin nghỉ, lập phiếu sửa hồ sơ, việc được giao). Người có chức danh bác sĩ tự có thêm phần sửa lỗi BHYT của mình.
 

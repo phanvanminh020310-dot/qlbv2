@@ -8,6 +8,7 @@ Cần Node 24. Không cần cài PostgreSQL: bản thử dùng PGlite, dữ li�
 ```
 npm ci
 node apps/api/scripts/du-lieu-thu.ts
+node apps/api/scripts/pttt-thu.ts   # thêm dữ liệu giả cho PT/TT, không bắt buộc
 npm run build
 npm start
 ```

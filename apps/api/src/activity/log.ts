@@ -2,7 +2,7 @@ import type { FastifyRequest } from 'fastify';
 import type { Db } from '../db/client.ts';
 import { activities } from '../db/schema/index.ts';
 
-export type Area = 'people' | 'org' | 'account' | 'system' | 'duty' | 'away' | 'face' | 'time' | 'asset' | 'claim' | 'record' | 'task' | 'report' | 'headcount' | 'print' | 'kiosk';
+export type Area = 'people' | 'org' | 'account' | 'system' | 'duty' | 'away' | 'face' | 'time' | 'asset' | 'claim' | 'record' | 'pttt' | 'task' | 'report' | 'headcount' | 'print' | 'kiosk';
 export interface Entry { area: Area; action: string; entity: string; entityId?: string | number; summary: string; before?: Record<string, unknown>; after?: Record<string, unknown>; unitId?: number | null; /** Người thật sự làm khi yêu cầu không qua đăng nhập, ví dụ nhận phòng bằng khuôn mặt. */ by?: { id: number; name: string } }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);

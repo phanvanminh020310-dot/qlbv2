@@ -2,7 +2,7 @@ import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { Outlet, RouterProvider, createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect, useRouterState } from '@tanstack/react-router';
 import { StrictMode, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ActivityQuery, AssetQuery, CatalogName, ClaimQuery, Day, IcdQuery, Month, PeopleQuery, RecordQuery, ReportDayQuery, ReportViewQuery, TaskQuery, TaskReportQuery, VisitQuery, VoucherQuery } from '@qlbs/contracts';
+import { ActivityQuery, AssetQuery, CatalogName, ClaimQuery, Day, IcdQuery, Month, PeopleQuery, PtttQuery, PtttServiceQuery, RecordQuery, ReportDayQuery, ReportViewQuery, TaskQuery, TaskReportQuery, VisitQuery, VoucherQuery } from '@qlbs/contracts';
 import { Shell } from './components/shell.tsx';
 import { Failed, Loading } from './components/ui.tsx';
 import { brandingQuery, meQuery, queryClient } from './lib/api.ts';
@@ -45,6 +45,10 @@ const BatchesPage = lazyRouteComponent(() => import('./pages/claim/batches.tsx')
 const IcdPage = lazyRouteComponent(() => import('./pages/claim/icd.tsx'), 'IcdPage');
 const RecordsPage = lazyRouteComponent(() => import('./pages/record/list.tsx'), 'RecordsPage');
 const FlowsPage = lazyRouteComponent(() => import('./pages/record/flows.tsx'), 'FlowsPage');
+const PtttPage = lazyRouteComponent(() => import('./pages/pttt/list.tsx'), 'PtttPage');
+const PtttTrialPage = lazyRouteComponent(() => import('./pages/pttt/trial.tsx'), 'PtttTrialPage');
+const PtttServicesPage = lazyRouteComponent(() => import('./pages/pttt/services.tsx'), 'PtttServicesPage');
+const PtttRulesPage = lazyRouteComponent(() => import('./pages/pttt/rules.tsx'), 'PtttRulesPage');
 const TasksPage = lazyRouteComponent(() => import('./pages/task/list.tsx'), 'TasksPage');
 const TaskReportPage = lazyRouteComponent(() => import('./pages/task/report.tsx'), 'TaskReportPage');
 const ReportEntryPage = lazyRouteComponent(() => import('./pages/report/entry.tsx'), 'ReportEntryPage');
@@ -95,6 +99,10 @@ const routes = root.addChildren([login, scanFace, shell.addChildren([
   createRoute({ getParentRoute: () => shell, path: '/bhyt/icd', component: guard(IcdPage), validateSearch: (s: Record<string, unknown>): IcdQuery & { mo?: number } => ({ ...IcdQuery.catch(IcdQuery.parse({})).parse(s), ...opened(s) }) }),
   createRoute({ getParentRoute: () => shell, path: '/benh-an', component: guard(RecordsPage), validateSearch: (s: Record<string, unknown>): RecordQuery & { mo?: number } => ({ ...RecordQuery.catch(RecordQuery.parse({})).parse(s), ...opened(s) }) }),
   createRoute({ getParentRoute: () => shell, path: '/benh-an/quy-trinh', component: guard(FlowsPage) }),
+  createRoute({ getParentRoute: () => shell, path: '/pttt', component: guard(PtttPage), validateSearch: (s: Record<string, unknown>): PtttQuery & { mo?: number } => ({ ...PtttQuery.catch(PtttQuery.parse({})).parse(s), ...opened(s) }) }),
+  createRoute({ getParentRoute: () => shell, path: '/pttt/tinh-thu', component: guard(PtttTrialPage) }),
+  createRoute({ getParentRoute: () => shell, path: '/pttt/danh-muc', component: guard(PtttServicesPage), validateSearch: (s: Record<string, unknown>): PtttServiceQuery & { mo?: number } => ({ ...PtttServiceQuery.catch(PtttServiceQuery.parse({})).parse(s), ...opened(s) }) }),
+  createRoute({ getParentRoute: () => shell, path: '/pttt/ty-le', component: guard(PtttRulesPage) }),
   createRoute({ getParentRoute: () => shell, path: '/cong-viec', component: guard(TasksPage), validateSearch: (s: Record<string, unknown>): TaskQuery & { mo?: number } => ({ ...TaskQuery.catch(TaskQuery.parse({})).parse(s), ...opened(s) }) }),
   createRoute({ getParentRoute: () => shell, path: '/bao-cao', component: guard(ReportEntryPage), validateSearch: (s: Record<string, unknown>): ReportDayQuery => ReportDayQuery.parse(s) }),
   createRoute({ getParentRoute: () => shell, path: '/bao-cao/tong-hop', component: guard(ReportViewPage), validateSearch: (s: Record<string, unknown>): Omit<ReportViewQuery, 'as'> => { const { as: _, ...y } = ReportViewQuery.parse(s); return y; } }),

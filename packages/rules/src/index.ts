@@ -16,6 +16,7 @@ export * from './record.ts';
 export * from './doc.ts';
 export * from './task.ts';
 export * from './report.ts';
+export * from './pttt.ts';
 export * from './grid.ts';
 export * from './asset-columns.ts';
 export * from './columns.ts';

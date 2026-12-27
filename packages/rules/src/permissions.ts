@@ -40,6 +40,11 @@ export const PERMISSION_GROUPS = {
     'record.view': { label: 'Xem phiếu của người khác' },
     'record.setup': { label: 'Quy trình và người ký', wholeOnly: true, guarded: true },
   },
+  'Phẫu thuật, thủ thuật': {
+    'pttt.view': { label: 'Xem phiếu PT/TT', hint: 'Phiếu của khoa mình và phiếu khoa mình phối hợp' },
+    'pttt.entry': { label: 'Lập, hoàn tất, mở lại phiếu PT/TT' },
+    'pttt.setup': { label: 'Danh mục kỹ thuật, giá, tỷ lệ chia', wholeOnly: true },
+  },
   'Công việc': {
     'task.assign': { label: 'Giao việc, theo dõi việc của đơn vị' },
   },
@@ -102,4 +107,6 @@ export const DEFAULT_ROLES: RoleDef[] = [
   { code: 'TAI_CHINH', name: 'Tài chính', description: 'Phần thanh toán của hồ sơ bệnh án, xem báo cáo', scope: 'ALL', permissions: ['record.view', 'report.view'] },
   { code: 'KE_TOAN_TAI_SAN', name: 'Kế toán tài sản', description: 'Nguyên giá, hao mòn, xem sổ tài sản', scope: 'ALL', permissions: ['asset.view', 'asset.finance'] },
   { code: 'TAI_SAN', name: 'Quản lý tài sản', description: 'Sổ tài sản, chứng từ, kiểm kê, bảo dưỡng', scope: 'ALL', permissions: ['asset.view', 'asset.edit', 'asset.approve', 'asset.count', 'asset.setup'] },
+  { code: 'PTTT_KHOA', name: 'Phiếu PT/TT của khoa', description: 'Lập và hoàn tất phiếu phẫu thuật, thủ thuật của khoa', scope: 'HOME', permissions: ['pttt.view', 'pttt.entry'] },
+  { code: 'PTTT_KHTH', name: 'Quản lý PT/TT', description: 'Xem phiếu toàn viện; danh mục kỹ thuật, giá, tỷ lệ chia', scope: 'ALL', permissions: ['pttt.view', 'pttt.setup'] },
 ];
