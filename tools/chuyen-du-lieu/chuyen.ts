@@ -10,7 +10,7 @@ import { BO_SUNG, BUOC, KHOA_VAN_HANH, type Buoc } from './nguon.ts';
 import { chuyenQuyen, type SoQuyen } from './quyen.ts';
 
 export interface Khach { query(sql: string, params?: unknown[]): Promise<{ rows: Record<string, unknown>[] }> }
-export interface KetQua { bang: { bang: string; cu: number; moi: number; khop: boolean }[]; giao: number; soQuyen: SoQuyen[]; khuonMat: { cu: number; moi: number; kemNhat: number } }
+export interface KetQua { bang: { bang: string; cu: number; moi: number; khop: boolean }[]; giao: number; soQuyen: SoQuyen[]; /** Bác sĩ có quyền xếp lịch khoa ở bản cũ nhưng không phải thư ký khoa. */ thoiXepLich: string[]; khuonMat: { cu: number; moi: number; kemNhat: number } }
 export interface TuyChon { ketCu: Buffer; ket: FaceVault; ghiDe?: boolean; docTep?: DocTep }
 /** Đọc nội dung một tệp đính kèm của bản cũ theo đường dẫn ghi trong cơ sở dữ liệu cũ. */
 export type DocTep = (duongDan: string) => Promise<Buffer>
@@ -68,7 +68,7 @@ export const chuyen = (cu: Khach, moi: Khach, opt: TuyChon): Promise<KetQua> => 
   for (const b of BUOC) bang.push(await chep(cu, moi, b)); bang.push(await chepTep(moi, opt.docTep)); phaiKhop(bang);
   for (const [i, r] of DEFAULT_ROLES.entries()) await moi.query('insert into roles (code, name, description, scope, permissions, builtin, sort_order) values ($1, $2, $3, $4, $5::text[], true, $6)', [r.code, r.name, r.description, r.scope, `{${r.permissions.join(',')}}`, (i + 1) * 10]);
   const quyen = await chuyenQuyen(cu, moi), khuonMat = await chuyenKhuonMat(cu, moi, opt.ketCu, opt.ket);
-  return { bang, giao: quyen.giao, soQuyen: quyen.so, khuonMat };
+  return { bang, giao: quyen.giao, soQuyen: quyen.so, thoiXepLich: quyen.thoiXepLich, khuonMat };
 });
 
 /** Thêm dữ liệu của một phân hệ mới viết xong; mọi thứ đang có trong bản mới giữ nguyên. */

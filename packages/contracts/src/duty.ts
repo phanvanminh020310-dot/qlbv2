@@ -22,7 +22,7 @@ export const DutyBoard = z.object({
   posts: z.array(DutyPostItem), people: z.array(DutyPerson), closed: z.array(ClosedDay), limits: DutyLimits,
   /** Ca sát trước và sau tuần này, để kiểm khoảng nghỉ. */
   near: z.array(z.object({ personId: z.number(), day: z.string(), roomId: z.number(), shiftId: z.number() })),
-  waiting: z.number(), canArrange: z.boolean(), canRun: z.boolean(), canSelf: z.boolean(),
+  canArrange: z.boolean(), canRun: z.boolean(),
   weeks: z.array(z.object({ id: z.number(), startDay: z.string(), state: WeekState })),
 });
 export const NewWeekInput = z.object({ startDay: Day, copyFrom: id.nullable(), withPeople: z.boolean() });
@@ -36,17 +36,19 @@ const Slot = z.object({ postId: id, personId: id });
 export const DutyEdit = z.object({ remove: z.array(Slot).max(50), add: z.array(Slot).max(50), reason: text(500).default(''), anyway: z.boolean().default(false) }).refine((v) => v.remove.length + v.add.length > 0, 'Chưa có thay đổi nào');
 export const DutyEdited = z.object({ message: z.string(), warnings: z.array(z.string()) });
 
-export const ChangeKind = z.enum(['REPLACE', 'GIVE', 'SWAP']);
-export const ChangeInput = z.object({ kind: ChangeKind, postId: id, outId: id, inId: id.nullable(), otherPostId: id.nullable(), urgent: z.boolean(), reason: need('lý do', 500) });
-export const ChangeAnswer = z.object({ action: z.enum(['accept', 'decline', 'approve', 'reject', 'cancel']), inId: id.nullable().optional(), answer: text(500).default(''), anyway: z.boolean().default(false) });
-export const Doctor = z.object({ id: z.number(), name: z.string(), unit: z.string() });
-export type Doctor = z.infer<typeof Doctor>;
+/** Lịch đã chốt thì khoa chọn người thay (`inId`) rồi gửi duyệt. Bác sĩ nhờ đổi ca của mình thì để trống, khoa sẽ chọn. */
+export const ChangeInput = z.object({ postId: id, outId: id, inId: id.nullable(), urgent: z.boolean(), reason: need('lý do', 500) });
+/** `assign` khoa chọn người thay · `approve` điều hành duyệt. */
+export const ChangeAnswer = z.object({ action: z.enum(['assign', 'approve', 'reject', 'cancel']), inId: id.nullable().optional(), answer: text(500).default(''), anyway: z.boolean().default(false) });
+/** Một người có thể vào thay. `near`: cùng khoa với người được thay; `shifts`: số ca đang có trong tuần đó. */
+export const StandIn = z.object({ id: z.number(), name: z.string(), unit: z.string(), near: z.boolean(), state: z.enum(['ok', 'warn', 'stop']), note: z.string(), shifts: z.number() });
+export type StandIn = z.infer<typeof StandIn>;
 export const SlotRef = z.object({ postId: z.number(), day: z.string(), room: z.string(), shift: z.string() });
-export const ChangeItem = z.object({ id: z.number(), kind: ChangeKind, state: z.enum(['PEER', 'REVIEW', 'DONE', 'REJECTED', 'CANCELLED']), slot: SlotRef, other: SlotRef.nullable(), asker: z.string(), outId: z.number(), out: z.string(), inId: z.number().nullable(), in: z.string(), urgent: z.boolean(), reason: z.string(), answer: z.string(), at: z.string(), decidedAt: z.string().nullable(), decidedBy: z.string(), can: z.array(z.enum(['accept', 'decline', 'approve', 'reject', 'cancel'])) });
+export const ChangeItem = z.object({ id: z.number(), /** GIVE, SWAP là yêu cầu cũ, chỉ để xem lại. */ kind: z.enum(['REPLACE', 'GIVE', 'SWAP']), state: z.enum(['UNIT', 'REVIEW', 'DONE', 'REJECTED', 'CANCELLED']), slot: SlotRef, other: SlotRef.nullable(), asker: z.string(), /** Người của khoa đã chọn người thay, nếu khác người gửi. */ picker: z.string(), outId: z.number(), out: z.string(), inId: z.number().nullable(), in: z.string(), urgent: z.boolean(), reason: z.string(), answer: z.string(), at: z.string(), decidedAt: z.string().nullable(), decidedBy: z.string(), can: z.array(z.enum(['assign', 'approve', 'reject', 'cancel'])), /** Đang chờ chính người xem xử lý. */ turn: z.boolean() });
 export const ChangeQuery = z.object({ show: z.enum(['open', 'done']).default('open'), page });
 export const ChangePage = paged(ChangeItem);
 export const DutyLogItem = z.object({ id: z.number(), at: z.string(), who: z.string(), action: z.string(), summary: z.string(), reason: z.string() });
-export const MyDuty = z.object({ postId: z.number(), day: z.string(), room: z.string(), roomName: z.string(), shift: z.string(), start: z.string(), end: z.string(), location: z.string(), state: WeekState, locked: z.boolean(), self: z.boolean(), waiting: z.boolean() });
+export const MyDuty = z.object({ postId: z.number(), day: z.string(), room: z.string(), roomName: z.string(), shift: z.string(), start: z.string(), end: z.string(), location: z.string(), state: WeekState, locked: z.boolean(), waiting: z.boolean() });
 export const LiveRoom = z.object({ roomId: z.number(), room: z.string(), name: z.string(), shift: z.string(), start: z.string(), end: z.string(), need: z.number(), people: z.array(z.object({ id: z.number(), name: z.string(), unit: z.string(), away: z.boolean(), arrivedAt: z.string().nullable(), byPin: z.boolean() })) });
 
 export const StudyInput = z.object({ personIds: z.array(id).min(1, 'Chọn người').max(100), fromDay: Day, toDay: Day, part: AwayPart, weekdays: z.array(z.number().int().min(1).max(7)).max(7), note: text(300), updatedAt: seen }).refine((v) => v.fromDay <= v.toDay, { path: ['toDay'], message: 'Ngày cuối phải từ ngày đầu trở đi' });

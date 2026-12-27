@@ -1,7 +1,7 @@
-/** Đọc và sửa lịch khám. Mọi đường sửa (xếp tay, tự nhận, đổi ca) đều đi qua `applyEdit`. */
+/** Đọc và sửa lịch khám. Mọi đường sửa (xếp tay, đổi bác sĩ) đều đi qua `applyEdit`. */
 import { and, eq, gte, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import type { Me } from '@qlbs/contracts';
-import { addDays, blocked, checkDuty, dm, isLocked, monday, shiftSpan, type Away, type DutyLimits, type DutyPost } from '@qlbs/rules';
+import { addDays, blocked, checkDuty, dm, isLocked, monday, shiftSpan, type Away, type DutyLimits, type DutyPost, type DutyProblem } from '@qlbs/rules';
 import type { Db } from '../db/client.ts';
 import * as t from '../db/schema/index.ts';
 import type { DutySource } from '../db/schema/duty.ts';
@@ -65,27 +65,33 @@ export async function lockWeek(tx: Tx, id: number): Promise<Week> {
   return w;
 }
 
+/** Kiểm nhiều người cho cùng một ca trong một lượt đọc. Mốc chốt và ca đã qua do bên gọi quyết định vì còn tuỳ quyền. */
+export async function checkMany(db: Read, limits: DutyLimits, post: FullPost, list: FullPerson[]): Promise<Map<number, { problems: DutyProblem[]; shifts: number }>> {
+  const from = addDays(monday(post.day), -1), ids = list.map((x) => x.id), duties = await dutiesOf(db, ids, from, addDays(from, 8)), aways = await awaysOf(db, ids, post.day, addDays(post.day, 1)), now = Math.min(Date.now(), post.start - 1);
+  return new Map(list.map((person) => {
+    const others = duties.get(person.id)!;
+    return [person.id, { problems: checkDuty({ post, person, limits, aways: aways.get(person.id)!, others, already: others.some((d) => d.id === post.id), now }), shifts: new Set(others.filter((d) => d.weekId === post.weekId).map((d) => `${d.day}|${d.shiftId}`)).size }];
+  }));
+}
+
 export interface Slot { postId: number; personId: number }
-export interface EditPlan { remove: Slot[]; add: Slot[]; source: DutySource; note?: string; by: number; /** Bỏ qua các lý do chặn, trừ việc đã có sẵn trong ô. */ anyway?: boolean; /** Tính cả chỗ trống: dùng khi tự nhận ca. */ capacity?: boolean; keepChange?: number }
+export interface EditPlan { remove: Slot[]; add: Slot[]; source: DutySource; note?: string; by: number; /** Bỏ qua các lý do chặn, trừ việc đã có sẵn trong ô. */ anyway?: boolean; keepChange?: number }
 export interface EditResult { out: { post: FullPost; person: FullPerson }[]; in: { post: FullPost; person: FullPerson }[]; warnings: string[]; forced: string[] }
 /** Bên gọi đã khoá tuần, đã kiểm tra quyền và mốc chốt. Bỏ trước rồi thêm, từng người kiểm tra với lịch vừa sửa xong. */
 export async function applyEdit(tx: Tx, limits: DutyLimits, plan: EditPlan): Promise<EditResult> {
   const posts = await postsById(tx, [...new Set([...plan.remove, ...plan.add].map((x) => x.postId))]), who = new Map((await peopleBy(tx, [...new Set([...plan.remove, ...plan.add].map((x) => x.personId))])).map((p) => [p.id, p]));
   const get = (s: Slot) => { const post = posts.get(s.postId), person = who.get(s.personId); if (!post || !person) throw new AppError(409, 'Lịch vừa có người sửa. Hãy xem lại rồi làm tiếp.'); return { post, person }; };
-  const res: EditResult = { out: [], in: [], warnings: [], forced: [] }, now = Date.now();
+  const res: EditResult = { out: [], in: [], warnings: [], forced: [] };
   for (const s of plan.remove) {
     const x = get(s), gone = await tx.delete(dutyAssignments).where(and(eq(dutyAssignments.postId, s.postId), eq(dutyAssignments.personId, s.personId))).returning({ id: dutyAssignments.id });
     if (!gone.length) throw new AppError(409, `${x.person.name} không còn ở ${slotText(x.post)}. Lịch vừa có người sửa.`);
     res.out.push(x);
     await tx.update(dutyChanges).set({ state: 'CANCELLED', answer: 'Lịch đã đổi nên yêu cầu không còn hiệu lực', updatedAt: new Date() })
-      .where(and(inArray(dutyChanges.state, ['PEER', 'REVIEW']), or(and(eq(dutyChanges.postId, s.postId), eq(dutyChanges.outId, s.personId)), and(eq(dutyChanges.otherPostId, s.postId), eq(dutyChanges.inId, s.personId))), sql`${dutyChanges.id} <> ${plan.keepChange ?? 0}`));
+      .where(and(inArray(dutyChanges.state, ['UNIT', 'REVIEW']), or(and(eq(dutyChanges.postId, s.postId), eq(dutyChanges.outId, s.personId)), and(eq(dutyChanges.otherPostId, s.postId), eq(dutyChanges.inId, s.personId))), sql`${dutyChanges.id} <> ${plan.keepChange ?? 0}`));
   }
   const adds = plan.add.map((s) => ({ s, ...get(s) })).sort((a, b) => a.post.start - b.post.start || a.post.id - b.post.id);
   for (const { s, post, person } of adds) {
-    const from = addDays(monday(post.day), -1), to = addDays(from, 8), others = (await dutiesOf(tx, [person.id], from, to)).get(person.id)!, aways = (await awaysOf(tx, [person.id], post.day, addDays(post.day, 1))).get(person.id)!;
-    const filled = plan.capacity ? (await tx.select({ id: dutyAssignments.id }).from(dutyAssignments).where(eq(dutyAssignments.postId, post.id))).length : undefined;
-    // Mốc chốt và ca đã qua do bên gọi quyết định vì còn tuỳ quyền.
-    const list = checkDuty({ post, person, limits, aways, others, already: others.some((d) => d.id === post.id), now: Math.min(now, post.start - 1), ...(filled === undefined ? {} : { filled }) }), stop = blocked(list);
+    const list = (await checkMany(tx, limits, post, [person])).get(person.id)!.problems, stop = blocked(list);
     const text = (p: { text: string }) => `${person.name}, ${slotText(post)}: ${p.text.charAt(0).toLowerCase()}${p.text.slice(1)}`;
     if (stop.length && (!plan.anyway || stop.some((p) => p.code === 'ALREADY'))) throw new AppError(409, `${text(stop[0]!)}.`, { [stop.some((p) => p.code === 'ALREADY') ? 'already' : 'rule']: stop.map((p) => p.text).join('; ') });
     res.forced.push(...stop.map(text)); res.warnings.push(...list.filter((p) => !p.block).map(text));

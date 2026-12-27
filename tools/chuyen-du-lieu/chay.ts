@@ -25,6 +25,7 @@ try {
   inBang(kq.bang);
   console.log(`Khuôn mặt: ${kq.khuonMat.moi}/${kq.khuonMat.cu}, đọc lại giống bản gốc ít nhất ${kq.khuonMat.kemNhat.toFixed(8)}`);
   console.log(`Quyền: ${kq.giao} lần giao. Thiếu việc: ${kq.soQuyen.filter((s) => s.thieu.length).length} người; nên xem lại phạm vi: ${kq.soQuyen.filter((s) => s.rong.length).length} người; thêm việc: ${kq.soQuyen.filter((s) => s.them.length).length} người.`);
+  if (kq.thoiXepLich.length) console.log(`Không mang quyền xếp lịch của ${kq.thoiXepLich.length} bác sĩ không phải thư ký khoa. Cần giữ ai thì giao lại vai trò Xếp lịch khám ở trang Nhân sự.`);
   const i = tham.indexOf('--bao-cao'); if (i >= 0 && tham[i + 1]) writeFileSync(tham[i + 1]!, JSON.stringify(kq.soQuyen, null, 1));
   }
 } finally { await cu.end(); await moi.end(); }

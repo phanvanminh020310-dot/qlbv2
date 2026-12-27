@@ -36,7 +36,7 @@ Khoá chính số nguyên; bảng ghi liên tục dùng bigint. Người giữ m
 
 - **Dùng chung:** `units` đơn vị dạng cây · `catalog_items` danh mục chung · `calendar_days` ngày lễ, nghỉ, làm bù, phòng khám đóng · `activities` dòng thời gian mọi phân hệ · `files`, `file_data` tệp · `comments` trao đổi · `notices` thông báo · `settings` cấu hình · `doc_templates` mẫu văn bản
 - **Người và quyền:** `people` hồ sơ · `person_units` khoa theo từng thời gian · `person_positions` · `accounts` (một người tối đa một) · `sessions` · `sign_ins` · `roles` · `grants` giao vai trò hoặc quyền lẻ kèm phạm vi, hạn, lý do · `faces` ảnh và đặc trưng khuôn mặt, mã hoá
-- **Lịch khám:** `clinic_rooms` · `duty_shifts` · `duty_weeks` · `duty_posts` phòng, ngày, ca đang mở · `duty_assignments` · `duty_changes` nhường, đổi, thay
+- **Lịch khám:** `clinic_rooms` · `duty_shifts` · `duty_weeks` · `duty_posts` phòng, ngày, ca đang mở · `duty_assignments` · `duty_changes` khoa chọn người thay, điều hành duyệt
 - **Nhận phòng khám:** `room_visits` lượt nhận phòng · `kiosk_terminals` máy đã kết nối · `kiosk_unlocks` lần mở máy đang có hiệu lực, ai mở, lý do
 - **Lịch học:** `absences` loại `STUDY`; các loại khác chỉ còn dữ liệu cũ, giữ chỗ cho trang báo vắng sau này
 - **Chấm công:** `time_codes` ký hiệu · `time_marks` ngày công · `time_notes` · `time_columns` cột và công thức · `time_values` ô nhập tay · `time_checks` kiểm tra số liệu · `time_months` nộp, khoá tháng kèm bản chụp số liệu
@@ -93,7 +93,7 @@ Phạm vi (khoa mình, một số khoa, toàn viện) chọn lúc giao và chỉ
 | Kế hoạch tổng hợp | Lập tuần khám, công bố, chốt; tổng hợp báo cáo, quân số | KHTB, DIEU_PHOI_TRUC, DIEU_PHOI_NHAP_BAO_CAO |
 | Trưởng khoa | Xem mọi việc của khoa, giao việc, kiểm kê | TRUONG_KHOA, QUAN_LY_CONG_VIEC |
 | Thư ký khoa | Chấm công, lịch học, báo cáo tuần, quân số | NHAP_CHAM_CONG, DIEU_PHOI_CHAM_CONG, NHAP_BAO_CAO |
-| Xếp lịch khám | Xếp người, khai lịch học và vắng | NGUOI_XEP_LICH_TRUC_KHOA, DANG_KY_LICH_HOC |
+| Xếp lịch khám | Xếp người, khai lịch học và vắng | NGUOI_XEP_LICH_TRUC_KHOA (chỉ người đồng thời là thư ký khoa), DANG_KY_LICH_HOC |
 | Bảo hiểm y tế | Đợt giám định, giao lỗi, đối chiếu, ICD-10 | BHYT, BAO_HIEM |
 | Tài chính | Xem phiếu sửa hồ sơ; ký khi được giao | TAI_CHINH |
 | Kế toán tài sản | Nguyên giá, hao mòn | KE_TOAN_TAI_SAN |
@@ -138,7 +138,7 @@ Hướng thiết kế: **bảng trực của bệnh viện**. Lưới ngày và 
 | Khu | Mở ra thấy gì | Thao tác chính |
 |---|---|---|
 | Hôm nay | Việc đang chờ mình, ca hôm nay, ai vắng trong khoa | Bấm một việc là vào đúng chỗ làm |
-| Lịch khám | Lưới phòng × ngày của tuần; ô thiếu người nổi lên | Bấm ô, gõ tên, Enter; kéo để đổi; chép tuần trước |
+| Lịch khám | Lưới phòng × ngày của tuần; ô thiếu người nổi lên | Bấm ô, gõ tên, Enter; kéo để đổi; chép tuần trước. Bác sĩ không tự đăng ký; lịch đã chốt thì thư ký khoa chọn người thay, điều hành duyệt |
 | Máy phòng khám | Phòng nào đã có bác sĩ nhận, máy nào đang khoá | Mở một phòng hoặc mở khẩn cấp, có lý do |
 | Lịch học | Lưới người × ngày của khoa | Chọn khoảng ngày, buổi, thứ trong tuần |
 | Chấm công | Lưới người × ngày của tháng | Gõ ký hiệu thẳng vào ô, dán từ Excel, điền nhanh cả hàng |

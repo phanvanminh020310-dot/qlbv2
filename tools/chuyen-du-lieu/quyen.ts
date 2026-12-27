@@ -16,6 +16,8 @@ export const DOI_VAI_TRO: Record<string, Giao[]> = {
   // Ai cũng có sẵn, hoặc có theo chức danh bác sĩ.
   NHAP_LIEU: [], NHAN_VIEN_TRUC: [], BHYT_BS: [],
 };
+/** Bản cũ giao việc xếp lịch của khoa cho hầu hết bác sĩ. Bệnh viện chốt chỉ thư ký khoa giữ việc này, nên ai không có vai trò thư ký thì không mang sang. */
+const XEP_LICH_CU = 'NGUOI_XEP_LICH_TRUC_KHOA', THU_KY_CU = ['NHAP_CHAM_CONG_TRUC_KHOA', 'NHAP_BAO_CAO'];
 /** Quyền cũ tương ứng với việc nào ở bản mới. Quyền không nêu là việc ai cũng làm được, việc nằm trong quy trình ký, hoặc chức năng đã bỏ. */
 export const DOI_QUYEN: Record<string, Permission> = {
   'duty.manage': 'duty.arrange', 'duty.swap.approve': 'duty.arrange', 'duty.manage-all': 'duty.run', 'duty.period.manage': 'duty.run', 'duty.catalog.manage': 'duty.run', 'duty.exception.resolve': 'duty.run', 'staff-learning.register': 'away.edit',
@@ -30,7 +32,7 @@ export const DOI_QUYEN: Record<string, Permission> = {
 export interface SoQuyen { nguoi: number; ten: string; thieu: string[]; rong: string[]; them: string[] }
 const noi = (r: Reach) => (r === 'ALL' ? 'toàn viện' : r.length ? `${r.length} khoa` : 'của mình');
 
-export async function chuyenQuyen(cu: Khach, moi: Khach): Promise<{ giao: number; so: SoQuyen[] }> {
+export async function chuyenQuyen(cu: Khach, moi: Khach): Promise<{ giao: number; so: SoQuyen[]; thoiXepLich: string[] }> {
   const q = async <T>(k: Khach, sql: string) => (await k.query(sql)).rows as T[];
   const rieng = await q<{ n: number }>(cu, 'select ((select count(*) from user_permission_overrides) + (select count(*) from user_scope_overrides))::int as n');
   if (rieng[0]!.n) throw new Error('Bản cũ có quyền hoặc phạm vi đặt riêng cho từng người; cần thêm cách chuyển trước khi chạy');
@@ -38,9 +40,10 @@ export async function chuyenQuyen(cu: Khach, moi: Khach): Promise<{ giao: number
   const vai = await q<{ id: number; ma: string; pv: string; q: string[] | null }>(cu, `select ur.user_id as id, r.code as ma, r.data_scope as pv, (select json_agg(p.code) from role_permissions rp join permissions p on p.id = rp.permission_id where rp.role_id = r.id) as q from user_roles ur join roles r on r.id = ur.role_id where r.active order by r.id`);
   const themKhoa = await q<{ id: number; k: number }>(cu, 'select user_id as id, department_id as k from user_department_scopes');
   const vaiMoi = new Map((await q<{ id: number; code: string }>(moi, 'select id, code from roles')).map((r) => [r.code, r.id])), quyenCua = new Map(DEFAULT_ROLES.map((r) => [r.code, r.permissions as string[]]));
-  const so: SoQuyen[] = []; let giao = 0;
+  const so: SoQuyen[] = [], thoiXepLich: string[] = []; let giao = 0;
   for (const p of nguoi) {
-    const cua = vai.filter((v) => v.id === p.id), khoa = [...new Set([...(p.khoa ? [p.khoa] : []), ...themKhoa.filter((x) => x.id === p.id).map((x) => x.k)])].sort((a, b) => a - b), nhieu = khoa.length > (p.khoa ? 1 : 0), moiGiao = new Map<string, Giao>();
+    const het = vai.filter((v) => v.id === p.id), cua = het.some((v) => THU_KY_CU.includes(v.ma)) ? het : het.filter((v) => v.ma !== XEP_LICH_CU); if (cua.length < het.length) thoiXepLich.push(p.ten);
+    const khoa = [...new Set([...(p.khoa ? [p.khoa] : []), ...themKhoa.filter((x) => x.id === p.id).map((x) => x.k)])].sort((a, b) => a - b), nhieu = khoa.length > (p.khoa ? 1 : 0), moiGiao = new Map<string, Giao>();
     for (const v of cua) {
       const g = DOI_VAI_TRO[v.ma]; if (!g) throw new Error(`Chưa biết đổi vai trò cũ ${v.ma} thành gì`);
       for (const x of v.ma === 'BHYT_BS' && !p.bs ? le('SELF', 'Đang sửa lỗi BHYT của mình ở bản cũ, không có chức danh bác sĩ', 'claim.fix') : g) { const k = x.vaiTro ?? x.quyen!, cu0 = moiGiao.get(k); if (!cu0 || x.phamVi === 'ALL') moiGiao.set(k, x); }
@@ -67,5 +70,5 @@ export async function chuyenQuyen(cu: Khach, moi: Khach): Promise<{ giao: number
     for (const [m, r] of Object.entries(co) as [Permission, Reach][]) if (!truoc.has(m)) them.push(`${PERMISSIONS[m].label} (${noi(r)})`);
     if (thieu.length || rong.length || them.length) so.push({ nguoi: p.id, ten: p.ten, thieu, rong, them });
   }
-  return { giao, so };
+  return { giao, so, thoiXepLich };
 }

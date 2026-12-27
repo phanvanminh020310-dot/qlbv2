@@ -1,6 +1,6 @@
 /** Lịch khám theo tuần: xem, lập tuần, mở phòng, xếp người, công bố, chốt. */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import { and, asc, count, desc, eq, gte, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { CellsInput, Day, DutyEdit, NewWeekInput, PostInput, WeekAction, WeekInput, type DutyBoard, type DutyLogItem, type LiveRoom, type MyDuty, type WeekItem } from '@qlbs/contracts';
 import { addDays, blocked, checkDuty, daysBetween, defaultLockAt, dm, dmyy, isLocked, monday, shiftSpan, today, weekNo } from '@qlbs/rules';
@@ -59,10 +59,7 @@ export function registerDutyWeeks(app: FastifyInstance, db: Db, conf: Settings) 
     const aways = can.arrange ? await awaysOf(db, staffIds, start, addDays(end, 1)) : new Map();
     const near = can.arrange && seen ? await db.select({ personId: a.personId, day: p.day, roomId: p.roomId, shiftId: p.shiftId }).from(a).innerJoin(p, eq(p.id, a.postId)).where(inArray(p.day, [addDays(start, -1), addDays(end, 1)])) : [];
     const usedR = new Set([...posts.map((x) => x.roomId), ...near.map((x) => x.roomId)]), usedS = new Set([...posts.map((x) => x.shiftId), ...near.map((x) => x.shiftId)]);
-    const [wait] = await db.select({ n: count() }).from(dutyChanges).where(or(and(eq(dutyChanges.state, 'PEER'), eq(dutyChanges.inId, me.id)), can.run ? eq(dutyChanges.state, 'REVIEW') : undefined));
-    const self = staff.find((x) => x.id === me.id) ?? (await peopleBy(db, [me.id]))[0];
-    return { startDay: start, week: item[0] ?? null, today: today(), weeks: all, closed, limits, near, waiting: wait!.n, canArrange: can.arrange, canRun: can.run,
-      canSelf: !!seen && !!self?.doctor && seen.state === 'OPEN' && !isLocked(seen) && await conf.get<boolean>('duty.selfRegister'),
+    return { startDay: start, week: item[0] ?? null, today: today(), weeks: all, closed, limits, near, canArrange: can.arrange, canRun: can.run,
       rooms: rooms.filter((x) => usedR.has(x.id) || (can.run && x.active)).map((x) => ({ id: x.id, code: x.code, name: x.name, unitId: x.unitId, location: x.location })),
       shifts: shifts.filter((x) => usedS.has(x.id) || x.active).map((x) => ({ id: x.id, code: x.code, name: x.name, startTime: x.startTime, endTime: x.endTime, span: x.span, night: x.night, sortOrder: x.sortOrder, active: x.active })),
       posts: posts.map((x) => ({ id: x.id, day: x.day, roomId: x.roomId, shiftId: x.shiftId, need: x.need, note: x.note, who: (inPost.get(x.id) ?? []).map((y) => ({ id: y.id, source: y.source, note: can.arrange ? y.note : '' })) })),
@@ -201,26 +198,12 @@ export function registerDutyWeeks(app: FastifyInstance, db: Db, conf: Settings) 
     return { message: text.length < 120 ? `Đã ${text}` : r.in.length ? (r.out.length ? 'Đã đổi lịch' : 'Đã xếp vào lịch') : 'Đã bỏ khỏi lịch', warnings: [...r.forced, ...r.warnings] };
   });
 
-  /** Bác sĩ tự nhận ca trống, tự bỏ ca mình đã nhận. */
-  app.post('/api/duty/posts/:id/self', async (req) => {
-    const id = idOf(req), { me } = sessionOf(req), { on } = parse(z.object({ on: z.boolean() }), req.body), allow = await conf.get<boolean>('duty.selfRegister'), limits = await limitsOf(conf);
-    await db.transaction(async (tx) => {
-      const q0 = (await postsById(tx, [id])).get(id); if (!q0) throw new AppError(404, 'Ô này không còn nữa'); const x = await lockWeek(tx, q0.weekId);
-      if (x.state === 'DRAFT') throw new AppError(409, 'Lịch này chưa công bố'); if (isLocked(x)) throw new AppError(409, 'Lịch đã chốt. Hãy gửi yêu cầu đổi lịch.'); if (q0.start <= Date.now()) throw new AppError(409, 'Ca này đã bắt đầu hoặc đã qua');
-      if (on && !allow) throw new AppError(403, 'Bệnh viện chưa cho tự nhận ca. Hãy nhờ người xếp lịch của khoa.');
-      if (!on) { const [mine] = await tx.select().from(a).where(and(eq(a.postId, id), eq(a.personId, me.id))); if (mine && mine.source !== 'SELF') throw new AppError(409, 'Ca này do người xếp lịch xếp. Hãy gửi yêu cầu đổi lịch.'); }
-      const s = [{ postId: id, personId: me.id }], res = await applyEdit(tx, limits, { remove: on ? [] : s, add: on ? s : [], source: 'SELF', by: me.id, capacity: true });
-      await record(tx, req, { area: 'duty', action: on ? 'SELF_ASSIGN' : 'SELF_UNASSIGN', entity: 'duty_week', entityId: x.id, summary: `${me.fullName} tự ${on ? 'nhận' : 'bỏ'} ${slotText((res.in[0] ?? res.out[0])!.post)}`, unitId: res.in[0]?.person.unitId });
-    });
-    return { message: on ? 'Đã nhận ca' : 'Đã bỏ ca' };
-  });
-
   app.get('/api/duty/mine', async (req): Promise<MyDuty[]> => {
     const { me } = sessionOf(req), q = parse(z.object({ from: Day.optional(), to: Day.optional() }), req.query), from = q.from ?? today(), to = q.to ?? addDays(from, 42);
     const rows = (await dutiesOf(db, [me.id], from, to)).get(me.id)!, ids = [...new Set(rows.map((r) => r.weekId))]; if (!rows.length) return [];
-    const weeks = new Map((await db.select().from(w).where(inArray(w.id, ids))).map((x) => [x.id, x])), self = new Set((await db.select({ id: a.postId }).from(a).where(and(eq(a.personId, me.id), eq(a.source, 'SELF'), inArray(a.postId, rows.map((r) => r.id))))).map((x) => x.id));
-    const wait = new Set((await db.select({ id: dutyChanges.postId }).from(dutyChanges).where(and(eq(dutyChanges.outId, me.id), inArray(dutyChanges.state, ['PEER', 'REVIEW'])))).map((x) => x.id));
-    return rows.filter((r) => weeks.get(r.weekId)!.state !== 'DRAFT').sort((x, y) => x.start - y.start).map((r) => ({ postId: r.id, day: r.day, room: r.roomCode, roomName: r.roomName, shift: r.shiftName, start: r.startTime, end: r.endTime, location: r.location, state: weeks.get(r.weekId)!.state, locked: isLocked(weeks.get(r.weekId)!), self: self.has(r.id), waiting: wait.has(r.id) }));
+    const weeks = new Map((await db.select().from(w).where(inArray(w.id, ids))).map((x) => [x.id, x]));
+    const wait = new Set((await db.select({ id: dutyChanges.postId }).from(dutyChanges).where(and(eq(dutyChanges.outId, me.id), inArray(dutyChanges.state, ['UNIT', 'REVIEW'])))).map((x) => x.id));
+    return rows.filter((r) => weeks.get(r.weekId)!.state !== 'DRAFT').sort((x, y) => x.start - y.start).map((r) => ({ postId: r.id, day: r.day, room: r.roomCode, roomName: r.roomName, shift: r.shiftName, start: r.startTime, end: r.endTime, location: r.location, state: weeks.get(r.weekId)!.state, locked: isLocked(weeks.get(r.weekId)!), waiting: wait.has(r.id) }));
   });
   app.get('/api/duty/weeks/:id/log', { preHandler: need('duty.arrange', 'duty.run') }, async (req): Promise<DutyLogItem[]> => (await db.select().from(activities).where(and(eq(activities.entity, 'duty_week'), eq(activities.entityId, String(idOf(req))))).orderBy(desc(activities.at), desc(activities.id)).limit(300)).map((x) => { const [summary, reason = ''] = x.summary.split('. Lý do: '); return { id: x.id, at: x.at.toISOString(), who: x.actorName, action: x.action, summary: summary!, reason }; }));
 

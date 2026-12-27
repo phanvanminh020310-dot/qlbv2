@@ -16,8 +16,6 @@ export const DEFS: Def[] = [
   def('Bệnh viện', 'hospital.parentName', 'text', 'Cơ quan cấp trên', 'CỤC HẬU CẦN - KỸ THUẬT QĐ34', { max: 200, hint: 'Dòng đầu trên bản in' }),
   def('Bệnh viện', 'hospital.place', 'text', 'Địa danh', 'Thành phố Hồ Chí Minh', { max: 100, hint: 'Đứng trước ngày tháng trên bản in' }),
   def('Bệnh viện', 'hospital.director', 'text', 'Thủ trưởng đơn vị', '', { max: 100, hint: 'Tên ký trên biên bản khi chưa có người duyệt' }),
-  def('Lịch khám', 'duty.selfRegister', 'boolean', 'Bác sĩ tự nhận ca còn trống', true, { hint: 'Sau khi công bố và trước khi chốt' }),
-  def('Lịch khám', 'duty.changeReview', 'boolean', 'Nhường ca, đổi ca phải được duyệt', true, { hint: 'Tắt thì người kia đồng ý là xong' }),
   def('Lịch khám', 'duty.fullBeforeOpen', 'boolean', 'Nhắc khi công bố lịch còn chỗ trống', true),
   def('Lịch khám', 'duty.otherUnit', 'choice', 'Bác sĩ khác khoa với phòng', 'WARN', { options: [{ value: 'ALLOW', label: 'Cho xếp' }, { value: 'WARN', label: 'Cho xếp, có nhắc' }, { value: 'BLOCK', label: 'Không cho xếp' }] }),
   def('Lịch khám', 'duty.perDay', 'number', 'Số ca nhiều nhất một ngày', 0, { min: 0, max: 10, hint: '0 là không giới hạn' }),

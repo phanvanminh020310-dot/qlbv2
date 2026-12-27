@@ -38,6 +38,12 @@ describe('lập và ký', () => {
   it('kiểm tra ngày và người đề nghị', async () => { expect((await x.call(doc, 'POST', '/records', form({ visitCode: 'K9', outOn: '2026-11-01' }))).body.fields.outOn).toBeTruthy(); expect((await x.call(doc, 'POST', '/records', form({ visitCode: 'K9', cardNo: '', requesterId: 9999 }))).body.fields.requesterId).toBeTruthy(); });
 });
 
+it('phiếu mới lập nhất luôn lên đầu ở mọi mục; lập cùng lúc thì phiếu gấp đứng trước', async () => {
+  const mk = async (visitCode: string, at: string, urgent: boolean) => { const id = await make(doc, { visitCode, cardNo: '', urgent }); await x.db.update(t.recordRequests).set({ createdAt: new Date(at), since: new Date(at) }).where(eq(t.recordRequests.id, id)); return id; };
+  const old = await mk('T1', '2030-01-01T08:00:00Z', true), usual = await mk('T3', '2030-01-02T09:00:00Z', false), hurry = await mk('T4', '2030-01-02T09:00:00Z', true), last = await mk('T2', '2030-01-03T08:00:00Z', false);
+  for (const [who, show] of [[doc, 'TURN'], [doc, 'MINE'], [boss, 'OPEN'], [boss, 'ALL']] as const) expect((await x.call(who, 'GET', `/records?show=${show}`)).body.items.slice(0, 4).map((r: { id: number }) => r.id), show).toEqual([last, hurry, usual, old]);
+  for (const id of [old, usual, hurry, last]) await x.call(doc, 'POST', `/records/${id}/cancel`, { reason: 'Thử xong' });
+});
 describe('trả lại, rút về, huỷ', () => {
   it('trả lại phải có lý do; sửa rồi ký lại từ đầu', async () => {
     const id = await make(doc, { visitCode: 'R1', cardNo: '', sign: true }); expect((await x.call(plan, 'POST', `/records/${id}/return`, { reason: '' })).code).toBe(400); expect((await x.call(doc, 'PUT', `/records/${id}`, form({ visitCode: 'R1', cardNo: '' }))).code).toBe(409);

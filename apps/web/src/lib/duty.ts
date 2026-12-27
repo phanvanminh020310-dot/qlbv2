@@ -1,5 +1,5 @@
 import { queryOptions, keepPreviousData } from '@tanstack/react-query';
-import { StudyBoard, ChangePage, ClosedDay, Doctor, DutyBoard, DutyLogItem, LiveRoom, MyDuty, NoticeList, RoomItem, ShiftItem, SlotRef, type DutyPerson } from '@qlbs/contracts';
+import { StudyBoard, ChangePage, ClosedDay, DutyBoard, DutyLogItem, LiveRoom, MyDuty, NoticeList, RoomItem, ShiftItem, StandIn, type SlotRef, type DutyPerson } from '@qlbs/contracts';
 import { WEEKDAYS, addDays, checkDuty, dm, dmyy, monday, shiftSpan, today, weekNo, weekday, type DutyPost, type DutyProblem } from '@qlbs/rules';
 import { api } from './api.ts';
 
@@ -7,8 +7,7 @@ import { api } from './api.ts';
 export const boardQuery = (day: string) => queryOptions({ queryKey: ['duty', 'board', monday(day)], queryFn: () => api(DutyBoard, `/duty/board?day=${day}`), staleTime: 5_000, refetchInterval: 20_000, placeholderData: keepPreviousData });
 export const liveQuery = queryOptions({ queryKey: ['duty', 'live'], queryFn: () => api(LiveRoom.array(), '/duty/live'), staleTime: 5_000, refetchInterval: 30_000 });
 export const myDutyQuery = queryOptions({ queryKey: ['duty', 'mine'], queryFn: () => api(MyDuty.array(), '/duty/mine') });
-export const doctorsQuery = queryOptions({ queryKey: ['duty', 'doctors'], queryFn: () => api(Doctor.array(), '/duty/doctors'), staleTime: 300_000 });
-export const postsOfQuery = (id: number) => queryOptions({ queryKey: ['duty', 'posts-of', id], queryFn: () => api(SlotRef.array(), `/duty/people/${id}/posts`), enabled: id > 0 });
+export const standInsQuery = (postId: number, outId: number) => queryOptions({ queryKey: ['duty', 'stand-ins', postId, outId], queryFn: () => api(StandIn.array(), `/duty/posts/${postId}/stand-ins?out=${outId}`), staleTime: 5_000 });
 export const changesQuery = (show: 'open' | 'done', page: number) => queryOptions({ queryKey: ['duty', 'changes', show, page], queryFn: () => api(ChangePage, `/duty/changes?show=${show}&page=${page}`), staleTime: 5_000, refetchInterval: 30_000, placeholderData: keepPreviousData });
 export const logQuery = (week: number) => queryOptions({ queryKey: ['duty', 'log', week], queryFn: () => api(DutyLogItem.array(), `/duty/weeks/${week}/log`), staleTime: 0 });
 export const roomsQuery = queryOptions({ queryKey: ['duty', 'rooms'], queryFn: () => api(RoomItem.array(), '/duty/rooms') });
@@ -39,14 +38,14 @@ export function indexBoard(b: DutyBoard) {
 export type BoardIndex = ReturnType<typeof indexBoard>;
 /**
  * Vì sao ô này không sửa thẳng được và phải làm gì tiếp. `ask` là đúng điều kiện hiện nút Đổi, nên câu chữ không bao giờ bảo bấm
- * một nút không có trên màn hình.
+ * một nút không có trên màn hình. `keeper`: người xếp lịch của khoa; còn lại là bác sĩ xem ca của mình.
  */
-export function fixedHint(posts: { start: number; startTime: string; day: string; who: number[] }[], locked: boolean, ask: (start: number, personId: number) => boolean, now = Date.now()): string | null {
+export function fixedHint(posts: { start: number; startTime: string; day: string; who: number[] }[], locked: boolean, ask: (start: number, personId: number) => boolean, keeper: boolean, now = Date.now()): string | null {
   const next = posts.filter((p) => p.start > now), first = posts[0];
   if (!first) return null;
-  if (!next.length) return first.day === today(now) ? `Ca đã bắt đầu lúc ${first.startTime} nên không gửi yêu cầu đổi được nữa. Cần thay người gấp thì báo người điều hành lịch.` : 'Ca đã qua nên không đổi được nữa.';
+  if (!next.length) return first.day === today(now) ? `Ca đã bắt đầu lúc ${first.startTime} nên không đổi được nữa. Cần thay người gấp thì báo người điều hành lịch.` : 'Ca đã qua nên không đổi được nữa.';
   if (!locked) return null;
-  if (next.some((p) => p.who.some((id) => ask(p.start, id)))) return 'Lịch đã chốt. Bấm nút Đổi cạnh tên bác sĩ để gửi yêu cầu, người điều hành lịch sẽ duyệt.';
-  return next.some((p) => p.who.length) ? 'Lịch đã chốt. Bạn chỉ gửi được yêu cầu đổi cho bác sĩ do mình xếp lịch.' : 'Lịch đã chốt nên không xếp thêm được. Cần người khám thì báo người điều hành lịch.';
+  if (next.some((p) => p.who.some((id) => ask(p.start, id)))) return keeper ? 'Lịch đã chốt. Bấm nút Đổi cạnh tên bác sĩ để chọn người thay, người điều hành lịch sẽ duyệt.' : 'Không khám được ca này thì bấm Nhờ đổi, người xếp lịch của khoa sẽ chọn người thay.';
+  return next.some((p) => p.who.length) ? 'Lịch đã chốt. Bạn chỉ đổi được bác sĩ khoa mình.' : 'Lịch đã chốt nên không xếp thêm được. Cần người khám thì báo người điều hành lịch.';
 }
 export { today };

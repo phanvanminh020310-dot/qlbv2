@@ -35,14 +35,14 @@ export const dutyAssignments = pgTable('duty_assignments', {
   source: text('source').$type<DutySource>().default('ARRANGED').notNull(), note: word('note'), createdBy: integer('created_by'), createdAt: now('created_at'),
 }, (t) => [uniqueIndex('duty_assignments_uq').on(t.postId, t.personId), index('duty_assignments_person_idx').on(t.personId)]);
 
-/** Xin đổi người trong lịch: REPLACE nhờ xếp người thay · GIVE nhường cho người khác · SWAP hai người đổi ca. */
+/** Xin đổi bác sĩ trong lịch. Nay chỉ còn REPLACE (xếp người thay); GIVE, SWAP là yêu cầu cũ chuyển sang, chỉ để xem lại. */
 export const dutyChanges = pgTable('duty_changes', {
   id: serial('id').primaryKey(), weekId: integer('week_id').notNull().references(() => dutyWeeks.id, { onDelete: 'cascade' }), postId: integer('post_id').notNull().references(() => dutyPosts.id, { onDelete: 'cascade' }),
   kind: text('kind').$type<'REPLACE' | 'GIVE' | 'SWAP'>().notNull(),
-  /** PEER chờ người kia đồng ý · REVIEW chờ duyệt */
-  state: text('state').$type<'PEER' | 'REVIEW' | 'DONE' | 'REJECTED' | 'CANCELLED'>().notNull(),
+  /** UNIT chờ khoa chọn người thay · REVIEW chờ người điều hành lịch duyệt */
+  state: text('state').$type<'UNIT' | 'REVIEW' | 'DONE' | 'REJECTED' | 'CANCELLED'>().notNull(),
   askerId: integer('asker_id').notNull().references(() => people.id), outId: integer('out_id').notNull().references(() => people.id), inId: integer('in_id').references(() => people.id), otherPostId: integer('other_post_id').references(() => dutyPosts.id, { onDelete: 'cascade' }),
-  urgent: boolean('urgent').default(false).notNull(), reason: word('reason'), answer: word('answer'), peerAt: at('peer_at'), decidedBy: integer('decided_by'), decidedAt: at('decided_at'), createdAt: now('created_at'), updatedAt: now('updated_at'),
+  urgent: boolean('urgent').default(false).notNull(), reason: word('reason'), answer: word('answer'), peerAt: at('peer_at'), /** Người của khoa đã chọn người thay. */ pickedBy: integer('picked_by'), decidedBy: integer('decided_by'), decidedAt: at('decided_at'), createdAt: now('created_at'), updatedAt: now('updated_at'),
 }, (t) => [index('duty_changes_state_idx').on(t.state, t.createdAt), index('duty_changes_asker_idx').on(t.askerId), index('duty_changes_in_idx').on(t.inId)]);
 
 /** Bác sĩ nhận phòng bằng khuôn mặt, hoặc máy được mở khẩn cấp bằng mã của phòng Công nghệ thông tin. */
