@@ -40,6 +40,7 @@ Cần Docker. Trong thư mục mã nguồn:
 - `GIOI_HAN_DEM` trong `.env`: mức tối đa của bộ đệm dựng Docker, mặc định `10GB`. Bộ đệm này dùng chung cho mọi phần mềm trên máy.
 - Quét khuôn mặt bằng điện thoại cần địa chỉ HTTPS: trình duyệt không cho dùng camera ở địa chỉ http.
   Dùng Tailscale thì chạy một lần, cần mật khẩu quản trị máy: `sudo tailscale serve --bg --https=8443 http://<QLBS_DIA_CHI>:4200`, rồi đặt `TRUST_PROXY` trong `.env` đúng bằng `QLBS_DIA_CHI` (Tailscale gọi vào từ chính máy đó) và chạy `docker compose up -d app`. Gỡ bằng `sudo tailscale serve --https=8443 off`.
+- Nginx giữ tên miền chạy ngay trên máy chủ: đặt trong `.env` ba dòng `QLBS_DIA_CHI=127.0.0.1`, `COOKIE_SECURE=true`, `TRUST_PROXY=cong-mang` rồi `docker compose up -d app`. Từ đó chỉ vào được bằng tên miền; đăng nhập ở địa chỉ http không giữ được phiên. `cong-mang` để phần mềm tự đọc địa chỉ cổng Docker lúc khởi động, nhờ vậy nhật ký và khoá đăng nhập sai tính đúng theo từng máy.
 - Có hai lớp sao lưu, cùng mã hoá bằng `KHOA_SAO_LUU`: bản hằng ngày ở ổ `du-lieu` (thư mục `kho`), sao lưu liên tục ở ổ `kho`. Cả hai nằm trên cùng máy chủ nên vẫn phải có bản cất ở máy khác.
 - Mất dữ liệu mà phần mềm không mở được: xem mục Sao lưu trong [THIET-KE.md](THIET-KE.md).
 - Ổ `kho` và `du-lieu` còn mà danh sách bản sao lưu trống: phần mềm tự đọc kho để dựng lại danh sách lúc khởi động.

@@ -7,7 +7,7 @@ docker exec -i "$CU" sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atq -v O
 docker compose exec -T csdl psql -U qlbs -d qlbs -Atq -v ON_ERROR_STOP=1 < tools/doi-chieu/nhanh/moi.sql | sort > "$t/moi" || loi "Không đọc được số liệu của phần mềm này"
 [ -s "$t/cu" ] && [ -s "$t/moi" ] || loi "Không có số liệu để so"
 comm -23 "$t/cu" "$t/moi" > "$t/chi-cu"; comm -13 "$t/cu" "$t/moi" > "$t/chi-moi"
-awk -F'|' 'FILENAME==ARGV[1]{a[$1]++} FILENAME==ARGV[2]{b[$1]++} FILENAME==ARGV[3]||FILENAME==ARGV[4]{k[$1]++} {m[$1]} END{for(x in m) printf "%s|%d|%d|%d\n",x,a[x],b[x],k[x]}' "$t/cu" "$t/moi" "$t/chi-cu" "$t/chi-moi" | sort | awk -F'|' 'BEGIN{print "Mục so: dòng ở bản cũ, dòng ở bản này, dòng khác"}{printf "  %s: %d, %d, %d%s\n",$1,$2,$3,$4,$4?"  <-- KHÁC":""}'
+awk -F'|' 'FILENAME==ARGV[1]{a[$1]++} FILENAME==ARGV[2]{b[$1]++} FILENAME==ARGV[3]||FILENAME==ARGV[4]{k[$1]++} {m[$1]} END{for(x in m) if(x ~ /^(TS|KK|CT|LICH|CONG|NHAN|NGUOI)/) printf "%s|%d|%d|%d\n",x,a[x],b[x],k[x]}' "$t/cu" "$t/moi" "$t/chi-cu" "$t/chi-moi" | sort | awk -F'|' 'BEGIN{print "Mục so: dòng ở bản cũ, dòng ở bản này, dòng khác"}{printf "  %s: %d, %d, %d%s\n",$1,$2,$3,$4,$4?"  <-- KHÁC":""}'
 n=$(cat "$t/chi-cu" "$t/chi-moi" | wc -l)
 [ "${1:-}" != --chi-tiet ] || { sed 's/^/chỉ có ở bản cũ:  /' "$t/chi-cu"; sed 's/^/chỉ có ở bản này: /' "$t/chi-moi"; }
 [ "$n" = 0 ] && { bao "Khớp hoàn toàn ($(wc -l < "$t/cu") dòng)"; exit 0; }
