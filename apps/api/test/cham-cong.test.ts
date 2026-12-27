@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { addMonths, monthDays, monthOf, today, weekday } from '@qlbs/rules';
+import { PERMISSIONS, addMonths, monthDays, monthOf, today, weekday } from '@qlbs/rules';
 import type { TimeSheet, TimeUnit } from '@qlbs/contracts';
 import * as t from '../src/db/schema/index.ts';
 import { PASSWORD_HASH, setup, type Jar } from './helpers.ts';
@@ -66,7 +67,7 @@ describe('chấm công', () => {
     const r = await row(12); expect(r.values).toMatchObject({ CONG_A: 3.5, NHAN_XET: 'Tốt' }); expect(r.problems.CONG_A).toBe('Công A chưa bằng ngày công'); expect((await row(10)).problems).toEqual({}); // chưa nhập thì chưa nhắc
     await vals(noi, [{ personId: 12, columnId: A, value: String(work.length) }]); expect((await row(12)).problems).toEqual({});
   });
-  it('tháng cũ tự khoá, người có quyền khoá tháng vẫn sửa được', async () => {
+  it('tháng cũ tự khoá, người sửa được ký hiệu vẫn chấm được', async () => {
     const day = monthDays(PREV)[1]!; expect((await put(noi, [mark(12, day, ['P'])])).body.message).toContain('đã khoá'); expect((await sheet(noi, 1, PREV)).days[0]!.locked).toBe(true); expect((await put(sa, [mark(12, day, ['P'])])).code).toBe(200);
   });
   it('nộp, trả lại, khoá; tháng đã khoá giữ nguyên số dù đổi cách tính', async () => {
@@ -76,6 +77,16 @@ describe('chấm công', () => {
     const p = (await s.call(sa, 'GET', '/time/setup')).body.codes.find((c: { code: string }) => c.code === 'P'); const { id, used, ...v } = p; expect(used).toBe(3);
     expect((await s.call(sa, 'PUT', `/time/codes/${id}`, { ...v, cutsWorkday: false })).body.fields.anyway).toBe('1'); expect((await s.call(sa, 'PUT', `/time/codes/${id}`, { ...v, cutsWorkday: false, anyway: true })).code).toBe(200); expect((await row(12)).values.CONG).toBe(work.length - 1);
     expect((await act(sa, 'unlock', { reason: 'Sửa sót' })).code).toBe(200); expect((await row(12)).values.CONG).toBe(work.length); expect((await s.call(sa, 'DELETE', `/time/codes/${id}`)).code).toBe(400);
+  });
+  it('người chỉ có quyền khoá, trả bảng: khoá, trả, mở được; không sửa được ký hiệu hay ngày lễ', async () => {
+    const all = Object.keys(PERMISSIONS), keep = (off: string[]) => all.filter((x) => !off.includes(x)); // vai trò tối cao lưu từ trước khi có quyền này
+    await s.db.update(t.roles).set({ permissions: keep(['time.close']) }).where(eq(t.roles.code, 'SUPER_ADMIN')); await s.db.update(t.roles).set({ permissions: ['time.view', 'time.edit', 'time.close'] }).where(eq(t.roles.code, 'DIEU_HANH')); await s.give(12, 'DIEU_HANH');
+    const dh = (await s.login('huy')).cookie, news = async (c: Jar) => ((await s.call(c, 'GET', '/notices')).body.items as { title: string }[]).filter((x) => x.title.includes('đã nộp')).length, before = await news(sa);
+    expect((await sheet(dh)).canClose).toBe(true); expect((await sheet(noi)).canClose).toBe(false); expect((await act(noi, 'send')).code).toBe(200); expect(await news(sa)).toBe(before + 1); expect(await news(dh)).toBe(1);
+    expect((await put(dh, [mark(12, d1, ['P'])])).code).toBe(409); expect((await act(noi, 'return', { reason: 'x' })).code).toBe(403); expect((await act(dh, 'return', { reason: 'Thiếu ngày 5' })).code).toBe(200); expect((await sheet(noi)).canEdit).toBe(true);
+    expect((await act(dh, 'lock')).code).toBe(200); expect((await sheet(noi)).state).toBe('LOCKED'); expect((await act(noi, 'unlock', { reason: 'x' })).code).toBe(403); expect((await act(dh, 'unlock', { reason: 'Sửa sót' })).code).toBe(200);
+    expect((await s.call(dh, 'POST', '/time/codes', code('ZZ', 'NONE'))).code).toBe(403); expect((await s.call(dh, 'POST', '/time/calendar', { day: d4, kind: 'HOLIDAY', name: 'x' })).code).toBe(403); expect((await put(dh, [mark(12, monthDays(PREV)[2]!, ['P'])])).code).toBe(409);
+    await s.db.delete(t.grants).where(eq(t.grants.personId, 12));
   });
   it('ngày lễ, ngày làm bù đổi loại ngày; lưu cả năm giữ ngày bệnh viện tự khai', async () => {
     const y = Number(M.slice(0, 4)); expect((await s.call(sa, 'POST', '/time/calendar', { day: d1, kind: 'HOLIDAY', name: 'Ngày truyền thống' })).code).toBe(201); expect((await s.call(sa, 'POST', '/time/calendar', { day: d1, kind: 'WORKDAY', name: 'x' })).code).toBe(409); expect((await s.call(sa, 'POST', '/time/calendar', { day: off, kind: 'WORKDAY', name: 'Làm bù' })).code).toBe(201);

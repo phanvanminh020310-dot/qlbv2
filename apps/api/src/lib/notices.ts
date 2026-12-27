@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { and, count, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import { NoticeList } from '@qlbs/contracts';
-import type { Permission } from '@qlbs/rules';
+import { SUPER_ADMIN, type Permission } from '@qlbs/rules';
 import { sessionOf } from '../auth/plugin.ts';
 import type { Db } from '../db/client.ts';
 import { accounts, grants, notices, people, roles } from '../db/schema/index.ts';
@@ -16,7 +16,7 @@ export async function notify(db: Pick<Db, 'insert'>, ids: (number | null | undef
 export async function holdersOf(db: Pick<Db, 'selectDistinct'>, p: Permission, unitId?: number | null): Promise<number[]> {
   const near = unitId ? or(eq(grants.scope, 'ALL'), and(eq(grants.scope, 'HOME'), eq(people.unitId, unitId)), and(eq(grants.scope, 'UNITS'), sql`${unitId} = any(${grants.unitIds})`)) : eq(grants.scope, 'ALL');
   const rows = await db.selectDistinct({ id: grants.personId }).from(grants).innerJoin(people, and(eq(people.id, grants.personId), eq(people.active, true), isNull(people.deletedAt))).innerJoin(accounts, and(eq(accounts.personId, people.id), eq(accounts.active, true))).leftJoin(roles, eq(roles.id, grants.roleId))
-    .where(and(or(isNull(grants.expiresAt), sql`${grants.expiresAt} > now()`), near, or(eq(grants.permission, p), and(eq(roles.active, true), sql`${p} = any(${roles.permissions})`))));
+    .where(and(or(isNull(grants.expiresAt), sql`${grants.expiresAt} > now()`), near, or(eq(grants.permission, p), and(eq(roles.active, true), or(eq(roles.code, SUPER_ADMIN), sql`${p} = any(${roles.permissions})`)))));
   return rows.map((r) => r.id);
 }
 

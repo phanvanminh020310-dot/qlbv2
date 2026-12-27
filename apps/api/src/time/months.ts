@@ -23,7 +23,7 @@ const live = async (db: Reader, x: Context, unitId: number, month: string) => ({
 export async function sheetOf(db: Db, conf: Settings, me: Me, unitId: number, month: string): Promise<TimeSheet> {
   const [unit] = await db.select({ id: units.id, name: units.name }).from(units).where(eq(units.id, unitId)); if (!unit || !mayView(me, unitId)) throw new AppError(404, 'Không tìm thấy đơn vị này');
   const rules = await rulesOf(conf), s = await stateOf(db, unitId, month), body = s?.frozen ?? await live(db, await contextOf(db, rules), unitId, month), [by] = s?.by ? await db.select({ n: p.fullName }).from(p).where(eq(p.id, s.by)) : [], state = s?.state ?? 'OPEN', setup = can(me, 'time.setup');
-  return { month, unit, today: today(), ...body, days: body.days.map((d) => ({ ...d, locked: state === 'LOCKED' || (d.locked && !setup) })), state, stateBy: by?.n ?? '', stateAt: s?.at.toISOString() ?? null, stateNote: s?.note ?? '', showType: rules.showType, countTitle: rules.countTitle, canEdit: canIn(me, 'time.edit', unitId) && state !== 'LOCKED' && (state === 'OPEN' || setup), canSetup: setup, valuesLocked: state === 'LOCKED' || (valuesLocked(month, rules) && !setup) };
+  return { month, unit, today: today(), ...body, days: body.days.map((d) => ({ ...d, locked: state === 'LOCKED' || (d.locked && !setup) })), state, stateBy: by?.n ?? '', stateAt: s?.at.toISOString() ?? null, stateNote: s?.note ?? '', showType: rules.showType, countTitle: rules.countTitle, canEdit: canIn(me, 'time.edit', unitId) && state !== 'LOCKED' && (state === 'OPEN' || setup), canClose: can(me, 'time.close'), valuesLocked: state === 'LOCKED' || (valuesLocked(month, rules) && !setup) };
 }
 export function registerTimeMonths(app: FastifyInstance, db: Db, conf: Settings) {
   const Q = z.object({ unitId: z.coerce.number().int().positive(), month: Month }), M = z.object({ month: Month }), see = { preHandler: need('time.view', 'time.edit') };
@@ -55,8 +55,8 @@ export function registerTimeMonths(app: FastifyInstance, db: Db, conf: Settings)
   });
 
   app.post('/api/time/months', see, async (req) => {
-    const v = parse(MonthAction, req.body), { me } = sessionOf(req), setup = can(me, 'time.setup'), own = v.action === 'send' || v.action === 'withdraw', ids = [...new Set(v.unitIds)].sort((a, b) => a - b), rules = await rulesOf(conf);
-    if (!own && !setup) throw new AppError(403, 'Bạn không có quyền khoá bảng tháng'); if (own && !ids.every((u) => canIn(me, 'time.edit', u))) throw new AppError(403, 'Bạn không được chấm công cho đơn vị này');
+    const v = parse(MonthAction, req.body), { me } = sessionOf(req), own = v.action === 'send' || v.action === 'withdraw', ids = [...new Set(v.unitIds)].sort((a, b) => a - b), rules = await rulesOf(conf);
+    if (!own && !can(me, 'time.close')) throw new AppError(403, 'Bạn không có quyền khoá, trả bảng chấm công'); if (own && !ids.every((u) => canIn(me, 'time.edit', u))) throw new AppError(403, 'Bạn không được chấm công cho đơn vị này');
     if ((v.action === 'return' || v.action === 'unlock') && !v.reason) throw new AppError(400, 'Hãy ghi lý do', { reason: 'Ghi lý do' });
     const FROM = { send: ['OPEN'], withdraw: ['SENT'], return: ['SENT'], lock: ['OPEN', 'SENT'], unlock: ['LOCKED'] }[v.action], TO = { send: 'SENT', withdraw: 'OPEN', return: 'OPEN', lock: 'LOCKED', unlock: 'OPEN' } as const, WORD = { send: 'Nộp', withdraw: 'Rút lại', return: 'Trả lại', lock: 'Khoá', unlock: 'Mở khoá' }[v.action];
     const done = await db.transaction(async (tx) => {
@@ -68,7 +68,7 @@ export function registerTimeMonths(app: FastifyInstance, db: Db, conf: Settings)
         const vals = { state: TO[v.action], note: v.reason, by: me.id, at: new Date(), frozen: x ? await live(tx, x, u, v.month) : null };
         await tx.insert(timeMonths).values({ unitId: u, month: v.month, ...vals }).onConflictDoUpdate({ target: [timeMonths.unitId, timeMonths.month], set: vals });
         await record(tx, req, { area: 'time', action: v.action.toUpperCase(), entity: 'time_month', entityId: `${u}:${v.month}`, unitId: u, summary: `${WORD} bảng chấm công tháng ${label(v.month)} của ${names.get(u)}${v.reason ? `. Lý do: ${v.reason}` : ''}` });
-        const to = v.action === 'send' ? await holdersOf(tx, 'time.setup') : own ? [] : await holdersOf(tx, 'time.edit', u);
+        const to = v.action === 'send' ? await holdersOf(tx, 'time.close') : own ? [] : await holdersOf(tx, 'time.edit', u);
         // Người có quyền toàn viện không cần nhận thông báo của từng khoa một.
         const all = v.action === 'send' ? [] : await holdersOf(tx, 'time.edit'); await notify(tx, to.filter((i) => !all.includes(i)), { area: 'time', title: `${names.get(u)}: đã ${WORD.toLowerCase()} bảng chấm công tháng ${label(v.month)}`, body: v.reason, link: `/cham-cong?thang=${v.month}&donvi=${u}`, urgent: v.action === 'return' }, me.id); n++;
       }

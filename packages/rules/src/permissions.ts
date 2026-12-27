@@ -17,7 +17,8 @@ export const PERMISSION_GROUPS = {
   'Chấm công': {
     'time.view': { label: 'Xem bảng chấm công' },
     'time.edit': { label: 'Chấm công' },
-    'time.setup': { label: 'Khoá tháng, ký hiệu, ngày lễ', wholeOnly: true },
+    'time.close': { label: 'Khoá, trả bảng chấm công', wholeOnly: true },
+    'time.setup': { label: 'Ký hiệu, cột, ngày lễ', hint: 'Chấm được cả ngày cũ đã tự khoá', wholeOnly: true },
   },
   'Khuôn mặt': {
     'face.manage': { label: 'Xem, chụp lại, xoá khuôn mặt', hint: 'Dữ liệu nhạy cảm, mọi lần mở đều ghi nhật ký' },
