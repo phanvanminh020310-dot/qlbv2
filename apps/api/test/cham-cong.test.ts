@@ -57,7 +57,7 @@ describe('chấm công', () => {
     expect((await put(noi, [mark(3, d1, ['P'])], 2)).code).toBe(403); expect((await put(tk, [mark(12, d1, ['P'])])).code).toBe(403); expect((await s.call(noi, 'GET', `/time/sheet?unitId=2&month=${M}`)).code).toBe(404); expect((await s.call(nv, 'GET', `/time/sheet?unitId=1&month=${M}`)).code).toBe(403);
     expect((await put(noi, [mark(3, d1, ['P'])])).code).toBe(409); expect((await put(noi, [mark(11, d2, ['P'])])).code).toBe(200); expect((await put(noi, [mark(11, d3, ['P'])])).body.message).toContain('không thuộc đơn vị này');
     const h = await row(11); expect(h.member).toEqual(monthDays(M).filter((d) => d < d3)); expect(h.values.CONG).toBe(1); expect((await row(11, sa, 2)).values.CONG).toBe(work.length - 2);
-    expect((await put(sa, [mark(11, d2, ['T'])], 2)).body.message).toContain('đơn vị khác chấm');
+    expect((await put(sa, [mark(11, d2, ['T'])], 2)).body.message).toContain('sửa ở bảng của đơn vị đó');
     const u = (await s.call(noi, 'GET', `/time/units?month=${M}`)).body as TimeUnit[]; expect(u).toHaveLength(1); expect(u[0]).toMatchObject({ id: 1, people: 5, marked: 2, state: 'OPEN', canEdit: true });
   });
   it('số tự nhập và quy tắc nhắc', async () => {

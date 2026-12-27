@@ -3,19 +3,32 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import { UserPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { NewPersonInput, PeopleQuery, PersonInput, type PersonDetail, type PersonItem } from '@qlbs/contracts';
-import { PEOPLE_COLUMNS } from '@qlbs/rules';
+import { PEOPLE_COLUMNS, dm } from '@qlbs/rules';
 import { ServerGrid } from '../components/grid/server.tsx';
 import { FormSheet, Sheet } from '../components/sheet.tsx';
 import { Split } from '../components/side.tsx';
 import { Select } from '../components/select.tsx';
-import { Button, Check, Done, Failed, Field, Loading, PageHeader, Pick, SearchBox, Secret, Segment, Tag, box, cx } from '../components/ui.tsx';
-import { catalogQuery, meQuery, peopleQuery, refresh, rolesQuery, unitsQuery } from '../lib/api.ts';
+import { Alert, Button, Check, Done, Failed, Field, Loading, PageHeader, Pick, SearchBox, Secret, Segment, Tag, box, cx } from '../components/ui.tsx';
+import { catalogQuery, meQuery, moveQuery, peopleQuery, refresh, rolesQuery, unitsQuery } from '../lib/api.ts';
 import { can } from '../lib/nav.ts';
 import { PersonPanel } from './person-panel.tsx';
 
 /** Chỉ nêu điều khác thường; người bình thường không cần nhãn. */
 const State = ({ p }: { p: PersonItem }) => !p.active ? <Tag>Đã nghỉ</Tag> : p.account === 'LOCKED' ? <Tag tone="gap">Khoá</Tag> : p.account === 'PAUSED' ? <Tag tone="canh">Tạm khoá</Tag> : p.account === 'NONE' ? <Tag>Chưa có tài khoản</Tag> : null;
 
+/** Nói trước điều sẽ xảy ra với bảng chấm công, để người chuyển biết ngày nào đi theo và vì sao có lúc chưa chuyển được. */
+function MoveNote({ id, unitId, from }: { id: number; unitId: number; from?: string }) {
+  const q = useQuery(moveQuery(id, unitId, from)), x = q.data;
+  if (q.error) return <Alert>{q.error.message}</Alert>; if (!x) return <p role="status" className="text-mo">Đang xem bảng chấm công…</p>; if (x.blocked) return <Alert>{x.blocked}</Alert>; if (!x.days.length) return null;
+  const places = [...new Set(x.days.map((d) => d.unit))].join(', ');
+  return (
+    <div role="status" className="rounded-md bg-chim px-3.5 py-2.5">
+      <p><span className="font-semibold">{x.days.length} ngày đã chấm ở {places}</span> sẽ chuyển sang {x.to} khi lưu.</p>
+      <ul className="mt-2 flex flex-wrap gap-1.5">{x.days.map((d) => <li key={`${d.day}${d.unit}`} title={d.note || undefined} className="rounded border border-vien bg-mat px-2 py-0.5"><span className="text-mo">{dm(d.day)}</span> <b className="font-semibold">{d.codes.join(' + ') || 'Ghi chú'}</b></li>)}</ul>
+      {x.duty && <p className="mt-2 text-mo">Có ngày trực xếp ở nơi cũ. Phần mềm sẽ nhắc người chấm công của nơi mới xem lại.</p>}
+    </div>
+  );
+}
 function PersonForm({ person, onClose, onSaved }: { person: PersonDetail | null; onClose: () => void; onSaved: (r: { message: string; id?: number; temporaryPassword?: string }) => void }) {
   const me = useSuspenseQuery(meQuery).data!, all = [useQuery(unitsQuery), useQuery(catalogQuery('chuc-danh')), useQuery(catalogQuery('chuc-vu')), useQuery(catalogQuery('loai-nhan-vien'))] as const, bad = all.find((q) => q.error), [units, titles, positions, types] = all.map((q) => q.data) as [typeof all[0]['data'], typeof all[1]['data'], typeof all[2]['data'], typeof all[3]['data']];
   const [account, setAccount] = useState(!person && can(me, 'people.account')), title = person?.fullName ?? 'Thêm người';
@@ -37,6 +50,7 @@ function PersonForm({ person, onClose, onSaved }: { person: PersonDetail | null;
             <Pick label="Đơn vị" value={v.unitId ?? ''} onChange={(e) => set({ unitId: num(e.target.value), unitFrom: undefined })} error={err.unitId}><option value="">Chưa chọn</option>{allowed.map((u) => <option key={u.id} value={u.id}>{'\u2003'.repeat(u.depth)}{u.name}</option>)}</Pick>
             {v.unitId && v.unitId !== (person?.unitId ?? null) ? <Field label={moved ? 'Làm ở đơn vị mới từ ngày' : 'Bắt đầu làm từ ngày'} type="date" value={v.unitFrom ?? ''} onChange={(e) => set({ unitFrom: e.target.value || undefined })} error={err.unitFrom} hint={moved ? 'Để trống là từ hôm nay. Công trước ngày này vẫn tính cho đơn vị cũ.' : 'Để trống là từ hôm nay'} />
               : <Pick label="Loại nhân viên" value={v.employeeTypeId ?? ''} onChange={(e) => set({ employeeTypeId: num(e.target.value) })} error={err.employeeTypeId}><option value="">Chưa khai báo</option>{types.filter((x) => x.active || x.id === person?.employeeTypeId).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Pick>}
+            {person && v.unitId !== null && v.unitId !== person.unitId && <div className="empty:hidden sm:col-span-2"><MoveNote id={person.id} unitId={v.unitId} from={v.unitFrom} /></div>}
             {v.unitId !== null && v.unitId !== (person?.unitId ?? null) && <Pick label="Loại nhân viên" value={v.employeeTypeId ?? ''} onChange={(e) => set({ employeeTypeId: num(e.target.value) })} error={err.employeeTypeId}><option value="">Chưa khai báo</option>{types.filter((x) => x.active || x.id === person?.employeeTypeId).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Pick>}
             <Field label="Điện thoại" type="tel" value={v.phone} onChange={(e) => set({ phone: e.target.value })} error={err.phone} autoComplete="off" />
             <Field label="Thư điện tử" type="email" value={v.email} onChange={(e) => set({ email: e.target.value })} error={err.email} autoComplete="off" />
@@ -76,7 +90,7 @@ export function PeoplePage() {
           draw={{ staffCode: (p) => <span className="font-hep">{p.staffCode}</span>, fullName: (p) => <span className="font-semibold">{p.fullName}{!p.active && <span className="ml-2"><Tag>Đã nghỉ</Tag></span>}</span>, username: (p) => <span className="font-hep">{p.username}</span>, roles: (p) => p.roles.length ? <span className="line-clamp-2" title={p.roles.join(', ')}>{p.roles.join(', ')}</span> : p.username && <span className="text-mo">Nhân viên</span>, account: (p) => p.account === 'LOCKED' ? <Tag tone="gap">Đã khoá</Tag> : p.account === 'PAUSED' ? <Tag tone="canh">Tạm khoá</Tag> : p.account === 'NONE' ? <span className="text-mo">Chưa có</span> : 'Đang mở' }}
           card={(p) => <span className="flex items-center justify-between gap-3"><span className="min-w-0"><span className="block font-semibold">{p.fullName}</span><span className="block text-mo">{[p.profession, p.unitName].filter(Boolean).join(', ')}</span></span><State p={p} /></span>} />
       </Split>
-      {form && <PersonForm key={form === 'new' ? 0 : form.id} person={form === 'new' ? null : form} onClose={() => setForm(null)} onSaved={(r) => { const isNew = form === 'new'; setForm(null); if (isNew && r.id) pick(r.id); told(r); return refresh('people', 'units', 'me'); }} />}
+      {form && <PersonForm key={form === 'new' ? 0 : form.id} person={form === 'new' ? null : form} onClose={() => setForm(null)} onSaved={(r) => { const isNew = form === 'new'; setForm(null); if (isNew && r.id) pick(r.id); told(r); return refresh('people', 'units', 'me', 'time'); }} />}
       {done?.password && <Sheet title="Mật khẩu tạm" note={done.message} open onClose={() => setDone(null)}><div className="flex flex-col gap-3 p-4 sm:p-5"><Secret value={done.password} /><p>Hãy gửi riêng cho đúng người. Mật khẩu này chỉ hiện một lần, đóng lại là không xem được nữa. Người nhận phải đặt mật khẩu mới ở lần đăng nhập đầu.</p><Button kind="primary" onClick={() => setDone(null)}>Đã ghi lại, đóng</Button></div></Sheet>}
     </>
   );

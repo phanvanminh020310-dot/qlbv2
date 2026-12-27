@@ -1,5 +1,5 @@
 import { QueryClient, queryOptions } from '@tanstack/react-query';
-import { ActivityPage, ApiError, BackupStatus, Branding, CatalogItem, Me, PeoplePage, PersonDetail, RoleItem, SessionItem, SettingItem, UnitItem, type ActivityQuery, type CatalogName, type PeopleQuery } from '@qlbs/contracts';
+import { ActivityPage, ApiError, BackupStatus, Branding, CatalogItem, Me, MovePreview, PeoplePage, PersonDetail, RoleItem, SessionItem, SettingItem, UnitItem, type ActivityQuery, type CatalogName, type PeopleQuery } from '@qlbs/contracts';
 import type { z } from 'zod';
 
 export const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', TTF = 'font/ttf';
@@ -34,6 +34,7 @@ export const unitsQuery = queryOptions({ queryKey: ['units'], queryFn: () => api
 export const params = (q: object) => new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, typeof v === 'object' ? JSON.stringify(v) : String(v)])).toString();
 export const peopleQuery = (q: PeopleQuery) => queryOptions({ queryKey: ['people', q], placeholderData: (old: PeoplePage | undefined) => old, queryFn: () => api(PeoplePage, `/people?${params(q)}`) });
 export const personQuery = (id: number) => queryOptions({ queryKey: ['people', 'mot', id], queryFn: () => api(PersonDetail, `/people/${id}`), staleTime: 0 });
+export const moveQuery = (id: number, unitId: number, from?: string) => queryOptions({ queryKey: ['people', 'chuyen', id, unitId, from ?? ''], queryFn: () => api(MovePreview, `/people/${id}/move?${params({ unitId, from })}`), staleTime: 0 });
 export const rolesQuery = queryOptions({ queryKey: ['roles'], queryFn: () => api(RoleItem.array(), '/roles') });
 export const catalogQuery = (name: CatalogName) => queryOptions({ queryKey: ['catalogs', name], queryFn: () => api(CatalogItem.array(), `/catalogs/${name}`) });
 export const activitiesQuery = (q: ActivityQuery) => queryOptions({ queryKey: ['activities', q], placeholderData: (old: ActivityPage | undefined) => old, staleTime: 5_000, queryFn: () => api(ActivityPage, `/activities?${params(q)}`) });

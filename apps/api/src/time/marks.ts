@@ -10,6 +10,7 @@ import * as t from '../db/schema/index.ts';
 import type { Tx } from '../lib/db.ts';
 import { AppError, parse } from '../lib/errors.ts';
 import { can, canIn } from '../lib/reach.ts';
+import { unitNames } from '../people/service.ts';
 import type { Settings } from '../settings/service.ts';
 import { calendarOf, contextOf, historyOf, marksOf, rowsOf, rulesOf, setupOf, spanOf, stateOf, valuesLocked, type TimeRules } from './store.ts';
 
@@ -51,8 +52,10 @@ export function registerTimeMarks(app: FastifyInstance, db: Db, conf: Settings) 
       const twins = new Set([...who.values()].map((p) => p.name).filter((x, i, l) => l.indexOf(x) !== i));
       for (const x of v.cells) {
         const p = who.get(x.personId)!, k = key(x.personId, x.day), cur = cells.get(k) ?? [], old = cur.map((c) => c.code), note = notes.get(k), label = `${p.name}${twins.has(p.name) ? ` (${p.staffCode || p.id})` : ''} ${dm(x.day)}`;
+        // Xét trước: đơn vị đang xem thấy ô này trống, nên báo "người khác vừa sửa" thì tải lại bao nhiêu lần cũng không hiểu vì sao.
+        const other = cur.find((c) => c.unitId !== v.unitId)?.unitId ?? (note && note.unitId !== v.unitId ? note.unitId : null);
+        if (other) throw new AppError(409, `${(await unitNames(tx, [other])).get(other)} đã ${old.length ? `chấm ${old.join(', ')}` : 'ghi chú'} ngày ${dm(x.day)} cho ${p.name}. Muốn đổi thì sửa ở bảng của đơn vị đó.`);
         if (x.was && [...x.was].sort().join() !== [...old].sort().join()) throw new AppError(409, `Ô ngày ${dm(x.day)} của ${p.name} vừa được người khác sửa. Bảng đã tải lại, hãy xem rồi sửa tiếp.`, { stale: '1' });
-        if (cur.some((c) => c.unitId !== v.unitId) || (note && note.unitId !== v.unitId)) throw new AppError(409, `Ngày ${dm(x.day)} của ${p.name} đã do đơn vị khác chấm nên phải sửa ở đơn vị đó`);
         for (const c of x.codes ?? []) { const def = byCode.get(c); if (!def) throw new AppError(400, `Không có ký hiệu ${c}`); if (!def.active && !old.includes(c)) throw new AppError(400, `Ký hiệu ${c} đã ngừng dùng`); }
         if ((x.codes?.length && !old.length) || (x.note && !note)) {
           if (!p.active || p.deletedAt) throw new AppError(409, `${p.name} không còn làm việc nên không chấm mới được`);

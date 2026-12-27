@@ -39,6 +39,10 @@ export const PersonInput = z.object({
   unitFrom: Day.optional(), updatedAt: seen,
 });
 export type PersonInput = z.infer<typeof PersonInput>;
+/** Xem trước khi chuyển đơn vị: ngày nào đã chấm ở nơi cũ sẽ theo sang nơi mới, và vì sao chưa chuyển được. */
+export const MoveQuery = z.object({ unitId: z.coerce.number().int().positive(), from: Day.optional() });
+export const MovePreview = z.object({ to: z.string(), days: z.array(z.object({ day: z.string(), codes: z.array(z.string()), note: z.string(), unit: z.string() })), duty: z.boolean(), blocked: z.string() });
+export type MovePreview = z.infer<typeof MovePreview>;
 /** Có `username` thì mở luôn tài khoản cho người mới. */
 export const NewPersonInput = PersonInput.extend({ username: username.optional() });
 export const AccountInput = z.object({ username });

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { and, asc, count, desc, eq, exists, gt, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
-import { NewPersonInput, PeopleQuery, PersonInput, ValuesQuery, type AccountState, type GridValues, type Me, type PeoplePage, type PersonDetail, type PersonName } from '@qlbs/contracts';
+import { MoveQuery, NewPersonInput, PeopleQuery, PersonInput, ValuesQuery, type AccountState, type GridValues, type Me, type MovePreview, type PeoplePage, type PersonDetail, type PersonName } from '@qlbs/contracts';
 import { PEOPLE_COLUMNS, PERMISSIONS, outranks, type Permission } from '@qlbs/rules';
 import { diff, record } from '../activity/log.ts';
 import { need, sessionOf } from '../auth/plugin.ts';
@@ -12,6 +12,7 @@ import { AppError, parse } from '../lib/errors.ts';
 import { at, gridCols, gridOrder, gridValues, gridWhere, nameIn } from '../lib/grid.ts';
 import { can, canIn, within } from '../lib/reach.ts';
 import { has, plain, today } from '../lib/text.ts';
+import { carryMarks, previewMove } from '../time/move.ts';
 import { keepOneSuper, lockPerson, moveUnit, unitNames, uniq } from './service.ts';
 
 const { people: p, accounts: a, units, catalogItems: c, personPositions: pp, grants: g, roles, faces, sessions } = t;
@@ -96,6 +97,12 @@ export function registerPeople(app: FastifyInstance, db: Db, auth: AuthService) 
     };
   });
 
+  app.get('/api/people/:id/move', { preHandler: need('people.edit') }, async (req): Promise<MovePreview> => {
+    const { me } = sessionOf(req), id = idOf(req), v = parse(MoveQuery, req.query), [x] = await db.select({ unitId: p.unitId }).from(p).where(and(eq(p.id, id), isNull(p.deletedAt)));
+    if (!x || !canIn(me, 'people.edit', x.unitId) || !canIn(me, 'people.edit', v.unitId)) throw new AppError(404, 'Không tìm thấy người này trong phạm vi của bạn');
+    return previewMove(db, { personId: id, from: x.unitId, to: v.unitId, day: v.from ?? today() });
+  });
+
   app.post('/api/people', { preHandler: need('people.edit') }, async (req, reply) => {
     const { me } = sessionOf(req), v = parse(NewPersonInput, req.body), password = v.username ? temporaryPassword() : undefined, passwordHash = password && await hashPassword(password);
     const id = await db.transaction(async (tx) => {
@@ -113,7 +120,7 @@ export function registerPeople(app: FastifyInstance, db: Db, auth: AuthService) 
   });
 
   app.put('/api/people/:id', { preHandler: need('people.edit') }, async (req) => {
-    const { me } = sessionOf(req), id = idOf(req), v = parse(PersonInput, req.body);
+    const { me } = sessionOf(req), id = idOf(req), v = parse(PersonInput, req.body); let carried = '';
     await db.transaction(async (tx) => {
       const { p: old, holder } = await lockPerson(tx, auth, me, id, 'people.edit');
       assertFresh(old, v.updatedAt);
@@ -124,13 +131,13 @@ export function registerPeople(app: FastifyInstance, db: Db, auth: AuthService) 
       if (id === me.id && !v.active) throw new AppError(400, 'Bạn không thể tự đánh dấu mình đã nghỉ việc');
       const d = diff(await readable(tx, { ...old, positionIds }), await readable(tx, { ...row(v), positionIds: v.positionIds })); if (!d.changed) return;
       if (holder.isSuperAdmin && old.active && !v.active) await keepOneSuper(tx, id);
-      if (v.unitId && v.unitId !== old.unitId) await moveUnit(tx, id, me.id, old.unitId, v.unitId, v.unitFrom ?? today());
+      if (v.unitId && v.unitId !== old.unitId) { const day = v.unitFrom ?? today(); await moveUnit(tx, id, me.id, old.unitId, v.unitId, day); carried = await carryMarks(tx, req, v.fullName, { personId: id, from: old.unitId, to: v.unitId, day }); }
       await tx.update(p).set({ ...row(v), updatedAt: new Date() }).where(eq(p.id, id));
       await setPositions(tx, id, v.positionIds);
       if (old.active && !v.active) await tx.delete(sessions).where(eq(sessions.personId, id));
       await record(tx, req, { area: 'people', action: 'UPDATE', entity: 'person', entityId: id, summary: `Sửa hồ sơ ${v.fullName}`, before: d.before, after: d.after, unitId: v.unitId });
     });
-    return { id, message: `Đã lưu ${v.fullName}` };
+    return { id, message: `Đã lưu ${v.fullName}${carried && `.${carried}`}` };
   });
 
   // Xoá là ẩn hồ sơ và gỡ tài khoản; lịch, công, chứng từ cũ vẫn giữ tên người đó.
