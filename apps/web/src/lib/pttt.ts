@@ -1,10 +1,11 @@
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
-import { PtttDetail, PtttPage, PtttRuleItem, PtttServiceDetail, PtttServiceName, PtttServicePage, type PtttQuery, type PtttServiceQuery } from '@qlbs/contracts';
+import { PtttDetail, PtttPage, PtttRuleItem, PtttServiceDetail, PtttServiceName, PtttServicePage, PtttSum, type PtttQuery, type PtttServiceQuery, type PtttSumQuery } from '@qlbs/contracts';
 import { api } from './api.ts';
 import { params } from './asset.ts';
 
 export const casesQuery = (q: PtttQuery) => queryOptions({ queryKey: ['pttt', 'list', q], queryFn: () => api(PtttPage, `/pttt/cases?${params(q)}`), placeholderData: keepPreviousData, staleTime: 5_000 });
 export const caseQuery = (id: number) => queryOptions({ queryKey: ['pttt', 'one', id], queryFn: () => api(PtttDetail, `/pttt/cases/${id}`), staleTime: 0 });
+export const summaryQuery = (q: PtttSumQuery) => queryOptions({ queryKey: ['pttt', 'summary', q], queryFn: () => api(PtttSum, `/pttt/summary?${params(q)}`), placeholderData: keepPreviousData, staleTime: 5_000 });
 export const rulesQuery = queryOptions({ queryKey: ['pttt', 'rules'], queryFn: () => api(PtttRuleItem.array(), '/pttt/rules'), staleTime: 5_000 });
 export const servicesQuery = (q: PtttServiceQuery) => queryOptions({ queryKey: ['pttt', 'services', q], queryFn: () => api(PtttServicePage, `/pttt/services?${params(q)}`), placeholderData: keepPreviousData });
 export const serviceQuery = (id: number) => queryOptions({ queryKey: ['pttt', 'service', id], queryFn: () => api(PtttServiceDetail, `/pttt/services/${id}`), staleTime: 0 });

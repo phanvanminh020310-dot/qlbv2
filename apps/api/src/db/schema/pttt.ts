@@ -51,3 +51,13 @@ export const ptttMembers = pgTable('pttt_members', {
 export const ptttFunds = pgTable('pttt_funds', {
   id: serial('id').primaryKey(), caseId: integer('case_id').notNull().references(() => ptttCases.id, { onDelete: 'cascade' }), side: integer('side').notNull(), unitId: integer('unit_id').references(() => units.id), percent: percent('percent').notNull(), amount: dong('amount'),
 }, (t) => [uniqueIndex('pttt_funds_uq').on(t.caseId, t.side)]);
+
+/** Danh sách theo yêu cầu một khoa gửi cho một tháng; nhập lại thì thay cả bảng. Tiền không lưu ở đây mà tính theo bộ tỷ lệ của tháng lúc xem. */
+export const ptttSheets = pgTable('pttt_sheets', {
+  id: serial('id').primaryKey(), unitId: integer('unit_id').notNull().references(() => units.id), month: text('month').notNull(), createdBy: integer('created_by'), createdAt: now('created_at'),
+}, (t) => [uniqueIndex('pttt_sheets_uq').on(t.unitId, t.month), check('pttt_sheets_month', sql`${t.month} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`)]);
+/** `team` xếp theo thứ tự PTTT_ROLES; chưa khớp với hồ sơ nhân sự thì `personId` trống, tên giữ như trong tệp. */
+export const ptttSheetRows = pgTable('pttt_sheet_rows', {
+  id: serial('id').primaryKey(), sheetId: integer('sheet_id').notNull().references(() => ptttSheets.id, { onDelete: 'cascade' }), groupName: text('group_name').notNull(), kcb: word('kcb'), patient: word('patient'), service: word('service'), base: dong('base'),
+  mainUnitId: integer('main_unit_id').notNull().references(() => units.id), partnerUnitId: integer('partner_unit_id').references(() => units.id), method: text('method').$type<PtttMethod>().default('CHI_TIET').notNull(), team: jsonb('team').$type<{ personId: number | null; name: string }[]>().notNull(),
+}, (t) => [index('pttt_sheet_rows_sheet_idx').on(t.sheetId), check('pttt_sheet_rows_base', sql`${t.base} > 0`)]);

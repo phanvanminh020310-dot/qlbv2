@@ -63,3 +63,21 @@ export const PtttInput = z.object({
 export type PtttInput = z.infer<typeof PtttInput>;
 export const PtttMove = z.object({ updatedAt: fresh });
 export const PtttReopen = PtttMove.extend({ reason: need('lý do mở lại', 500) });
+
+const MonthOr = Month.optional().catch(undefined);
+/** Tổng hợp theo khoa, theo tháng. Để trống tháng là tháng này. */
+export const PtttSumQuery = z.object({ from: MonthOr, to: MonthOr, unitId: z.coerce.number().int().positive().optional().catch(undefined) });
+export type PtttSumQuery = z.infer<typeof PtttSumQuery>;
+const Named = z.array(z.object({ name: z.string(), amount: z.number() }));
+export const PtttBlock = z.object({
+  unitId: z.number(), unit: z.string(), code: z.string(), month: z.string(), /** Số dòng khoa gửi và số phiếu hoàn tất trên hệ thống. */ rows: z.number(), cases: z.number(), base: z.number(), named: z.number(), unnamed: z.number(), funds: Named, outer: Named, rule: z.string(), official: z.boolean(), sheetId: z.number().nullable(), canEdit: z.boolean(),
+  /** Nhóm kỹ thuật có trong tháng; các mảng `by` xếp theo đúng thứ tự này. */ groups: z.array(z.string()), unnamedBy: z.array(z.number()), fundBy: z.array(z.number()), people: z.array(z.object({ name: z.string(), staffCode: z.string(), unit: z.string(), /** Đã khớp với hồ sơ nhân sự. */ known: z.boolean(), total: z.number(), by: z.array(z.number()) })),
+});
+export type PtttBlock = z.infer<typeof PtttBlock>;
+export const PtttSum = z.object({ from: z.string(), to: z.string(), blocks: z.array(PtttBlock) });
+export type PtttSum = z.infer<typeof PtttSum>;
+export const PtttSheetImport = z.object({
+  message: z.string(), blocks: z.array(z.object({ unit: z.string(), month: z.string(), rows: z.number(), base: z.number(), /** Tháng này khoa đã có bảng, lưu là thay. */ replace: z.boolean() })),
+  /** Tên chưa gắn được với hồ sơ nhân sự. */ unknown: z.array(z.object({ name: z.string(), count: z.number(), why: z.string() })), errors: z.array(z.object({ row: z.number(), text: z.string() })),
+});
+export type PtttSheetImport = z.infer<typeof PtttSheetImport>;
