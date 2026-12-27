@@ -37,4 +37,16 @@ export function indexBoard(b: DutyBoard) {
   return { room, shift, person, posts, cells, byPerson, check };
 }
 export type BoardIndex = ReturnType<typeof indexBoard>;
+/**
+ * Vì sao ô này không sửa thẳng được và phải làm gì tiếp. `ask` là đúng điều kiện hiện nút Đổi, nên câu chữ không bao giờ bảo bấm
+ * một nút không có trên màn hình.
+ */
+export function fixedHint(posts: { start: number; startTime: string; day: string; who: number[] }[], locked: boolean, ask: (start: number, personId: number) => boolean, now = Date.now()): string | null {
+  const next = posts.filter((p) => p.start > now), first = posts[0];
+  if (!first) return null;
+  if (!next.length) return first.day === today(now) ? `Ca đã bắt đầu lúc ${first.startTime} nên không gửi yêu cầu đổi được nữa. Cần thay người gấp thì báo người điều hành lịch.` : 'Ca đã qua nên không đổi được nữa.';
+  if (!locked) return null;
+  if (next.some((p) => p.who.some((id) => ask(p.start, id)))) return 'Lịch đã chốt. Bấm nút Đổi cạnh tên bác sĩ để gửi yêu cầu, người điều hành lịch sẽ duyệt.';
+  return next.some((p) => p.who.length) ? 'Lịch đã chốt. Bạn chỉ gửi được yêu cầu đổi cho bác sĩ do mình xếp lịch.' : 'Lịch đã chốt nên không xếp thêm được. Cần người khám thì báo người điều hành lịch.';
+}
 export { today };

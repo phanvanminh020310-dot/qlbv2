@@ -8,7 +8,7 @@ import { PersonPick, type PickItem } from '../../components/person-pick.tsx';
 import { Part } from '../../components/side.tsx';
 import { Alert, Button, Check, Confirm, Segment, Tag } from '../../components/ui.tsx';
 import { HttpError, api, refresh } from '../../lib/api.ts';
-import type { BoardIndex } from '../../lib/duty.ts';
+import { fixedHint, type BoardIndex } from '../../lib/duty.ts';
 import { ChangeForm } from './change-form.tsx';
 import type { Change } from './edit.tsx';
 
@@ -26,6 +26,9 @@ export function CellPanel({ b, x, me, roomId, day, edit, busy, days }: { b: Duty
       return [{ state, item: { id: u.id, name: u.name, note: first ?? `${u.unit}${n ? `, ${n} ca` : ''}`, ...(state === 'stop' ? { tone: 'gap' as const, off: !b.canRun } : state === 'warn' ? { tone: 'canh' as const } : {}) } }];
     }).sort((p, q) => rank[p.state] - rank[q.state] || p.item.name.localeCompare(q.item.name, 'vi')).map((r) => r.item);
   }, [b, x, targets, may]);
+  /** Ai được xin đổi ở ca nào: chính mình, hoặc người xếp lịch xin cho bác sĩ khoa mình. Nút Đổi và câu hướng dẫn dùng chung. */
+  const ask = (start: number, id: number) => week.state !== 'DRAFT' && start > Date.now() && (id === me.id || (b.canArrange && !may && !!x.person.get(id)?.mine));
+  const hint = !may && (b.canArrange || posts.some((p) => p.who.some((w) => w.id === me.id))) ? fixedHint(posts.map((p) => ({ start: x.posts.get(p.id)!.start, startTime: x.shift.get(p.shiftId)!.startTime, day: p.day, who: p.who.map((w) => w.id) })), week.locked, ask) : null;
   const self = useMutation({ mutationFn: (v: { id: number; on: boolean }) => api(null, `/duty/posts/${v.id}/self`, { on: v.on }) as Promise<{ message: string }>, onSettled: () => refresh('duty') });
   return (
     <>
@@ -38,7 +41,7 @@ export function CellPanel({ b, x, me, roomId, day, edit, busy, days }: { b: Duty
             {p.who.length > 0 && <ul className="flex flex-col">{p.who.map((w) => { const u = x.person.get(w.id), warn = b.canArrange && u ? x.check(p.id, u, [p.id]).filter((q) => q.code !== 'OTHER_UNIT') : []; return (
               <li key={w.id} className="flex min-h-11 items-center gap-2 lg:min-h-9"><div className="min-w-0 flex-1"><p className="font-medium">{u?.name ?? 'Người đã xoá'}</p><p className="text-sm text-mo">{[u?.unit, SOURCE[w.source], w.note].filter(Boolean).join(', ')}</p>{warn.length > 0 && <p className="text-sm text-canh">{warn.map((q) => q.text).join('. ')}</p>}</div>
                 {may && u?.mine && <button type="button" disabled={busy} onClick={() => edit({ remove: [{ postId: p.id, personId: w.id }], add: [] })} aria-label={`Bỏ ${u.name} khỏi ${s.name}`} className="grid size-11 place-items-center rounded-md text-mo hover:bg-gap-nhat hover:text-gap lg:size-8"><X size={17} aria-hidden /></button>}
-                {week.state !== 'DRAFT' && open && (w.id === me.id || (b.canArrange && !may && u?.mine)) && <Button kind="quiet" onClick={() => setForm({ postId: p.id, outId: w.id })}><ArrowLeftRight size={16} aria-hidden />Đổi</Button>}
+                {ask(start, w.id) && <Button kind="quiet" onClick={() => setForm({ postId: p.id, outId: w.id })}><ArrowLeftRight size={16} aria-hidden />Đổi</Button>}
               </li>); })}</ul>}
             {!p.who.length && <p className="text-mo">Chưa có ai.</p>}
             {b.canSelf && !may && open && !mine && !full && <Button className="mt-2" kind="primary" busy={self.isPending} onClick={() => self.mutate({ id: p.id, on: true })}>Nhận ca này</Button>}
@@ -48,7 +51,7 @@ export function CellPanel({ b, x, me, roomId, day, edit, busy, days }: { b: Duty
       {self.error && <div className="px-4 py-3"><Alert>{self.error.message}</Alert></div>}
       {may && posts.length > 0 && <section className="border-b border-vien px-4 py-3.5"><div className="mb-2 flex min-h-8 items-center justify-between gap-3"><h3 className="font-semibold">Xếp thêm bác sĩ</h3>{posts.length > 1 && <Segment label="Xếp vào buổi" value={String(targets.length === posts.length ? 0 : part)} onChange={(v) => setPart(Number(v))} options={[{ id: '0', label: 'Cả ngày' }, ...posts.map((p) => ({ id: String(p.id), label: x.shift.get(p.shiftId)!.name.replace(/^Ca /i, '').replace(/^./, (c) => c.toUpperCase()) }))]} className="max-sm:w-auto" />}</div>
         <PersonPick key={`${roomId}|${day}`} label="Tên bác sĩ" hideLabel items={items} keepOpen autoFocus disabled={busy} onPick={(id) => edit({ remove: [], add: targets.filter((p) => !p.who.some((w) => w.id === id)).map((p) => ({ postId: p.id, personId: id })) })} /></section>}
-      {b.canArrange && !may && posts.length > 0 && <p className="border-b border-vien px-4 py-3 text-mo">{week.locked ? 'Lịch đã chốt. Bấm Đổi ở tên bác sĩ để gửi yêu cầu.' : 'Ca đã qua nên không sửa được.'}</p>}
+      {hint && <p className="border-b border-vien px-4 py-3 text-mo">{hint}</p>}
       {b.canRun && <RoomMode b={b} x={x} roomId={roomId} day={day} days={days} />}
       {form && <ChangeForm b={b} x={x} postId={form.postId} outId={form.outId} me={me} onClose={() => setForm(null)} />}
     </>
