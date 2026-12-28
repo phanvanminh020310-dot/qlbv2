@@ -46,6 +46,8 @@ const IcdPage = lazyRouteComponent(() => import('./pages/claim/icd.tsx'), 'IcdPa
 const RecordsPage = lazyRouteComponent(() => import('./pages/record/list.tsx'), 'RecordsPage');
 const FlowsPage = lazyRouteComponent(() => import('./pages/record/flows.tsx'), 'FlowsPage');
 const PtttPage = lazyRouteComponent(() => import('./pages/pttt/list.tsx'), 'PtttPage');
+const NewCasePage = lazyRouteComponent(() => import('./pages/pttt/form.tsx'), 'NewCasePage');
+const EditCasePage = lazyRouteComponent(() => import('./pages/pttt/form.tsx'), 'EditCasePage');
 const PtttSummaryPage = lazyRouteComponent(() => import('./pages/pttt/summary.tsx'), 'PtttSummaryPage');
 const PtttTrialPage = lazyRouteComponent(() => import('./pages/pttt/trial.tsx'), 'PtttTrialPage');
 const PtttServicesPage = lazyRouteComponent(() => import('./pages/pttt/services.tsx'), 'PtttServicesPage');
@@ -59,6 +61,7 @@ const HeadcountPage = lazyRouteComponent(() => import('./pages/report/headcount.
 const DocTemplatesPage = lazyRouteComponent(() => import('./pages/doc-templates.tsx'), 'DocTemplatesPage');
 /** Hồ sơ đang mở trong khung bên, nằm trên địa chỉ để gửi cho người khác được. */
 const opened = (s: Record<string, unknown>): { mo?: number } => { const n = Number(s.mo); return Number.isInteger(n) && n > 0 ? { mo: n } : {}; };
+const casesSearch = (s: Record<string, unknown>): PtttQuery & { mo?: number } => ({ ...PtttQuery.catch(PtttQuery.parse({})).parse(s), ...opened(s) });
 /** Vào thẳng địa chỉ mà chưa có quyền thì hiện lời giải thích thay vì trang lỗi. */
 const guard = (Page: ComponentType) => function Guarded() { const { data: me } = useQuery(meQuery), here = locate(useRouterState({ select: (x) => x.location.pathname })); return !me ? null : here && !canSee(me, here.item) ? <PendingPage /> : <Page />; };
 
@@ -100,7 +103,9 @@ const routes = root.addChildren([login, scanFace, shell.addChildren([
   createRoute({ getParentRoute: () => shell, path: '/bhyt/icd', component: guard(IcdPage), validateSearch: (s: Record<string, unknown>): IcdQuery & { mo?: number } => ({ ...IcdQuery.catch(IcdQuery.parse({})).parse(s), ...opened(s) }) }),
   createRoute({ getParentRoute: () => shell, path: '/benh-an', component: guard(RecordsPage), validateSearch: (s: Record<string, unknown>): RecordQuery & { mo?: number } => ({ ...RecordQuery.catch(RecordQuery.parse({})).parse(s), ...opened(s) }) }),
   createRoute({ getParentRoute: () => shell, path: '/benh-an/quy-trinh', component: guard(FlowsPage) }),
-  createRoute({ getParentRoute: () => shell, path: '/pttt', component: guard(PtttPage), validateSearch: (s: Record<string, unknown>): PtttQuery & { mo?: number } => ({ ...PtttQuery.catch(PtttQuery.parse({})).parse(s), ...opened(s) }) }),
+  createRoute({ getParentRoute: () => shell, path: '/pttt', component: guard(PtttPage), validateSearch: casesSearch }),
+  createRoute({ getParentRoute: () => shell, path: '/pttt/lap-phieu', component: guard(NewCasePage), validateSearch: casesSearch }),
+  createRoute({ getParentRoute: () => shell, path: '/pttt/$id/sua', component: guard(EditCasePage), validateSearch: casesSearch }),
   createRoute({ getParentRoute: () => shell, path: '/pttt/tong-hop', component: guard(PtttSummaryPage), validateSearch: (s: Record<string, unknown>): PtttSumQuery => PtttSumQuery.parse(s) }),
   createRoute({ getParentRoute: () => shell, path: '/pttt/tinh-thu', component: guard(PtttTrialPage) }),
   createRoute({ getParentRoute: () => shell, path: '/pttt/danh-muc', component: guard(PtttServicesPage), validateSearch: (s: Record<string, unknown>): PtttServiceQuery & { mo?: number } => ({ ...PtttServiceQuery.catch(PtttServiceQuery.parse({})).parse(s), ...opened(s) }) }),

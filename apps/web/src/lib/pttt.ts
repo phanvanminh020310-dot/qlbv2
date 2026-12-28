@@ -3,6 +3,8 @@ import { PtttDetail, PtttPage, PtttRuleItem, PtttServiceDetail, PtttServiceName,
 import { api } from './api.ts';
 import { params } from './asset.ts';
 
+/** Câu báo kết quả của trang lập phiếu, danh sách hiện ra một lần khi quay về. */
+export const said = { text: '' };
 export const casesQuery = (q: PtttQuery) => queryOptions({ queryKey: ['pttt', 'list', q], queryFn: () => api(PtttPage, `/pttt/cases?${params(q)}`), placeholderData: keepPreviousData, staleTime: 5_000 });
 export const caseQuery = (id: number) => queryOptions({ queryKey: ['pttt', 'one', id], queryFn: () => api(PtttDetail, `/pttt/cases/${id}`), staleTime: 0 });
 export const summaryQuery = (q: PtttSumQuery) => queryOptions({ queryKey: ['pttt', 'summary', q], queryFn: () => api(PtttSum, `/pttt/summary?${params(q)}`), placeholderData: keepPreviousData, staleTime: 5_000 });
