@@ -1,4 +1,4 @@
-/** Bản in của phần tài sản: bảng tổng hợp và biên bản kiểm kê (giữ mẫu cũ), Excel kiểm kê, biên bản bàn giao, tem. */
+/** Bản in của phần tài sản: các bản in kiểm kê theo khung bảng tổng hợp, Excel kiểm kê, biên bản bàn giao, tem. */
 import type { FastifyInstance } from 'fastify';
 import { alias } from 'drizzle-orm/pg-core';
 import { and, asc, between, eq, inArray, isNull, or, sql } from 'drizzle-orm';
@@ -16,15 +16,14 @@ import { Canvas } from '../print/canvas.ts';
 import { sendFile, toDocx, toPdf } from '../print/pdf.ts';
 import { addTable, dayText, docHead, headOf, pdfTable, signRow, type TableReport } from '../print/table.ts';
 import type { Settings } from '../settings/service.ts';
-import { buildMinutes } from './print-minutes.ts';
-import { buildStocktakeDoc } from './print-stocktake.ts';
+import { buildStocktakeDoc, type StocktakePrint } from './print-stocktake.ts';
 import { mustIn, seesMoney, treeOf, under } from './store.ts';
 import { fromUnit } from './vouchers.ts';
 
 const { assets: a, assetBooks: b, assetGroups: g, assetModels: m, places: pl, units, people: p, suppliers: s, stocktakes: st, stocktakeLines: sl, vouchers: v, voucherLines: vl } = t;
 export const RESULTS = { MATCH: 'Khớp', MOVED: 'Sai vị trí', WORN: 'Khác tình trạng', MISSING: 'Thiếu', EXTRA: 'Thừa', UNKNOWN: 'Chưa có hồ sơ', '': '' } as const;
 const SETTLES = { MOVE: 'Điều chuyển', LOST: 'Báo mất', BROKEN: 'Báo hỏng', ACCEPT: 'Ghi nhận', '': '' } as const;
-const vnDay = (d: Date | null) => today(d?.getTime() ?? Date.now()), whole = (n: number) => n.toLocaleString('vi-VN', { maximumFractionDigits: 0 }), signed = (n: number) => (n > 0 ? '+' : '-');
+const vnDay = (d: Date | null) => today(d?.getTime() ?? Date.now());
 const moment = (d: Date | null) => (d ? d.toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' }) : '');
 /** Câu phạm vi viết đúng như trên bản in cũ. */
 async function printScope(db: Db, x: CountScope) {
@@ -32,7 +31,8 @@ async function printScope(db: Db, x: CountScope) {
   const [bn, un, pn, gn] = await Promise.all([names(b, x.bookIds), names(units, x.unitIds), names(pl, x.placeIds), names(g, x.groupIds)]);
   return [bn, un ? un + (x.store ? ' + kho' : '') : x.store ? 'Toàn viện' : 'Toàn viện (không gồm kho)', pn && `Vị trí: ${pn}`, gn && `Loại: ${gn}`].filter(Boolean).join(' · ');
 }
-const PrintQuery = z.object({ what: z.enum(['summary', 'minutes', 'xlsx']), diff: z.enum(['0', '1']).default('0'), /** Khoa cần in, cách nhau dấu phẩy; 0 là trong kho. Trống là cả đợt. */ units: z.string().regex(/^(\d+(,\d+)*)?$/).default('') });
+/** Ba bản in cùng một khung: `summary` gộp theo mẫu máy, `minutes` mỗi tài sản một dòng, thêm `diff=1` thì chỉ dòng chênh lệch. */
+const PrintQuery = z.object({ what: z.enum(['summary', 'minutes', 'xlsx']), diff: z.enum(['0', '1']).default('0'), /** Khoa cần in, cách nhau dấu phẩy; 0 là trong kho. Mỗi khoa một bảng. Trống là cả đợt. */ units: z.string().regex(/^(\d+(,\d+)*)?$/).default('') });
 const VoucherPrint = z.object({ as: z.enum(['pdf', 'docx']).default('pdf') });
 
 export function registerAssetPrint(app: FastifyInstance, db: Db, conf: Settings) {
@@ -58,34 +58,28 @@ export function registerAssetPrint(app: FastifyInstance, db: Db, conf: Settings)
         rows: live.map((r, i) => ({ stt: i + 1, code: codeOf(r), name: nameOf(r), serial: r.x?.serial, bookUnit: r.l.expected ? r.bu ?? 'Trong kho' : '', bookPlace: r.bp, bookCond: r.l.bookCondition && CONDITIONS[r.l.bookCondition], cost: r.l.bookCost, left: r.l.bookLeft, state: { WAIT: 'Chưa kiểm', SEEN: 'Có', ABSENT: 'Không thấy' }[r.l.state], unit: r.l.state === 'SEEN' ? r.au ?? 'Trong kho' : '', place: r.ap, cond: r.l.condition && CONDITIONS[r.l.condition], result: RESULTS[r.l.result], by: r.by, at: moment(r.l.at), settle: SETTLES[r.l.settle], note: r.l.note })) }, head);
       return sendFile(reply, 'xlsx', `Kiểm kê ${x.code}`, Buffer.from(await wb.xlsx.writeBuffer()));
     }
-    if (q.what === 'minutes') {
-      const sum = (f: (r: (typeof live)[number]) => boolean, k?: 'bookCost' | 'bookLeft') => live.reduce((n, r) => n + (f(r) ? (k ? r.l[k] : 1) : 0), 0), is = (...k: string[]) => (r: (typeof live)[number]) => k.includes(r.l.result), extra = sum(is('EXTRA', 'UNKNOWN')), chair = x.committee.find((c) => /chủ tịch|trưởng ban/i.test(c.role ?? '')) ?? x.committee[0];
-      const file = await buildMinutes({
-        parentOrgName: head.parent, hospitalName: head.hospital, code: x.code, inventoryName: x.name, placeDateText: placeText, scopeText: scope, decisionText: x.decisionNo || '………………………………………………', snapshotText: `Thời điểm kiểm kê: ${moment(x.startedAt) || '……'}${x.finishedAt ? ` — kết thúc ${moment(x.finishedAt)}` : ''}`,
-        committeeText: x.committee.length ? x.committee.map((c) => `- Ông/bà ${c.rank ? `${c.rank} ` : ''}${c.name}${c.position ? `, ${c.position}` : ''}${c.role ? ` — ${c.role}` : ''}`).join('\n') : '- ………………………………………………',
-        summaryText: `Theo sổ sách: ${sum((r) => r.l.expected)} tài sản, nguyên giá ${whole(sum((r) => r.l.expected, 'bookCost'))} đồng. Thực tế kiểm kê: có mặt ${Math.max(0, sum((r) => r.l.state === 'SEEN') - extra)} tài sản, nguyên giá ${whole(sum((r) => r.l.expected && r.l.state === 'SEEN', 'bookCost'))} đồng. `
-          + `Thiếu: ${sum(is('MISSING'))} (nguyên giá ${whole(sum(is('MISSING'), 'bookCost'))}, giá trị còn lại ${whole(sum(is('MISSING'), 'bookLeft'))} đồng). Thừa: ${extra}. Sai vị trí: ${sum(is('MOVED'))}. Khác tình trạng: ${sum(is('WORN'))}.`
-          + (cut.deleted || cut.out ? ` Không tính vào tổng trên: hồ sơ đã xoá trong đợt ${cut.deleted}, hồ sơ ra khỏi phạm vi trong đợt ${cut.out} (giữ dòng đối chiếu trong phần mềm/phụ lục bảng tổng hợp).` : ''),
-        detailNote: q.diff === '1' ? 'Chi tiết các tài sản chênh lệch:' : 'Chi tiết kết quả kiểm kê:', conclusion: x.conclusion || '………………………………………………………………………………………………………………', creatorName: maker, chairName: chair?.name ?? '', approverName: boss,
-        items: live.filter((r) => q.diff !== '1' || !['', 'MATCH'].includes(r.l.result)).map((r) => {
-          const book = r.l.expected ? 1 : 0, real = r.l.state === 'SEEN' ? 1 : 0, d = real - book, real2 = r.l.result === 'MOVED' || r.l.result === 'EXTRA' ? [r.au ?? 'Kho', r.ap].filter(Boolean).join(' — ') : '';
-          return { code: codeOf(r), nameText: [nameOf(r) || (r.x ? '' : '(Chưa có hồ sơ)'), r.x?.serial && `S/N: ${r.x.serial}`].filter(Boolean).join('\n'), placeText: [r.bu ?? (r.l.expected ? 'Kho' : ''), r.bp].filter(Boolean).join(' — '), bookQty: book ? '1' : '', bookCost: book ? whole(r.l.bookCost) : '', realQty: real ? '1' : '', realCost: real ? whole(r.l.bookCost) : '', diffQty: d ? `${signed(d)}1` : '', diffCost: d ? `${signed(d)}${whole(r.l.bookCost)}` : '',
-            resultText: [RESULTS[r.l.result], real2 && `thực tế: ${real2}`, r.l.result === 'WORN' || (r.l.condition && r.l.condition !== r.l.bookCondition) ? `tình trạng: ${r.l.condition ? CONDITIONS[r.l.condition] : ''}` : '', r.l.note].filter(Boolean).join('; ') };
-        }),
-      });
-      return sendFile(reply, 'pdf', `Biên bản kiểm kê ${x.code}`, file);
-    }
+    const each = q.what === 'minutes', diff = each && q.diff === '1', at = (u: string | null, y: string | null, store = 'Kho') => [u ?? store, y].filter(Boolean).join(', ');
     const what = (y: typeof a.$inferSelect | null, md: typeof m.$inferSelect | null, gr: { code: string; name: string } | null) => ({ modelId: md?.id ?? null, modelCode: md?.code ?? '', modelName: md?.name ?? '', modelGroup: md?.section ?? '', modelPrice: md?.price ?? 0, groupCode: gr?.code ?? '', groupName: gr?.name ?? '', name: y?.name ?? '', unit: y?.unitName ?? '', qty: y?.quantity ?? 1 });
-    const gs = x.scope.groupIds.length ? under(x.scope.groupIds, await treeOf(db, g)) : [], gone = await db.selectDistinctOn([a.id], { x: a, m, g: { code: g.code, name: g.name } }).from(vl).innerJoin(v, eq(v.id, vl.voucherId)).innerJoin(a, eq(a.id, vl.assetId)).leftJoin(m, eq(m.id, a.modelId)).leftJoin(g, eq(g.id, a.groupId))
+    const own = (code: string, serial: string | undefined, spot: string, note: (string | false | null | undefined)[], cost: number, qty = 1) => (each ? { own: { code, detail: [serial && `SN ${serial}`, spot].filter(Boolean).join('. '), note: note.filter(Boolean).join('; '), price: Math.round(cost / Math.max(1, qty)) } } : {});
+    const gs = x.scope.groupIds.length ? under(x.scope.groupIds, await treeOf(db, g)) : [], gone = diff ? [] : await db.selectDistinctOn([a.id], { x: a, m, g: { code: g.code, name: g.name }, kind: v.kind, voucher: v.code, u: units.name, pl: pl.name }).from(vl).innerJoin(v, eq(v.id, vl.voucherId)).innerJoin(a, eq(a.id, vl.assetId)).leftJoin(m, eq(m.id, a.modelId)).leftJoin(g, eq(g.id, a.groupId)).leftJoin(units, eq(units.id, a.unitId)).leftJoin(pl, eq(pl.id, a.placeId))
       .where(and(eq(v.state, 'DONE'), inArray(v.kind, ['RETIRE', 'LOSE']), between(v.day, year, day), sql`not exists (select 1 from stocktake_lines z where z.stocktake_id = ${id} and z.asset_id = ${a.id})`, x.scope.bookIds.length ? inArray(a.bookId, x.scope.bookIds) : undefined, x.scope.unitIds.length ? inArray(a.unitId, x.scope.unitIds) : undefined, gs.length ? inArray(a.groupId, gs) : undefined, ofUnits(a.unitId))).orderBy(asc(a.id));
+    const books = x.scope.bookIds.length === 1 ? await db.select().from(b).where(eq(b.id, x.scope.bookIds[0]!)) : [], label = books[0] ? (books[0].shortName || books[0].name).trim() : '', named = label ? `${/^(tài sản|trang bị|thiết bị)/i.test(label) ? '' : 'TRANG BỊ '}${label.toUpperCase()}` : 'TÀI SẢN';
+    const picked = pick.some(Boolean) ? (await db.select({ id: units.id, n: units.name }).from(units).where(inArray(units.id, pick)).orderBy(asc(units.sortOrder), asc(units.name))).map((r) => ({ id: r.id as number | null, n: r.n })) : []; if (pick.includes(0)) picked.push({ id: null, n: 'Kho / chưa cấp phát' });
     /** Bảng tổng hợp gọi tên dòng theo tài sản vào đợt trước nhất. */
-    const byId = [...rows].sort((y, z) => y.l.id - z.l.id), byBook = live.length > 0 && live.every((r) => r.l.state === 'WAIT'), sum = summarize(byId.filter((r) => r.l.sync !== 'DELETED' && r.l.sync !== 'OUT').map((r): CountedItem => ({ ...what(r.x, r.m, r.g), cost: r.l.bookCost || (r.x?.cost ?? 0), expected: r.l.expected, found: r.l.state === 'SEEN', result: r.l.result, added: !!r.x?.gotOn && r.x.gotOn >= year && r.x.gotOn <= day, condition: r.l.condition, bookCondition: r.l.bookCondition, grade: r.x?.grade ?? null, bookStatus: r.l.bookStatus, settle: r.l.settle })), gone.map((r) => what(r.x, r.m, r.g)), byBook);
-    const books = x.scope.bookIds.length === 1 ? await db.select().from(b).where(eq(b.id, x.scope.bookIds[0]!)) : [], label = books[0] ? (books[0].shortName || books[0].name).trim() : '', names = new Map(pick.some(Boolean) ? (await db.select({ id: units.id, n: units.name }).from(units).where(inArray(units.id, pick))).map((r) => [r.id, r.n]) : []), only = pick.length ? [...pick.filter(Boolean).map((u) => names.get(u) ?? `Khoa #${u}`), ...(pick.includes(0) ? ['Kho / chưa cấp phát'] : [])].join(', ') : '';
-    const doc = buildStocktakeDoc({
-      parentOrgName: head.parent, hospitalName: head.hospital, title: label ? `BẢNG TỔNG HỢP KIỂM KÊ ${/^(tài sản|trang bị|thiết bị)/i.test(label) ? '' : 'TRANG BỊ '}${label.toUpperCase()}` : 'BẢNG TỔNG HỢP KIỂM KÊ TÀI SẢN', subtitle: `${x.name} (${x.code})${only ? ` — ${only}` : ''}`, scopeText: only ? `${scope} · Khoa in: ${only}` : scope, snapshotDate: day, placeDateText: placeText, draft: x.state !== 'DONE', valueByBook: byBook, ...sum, signatures: signatures(x.committee, maker, boss),
-      appendix: byId.filter((r) => !r.l.expected || r.l.sync !== '').map((r) => ({ code: codeOf(r), name: nameOf(r), serial: r.x?.serial ?? '', department: r.au ?? '', checkedBy: r.by ?? '', note: r.l.sync === 'DELETED' ? 'Hồ sơ tài sản đã bị xoá trong đợt kiểm kê — không tính vào tổng' : r.l.sync === 'OUT' ? 'Hồ sơ đã ra khỏi phạm vi trong đợt kiểm kê — không tính vào tổng' : r.l.sync === 'ADDED' ? 'Bổ sung trong đợt (thêm mới sau khi chốt sổ)' : 'Thừa — ngoài sổ sách đợt này' })),
-    });
-    return sendFile(reply, 'pdf', `Tổng hợp kiểm kê ${x.code}${only ? ' theo khoa' : ''}`, await toPdf(doc));
+    const byId = [...rows].sort((y, z) => y.l.id - z.l.id), signs = signatures(x.committee, maker, boss);
+    const table = (only: { id: number | null; n: string } | null): StocktakePrint => {
+      const mine = only ? byId.filter((r) => (r.l.expected ? r.l.bookUnitId : r.l.unitId) === only.id) : byId, on = mine.filter((r) => r.l.sync !== 'DELETED' && r.l.sync !== 'OUT'), byBook = !diff && on.length > 0 && on.every((r) => r.l.state === 'WAIT'), extra = (r: (typeof rows)[number]) => r.l.result === 'EXTRA' || r.l.result === 'UNKNOWN';
+      const sum = summarize(on.filter((r) => !diff || !['', 'MATCH'].includes(r.l.result)).map((r): CountedItem => ({ ...what(r.x, r.m, r.g), cost: r.l.bookCost || (r.x?.cost ?? 0), expected: r.l.expected, found: r.l.state === 'SEEN', result: r.l.result, added: !!r.x?.gotOn && r.x.gotOn >= year && r.x.gotOn <= day, condition: r.l.condition, bookCondition: r.l.bookCondition, grade: r.x?.grade ?? null, bookStatus: r.l.bookStatus, settle: r.l.settle,
+        ...own(codeOf(r), r.x?.serial, r.l.expected ? at(only ? '' : r.bu, r.bp) : '', [r.l.result === '' ? 'Chưa kiểm' : r.l.result !== 'MATCH' && RESULTS[r.l.result], (r.l.result === 'MOVED' || extra(r)) && `thấy ở ${at(r.au, r.ap)}`, r.l.condition && (r.l.result === 'WORN' || r.l.condition !== r.l.bookCondition) && `tình trạng ${CONDITIONS[r.l.condition].toLowerCase()}`, r.l.sync === 'ADDED' && 'Bổ sung trong đợt', r.l.note], r.l.bookCost || (r.x?.cost ?? 0), r.x?.quantity) })),
+      gone.filter((r) => !only || r.x.unitId === only.id).map((r) => ({ ...what(r.x, r.m, r.g), ...own(r.x.code, r.x.serial, at(only ? '' : r.u, r.pl), [`${r.kind === 'LOSE' ? 'Báo mất' : 'Thanh lý'}, ${r.voucher}`], r.x.cost, r.x.quantity) })), byBook);
+      return {
+        parentOrgName: head.parent, hospitalName: head.hospital, title: `${diff ? 'BIÊN BẢN KIỂM KÊ CHÊNH LỆCH' : each ? 'BIÊN BẢN KIỂM KÊ CHI TIẾT' : 'BẢNG TỔNG HỢP KIỂM KÊ'} ${named}`, subtitle: `${x.name} (${x.code})${only ? ` — ${only.n}` : ''}`, scopeText: [scope, only && `Khoa in: ${only.n}`, each && x.decisionNo && `Căn cứ: ${x.decisionNo}`].filter(Boolean).join(' · '), snapshotDate: day, placeDateText: placeText, draft: x.state !== 'DONE', valueByBook: byBook, ...sum, signatures: signs,
+        ...(each ? { detail: true, conclusion: x.conclusion, appendixTitle: 'PHỤ LỤC: HỒ SƠ ĐÃ XOÁ VÀ NGOÀI PHẠM VI TRONG ĐỢT' } : {}), ...(diff ? { emptyText: 'Không có tài sản chênh lệch' } : {}),
+        appendix: diff ? [] : mine.filter((r) => (each ? r.l.sync === 'DELETED' || r.l.sync === 'OUT' : !r.l.expected || r.l.sync !== '')).map((r) => ({ code: codeOf(r), name: nameOf(r), serial: r.x?.serial ?? '', department: r.au ?? '', checkedBy: r.by ?? '', note: r.l.sync === 'DELETED' ? 'Hồ sơ tài sản đã bị xoá trong đợt kiểm kê — không tính vào tổng' : r.l.sync === 'OUT' ? 'Hồ sơ đã ra khỏi phạm vi trong đợt kiểm kê — không tính vào tổng' : r.l.sync === 'ADDED' ? 'Bổ sung trong đợt (thêm mới sau khi chốt sổ)' : 'Thừa — ngoài sổ sách đợt này' })),
+      };
+    };
+    const [one, ...more] = picked.length ? picked.map(table) : [table(null)];
+    return sendFile(reply, 'pdf', `${diff ? 'Kiểm kê chênh lệch' : each ? 'Kiểm kê chi tiết' : 'Tổng hợp kiểm kê'} ${x.code}${pick.length ? ' theo khoa' : ''}`, await toPdf(buildStocktakeDoc(one!, ...more)));
   });
 
   /** Biên bản theo chứng từ. Có nơi nhận thì là biên bản bàn giao, có hai bên ký. */

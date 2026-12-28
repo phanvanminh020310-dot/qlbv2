@@ -1,4 +1,7 @@
-/** Bảng tổng hợp kiểm kê (A4 ngang). Mẫu này giữ y nguyên bản cũ theo yêu cầu của bệnh viện: không sửa bố cục, cỡ chữ, độ rộng cột. */
+/**
+ * Khung in kiểm kê (A4 ngang), dùng chung cho bảng tổng hợp, bản chi tiết, bản chênh lệch và bảng của từng khoa.
+ * Bảng tổng hợp giữ y nguyên bản cũ theo yêu cầu của bệnh viện: không sửa bố cục, cỡ chữ, độ rộng cột.
+ */
 import { SUMMARY_KEYS, moneyWords, type SummaryKey, type SummaryNumbers, type SummarySection } from '@qlbs/rules';
 
 export interface StocktakePrint {
@@ -18,6 +21,11 @@ export interface StocktakePrint {
   signatures: { title: string; names: string[] }[];
   /** Phụ lục từng chiếc: thiết bị Thừa/ngoài sổ, bổ sung trong đợt, hồ sơ đã xoá trong đợt */
   appendix?: { code: string; name: string; serial: string; department: string; checkedBy: string; note: string }[];
+  appendixTitle?: string;
+  /** Mỗi tài sản một dòng: cột Mã số rộng hơn để đủ mã tài sản. */
+  detail?: boolean;
+  emptyText?: string;
+  conclusion?: string;
 }
 
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX'];
@@ -38,7 +46,7 @@ function vertical(lines: string[], height: number, width = 20, fontSize = 7.5, b
 
 const NUMERIC_COLS: readonly SummaryKey[] = SUMMARY_KEYS;
 
-export function buildStocktakeDoc(input: StocktakePrint) {
+function page(input: StocktakePrint) {
   const H1 = 26; // tầng 1
   const H2 = 13; // tầng 2
   const H3 = 56; // tầng 3 (chữ dọc)
@@ -84,7 +92,7 @@ export function buildStocktakeDoc(input: StocktakePrint) {
       body.push([
         { text: String(ri + 1), alignment: 'center' },
         { text: r.code, bold: true, alignment: 'center' },
-        { text: r.name },
+        r.detail ? { text: [`${r.name}\n`, { text: r.detail, italics: true, fontSize: 6.8 }] } : { text: r.name },
         { text: r.unit, alignment: 'center' },
         { text: num(r.unitPrice), alignment: r.unitPrice ? 'right' : 'center' },
         ...numCells(r),
@@ -92,11 +100,11 @@ export function buildStocktakeDoc(input: StocktakePrint) {
       ]),
     );
   });
-  if (!input.sections.length) body.push([{ text: 'Không có dữ liệu kiểm kê', colSpan: 5 + NUMERIC_COLS.length + 1, italics: true, alignment: 'center' }, ...Array(5 + NUMERIC_COLS.length).fill(ph)]);
+  if (!input.sections.length) body.push([{ text: input.emptyText ?? 'Không có dữ liệu kiểm kê', colSpan: 5 + NUMERIC_COLS.length + 1, italics: true, alignment: 'center' }, ...Array(5 + NUMERIC_COLS.length).fill(ph)]);
   body.push([{ text: 'TỔNG CỘNG', colSpan: 5, bold: true, alignment: 'center' }, ph, ph, ph, ph, ...numCells(input.total, { bold: true }), { text: '' }]);
 
   // Độ rộng (pt) theo tỉ lệ bảng Excel gốc; cột Danh mục lấy phần còn lại (~135pt trên A4 ngang)
-  const widths: (number | string)[] = [18, 34, '*', 26, 52, 20, 20, 20, 20, 20, 62, 20, 20, 20, 20, 20, 20, 20, 20, 20, 22, 22, 20, 60];
+  const widths: (number | string)[] = [18, input.detail ? 47 : 34, '*', 26, 52, 20, 20, 20, 20, 20, 62, 20, 20, 20, 20, 20, 20, 20, 20, 20, 22, 22, 20, 60];
   // Khối ký giống mẫu Excel: một hàng chức danh (IN HOA) → khoảng trống ký → một hàng "Cấp bậc Họ tên"; tối đa 6 người/hàng
   const sigRows: unknown[] = [];
   const sigs = input.signatures;
@@ -149,6 +157,7 @@ export function buildStocktakeDoc(input: StocktakePrint) {
           ],
           margin: [0, 2, 0, 0],
         },
+        ...(input.conclusion ? [{ columns: [{ width: 70, text: 'Kết luận:', bold: true, fontSize: 11 }, { width: '*', text: input.conclusion, fontSize: 11 }], margin: [0, 2, 0, 0] }] : []),
       ],
       margin: [60, 8, 0, 0],
       unbreakable: true,
@@ -156,7 +165,7 @@ export function buildStocktakeDoc(input: StocktakePrint) {
     ...(input.appendix?.length
       ? [{
           stack: [
-            { text: 'PHỤ LỤC: THIẾT BỊ THỪA / NGOÀI SỔ SÁCH, BỔ SUNG, HỒ SƠ ĐÃ XOÁ VÀ NGOÀI PHẠM VI TRONG ĐỢT', bold: true, fontSize: 11, alignment: 'center', margin: [0, 14, 0, 4] },
+            { text: input.appendixTitle ?? 'PHỤ LỤC: THIẾT BỊ THỪA / NGOÀI SỔ SÁCH, BỔ SUNG, HỒ SƠ ĐÃ XOÁ VÀ NGOÀI PHẠM VI TRONG ĐỢT', bold: true, fontSize: 11, alignment: 'center', margin: [0, 14, 0, 4] },
             {
               fontSize: 8.5,
               table: {
@@ -181,13 +190,22 @@ export function buildStocktakeDoc(input: StocktakePrint) {
     },
   ];
 
+  return content;
+}
+
+/** Nhiều bảng thì mỗi bảng sang trang mới và đánh số trang riêng, để tách ra gửi từng khoa. */
+export function buildStocktakeDoc(first: StocktakePrint, ...more: StocktakePrint[]) {
+  const parts = [first, ...more].map(page);
+  for (const p of parts.slice(1)) (p[0] as Record<string, unknown>).pageBreak = 'before';
+  // Trang đầu của từng bảng, pdfmake ghi vào dòng tên bảng lúc xếp chữ nên chân trang đọc lại được.
+  const starts = () => parts.map((p) => (p[1] as { positions?: { pageNumber: number }[] }).positions?.[0]?.pageNumber ?? 1);
   return {
     pageSize: 'A4',
     pageOrientation: 'landscape',
     pageMargins: [22, 22, 22, 26],
     defaultStyle: { font: 'TimesNewRoman', fontSize: 9, lineHeight: 1.05 },
-    info: { title: input.title },
-    footer: (page: number, pages: number) => ({ text: `Trang ${page}/${pages}`, alignment: 'right', fontSize: 8, margin: [0, 6, 22, 0] }),
-    content,
+    info: { title: first.title },
+    footer: (now: number, pages: number) => { const at = starts(), i = at.findLastIndex((n) => n <= now), from = at[i] ?? 1, to = (at[i + 1] ?? pages + 1) - 1; return { text: `Trang ${now - from + 1}/${to - from + 1}`, alignment: 'right', fontSize: 8, margin: [0, 6, 22, 0] }; },
+    content: parts.flat(),
   };
 }

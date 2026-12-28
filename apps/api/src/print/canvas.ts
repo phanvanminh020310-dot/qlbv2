@@ -1,4 +1,4 @@
-/** Vẽ bản in theo toạ độ milimét, cho những mẫu phải đúng từng vị trí: biên bản kiểm kê, tem tài sản. */
+/** Vẽ bản in theo toạ độ milimét, cho những mẫu phải đúng từng vị trí như tem tài sản. */
 import { createRequire } from 'node:module';
 import { fontSet, type FontSet } from './fonts.ts';
 

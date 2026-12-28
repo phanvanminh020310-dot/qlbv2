@@ -2,7 +2,7 @@
 import ExcelJS from 'exceljs';
 import { cellOf, dayOfTime, dmyy, isDay, isNumber, type ColumnDef } from '@qlbs/rules';
 
-export interface Column { key: string; label: string; type: 'text' | 'number' | 'money' | 'date'; width: number; align?: 'right'; /** Không ngắt đôi, như cột mã. */ keep?: boolean }
+export interface Column { key: string; label: string; type: 'text' | 'number' | 'money' | 'date'; width: number; align?: 'right'; /** Không ngắt đôi, như cột mã, cột tiền. */ keep?: boolean }
 export type Cell = string | number | null | undefined;
 export interface TableReport { title: string; note: string; columns: Column[]; rows: Record<string, Cell>[]; total: Record<string, number> }
 export interface Letterhead { parent: string; hospital: string; place: string }
@@ -39,7 +39,7 @@ export const signRow = (l: { title: string; name?: string }[]) => ({ columns: l.
 /** Ước độ rộng một mã theo cỡ chữ, hơi dư để không bị ngắt ở dấu gạch. */
 const spread = (s: string) => [...s].reduce((n, c) => n + (/[-. ]/.test(c) ? 0.35 : /[\d]/.test(c) ? 0.5 : c === c.toLowerCase() ? 0.5 : 0.7), 0.1);
 export function pdfTable(r: Pick<TableReport, 'columns' | 'rows' | 'total'>, wide: number, size = 9.5) {
-  const sum = r.columns.reduce((n, c) => n + c.width, 0), at = (c: Column) => (right(c) || c.align ? 'right' : c.type === 'date' ? 'center' : 'left'), room = wide - r.columns.length * 6.5, base = r.columns.map((c) => (c.width / sum) * room), fit = r.columns.map((c, i) => (c.keep ? Math.min(room * 0.3, Math.max(base[i]!, ...r.rows.map((x) => spread(show(c, x[c.key])) * size))) : 0)), rest = base.reduce((n, w, i) => n + (fit[i] ? 0 : w), 0), spare = room - fit.reduce((n, w) => n + w, 0), lead = Math.max(1, r.columns.findIndex((c) => c.key in r.total));
+  const sum = r.columns.reduce((n, c) => n + c.width, 0), at = (c: Column) => (right(c) || c.align ? 'right' : c.type === 'date' ? 'center' : 'left'), room = wide - r.columns.length * 6.5, base = r.columns.map((c) => (c.width / sum) * room), fit = r.columns.map((c, i) => (c.keep ? Math.min(room * 0.3, Math.max(base[i]!, ...r.rows.map((x) => spread(show(c, x[c.key])) * size), c.key in r.total ? spread(money(r.total[c.key]!)) * size : 0)) : 0)), rest = base.reduce((n, w, i) => n + (fit[i] ? 0 : w), 0), spare = room - fit.reduce((n, w) => n + w, 0), lead = Math.max(1, r.columns.findIndex((c) => c.key in r.total));
   return { fontSize: size, layout: plainLine, table: { headerRows: 1, dontBreakRows: true, widths: base.map((w, i) => fit[i] || (w / rest) * spare), body: [r.columns.map((c) => ({ text: c.label, bold: true, alignment: 'center', fillColor: '#e2e8f0' })), ...r.rows.map((x) => r.columns.map((c) => ({ text: show(c, x[c.key]), alignment: at(c) }))), ...(Object.keys(r.total).length ? [r.columns.map((c, i) => (i && i < lead ? {} : { text: c.key in r.total ? money(r.total[c.key]!) : i ? '' : 'Cộng', bold: true, alignment: i ? at(c) : lead > 1 ? 'center' : 'left', ...(i ? {} : { colSpan: lead }) }))] : [])] } };
 }
 export function tableDoc(r: TableReport, h: Letterhead, day: string, signs = ['Người lập', 'Kế toán', 'Thủ trưởng đơn vị']) {

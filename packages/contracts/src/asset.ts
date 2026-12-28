@@ -167,7 +167,8 @@ export const WearPreview = z.object({ year: z.number(), lines: z.array(WearLine)
 export type WearPreview = z.infer<typeof WearPreview>;
 export const WearRunInput = z.object({ year: z.number().int().min(1950).max(2100), bookId: pick, note: text(500).default(''), /** Tổng đang thấy trên màn hình; khác đi thì sổ vừa đổi. */ total: z.number() });
 
-export const ReportKind = z.enum(['LEDGER', 'UNITS', 'GROUPS', 'CHANGES', 'WEAR', 'RETIRED']);
+/** CHANGES gộp theo nhóm, CHANGE_ITEMS là từng tài sản tăng, giảm trong cùng khoảng ngày. */
+export const ReportKind = z.enum(['LEDGER', 'UNITS', 'GROUPS', 'CHANGES', 'CHANGE_ITEMS', 'WEAR', 'RETIRED']);
 export type ReportKind = z.infer<typeof ReportKind>;
 export const ReportQuery = z.object({ kind: ReportKind, from: Day, to: Day, bookId: num, unitId: z.coerce.number().int().min(0).optional() }).refine((v) => v.from <= v.to, { path: ['to'], message: 'Đến ngày phải sau từ ngày' });
 export type ReportQuery = z.infer<typeof ReportQuery>;
