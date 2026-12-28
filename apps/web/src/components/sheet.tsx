@@ -7,12 +7,12 @@ import { HttpError, api } from '../lib/api.ts';
 import { Alert, Button, Confirm } from './ui.tsx';
 
 /** Tấm trượt bên phải trên máy tính, cả màn hình trên điện thoại. */
-export function Sheet({ title, note, open, onClose, children, foot, wide }: { title: string; note?: ReactNode; open: boolean; onClose: () => void; children: ReactNode; foot?: ReactNode; wide?: boolean }) {
+export function Sheet({ title, note, open, onClose, children, foot, wide, center }: { title: string; note?: ReactNode; open: boolean; onClose: () => void; children: ReactNode; foot?: ReactNode; wide?: boolean; /** Nằm giữa màn hình thay vì trượt bên phải; điện thoại vẫn cả màn hình. */ center?: boolean }) {
   return (
     <Dialog.Root open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-black/45" />
-        <Dialog.Content aria-describedby={undefined} onInteractOutside={(e) => e.preventDefault()} className={`fixed inset-y-0 right-0 z-40 flex w-full flex-col bg-mat shadow-2xl outline-none ${wide ? 'sm:max-w-[56rem]' : 'sm:max-w-[36rem]'}`}>
+        <Dialog.Content aria-describedby={undefined} onInteractOutside={(e) => e.preventDefault()} className={center ? `fixed inset-0 z-40 flex w-full flex-col bg-mat shadow-2xl outline-none sm:inset-auto sm:top-1/2 sm:left-1/2 sm:max-h-[92dvh] sm:w-[calc(100vw-2rem)] sm:-translate-1/2 sm:overflow-hidden sm:rounded-[0.875rem] ${wide ? 'sm:max-w-[72rem]' : 'sm:max-w-[44rem]'}` : `fixed inset-y-0 right-0 z-40 flex w-full flex-col bg-mat shadow-2xl outline-none ${wide ? 'sm:max-w-[56rem]' : 'sm:max-w-[36rem]'}`}>
           <div className={`flex gap-3 border-b border-vien px-4 py-3 sm:px-5 ${note ? 'items-start' : 'items-center'}`}><div className="min-w-0 flex-1"><Dialog.Title className="text-lg leading-snug font-semibold">{title}</Dialog.Title>{note && <p className="text-mo">{note}</p>}</div><Dialog.Close aria-label="Đóng" className="-mr-2 flex size-11 items-center justify-center rounded-md hover:bg-chim"><X size={20} /></Dialog.Close></div>
           {children}{foot}
         </Dialog.Content>
@@ -23,8 +23,8 @@ export function Sheet({ title, note, open, onClose, children, foot, wide }: { ti
 
 export interface FormState<T> { v: T; set: (p: Partial<T>) => void; err: Record<string, string> }
 /** Biểu mẫu thêm, sửa: kiểm tra bằng đúng quy tắc của máy chủ, báo lỗi tại ô, hỏi lại khi đóng mà chưa lưu. */
-export function FormSheet<T extends object>({ title, note, initial, schema, path, method, save = 'Lưu', onClose, onSaved, children, wide, readOnly, saveClean }: {
-  title: string; note?: ReactNode; initial: T; schema: z.ZodType; path: string; method: 'POST' | 'PUT'; save?: string | ((v: T) => string); onClose: () => void; onSaved: (r: { message: string; id?: number; temporaryPassword?: string }) => void | Promise<unknown>; children: (f: FormState<T>) => ReactNode; wide?: boolean; readOnly?: string; /** Cho lưu cả khi chưa sửa gì. */ saveClean?: boolean;
+export function FormSheet<T extends object>({ title, note, initial, schema, path, method, save = 'Lưu', onClose, onSaved, children, wide, center, readOnly, saveClean }: {
+  title: string; note?: ReactNode; initial: T; schema: z.ZodType; path: string; method: 'POST' | 'PUT'; save?: string | ((v: T) => string); onClose: () => void; onSaved: (r: { message: string; id?: number; temporaryPassword?: string }) => void | Promise<unknown>; children: (f: FormState<T>) => ReactNode; wide?: boolean; center?: boolean; readOnly?: string; /** Cho lưu cả khi chưa sửa gì. */ saveClean?: boolean;
 }) {
   const [base] = useState(initial), [v, setV] = useState(initial), [err, setErr] = useState<Record<string, string>>({}), [leave, setLeave] = useState(false), form = useRef<HTMLFormElement>(null);
   const dirty = JSON.stringify(v) !== JSON.stringify(base);
@@ -36,17 +36,18 @@ export function FormSheet<T extends object>({ title, note, initial, schema, path
   useEffect(() => { if (!dirty) return; const h = (e: BeforeUnloadEvent) => e.preventDefault(); addEventListener('beforeunload', h); return () => removeEventListener('beforeunload', h); }, [dirty]);
   const close = () => { if (send.isPending) return; if (dirty && !send.isSuccess) setLeave(true); else onClose(); };
   return (
-    <Sheet title={title} note={note} open onClose={close} wide={wide}>
+    <Sheet title={title} note={note} open onClose={close} wide={wide} center={center}>
       <form ref={form} noValidate className="flex min-h-0 flex-1 flex-col" onSubmit={(e) => {
         e.preventDefault(); if (readOnly) return;
         const r = schema.safeParse(v);
         if (!r.success) { setErr(Object.fromEntries(r.error.issues.map((i) => [i.path.join('.'), i.message]).reverse())); return; }
         setErr({}); send.mutate(r.data);
       }}>
-        <fieldset disabled={!!readOnly || send.isPending} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 *:shrink-0 sm:p-5">
+        {/* Khung giữa cao theo nội dung; fieldset không tự cuộn được khi chiều cao chưa cố định nên cuộn ở lớp bọc. */}
+        <div className={center ? 'min-h-0 flex-1 overflow-y-auto' : 'contents'}><fieldset disabled={!!readOnly || send.isPending} className={`flex flex-col gap-4 p-4 *:shrink-0 sm:p-5 ${center ? 'min-w-0' : 'min-h-0 flex-1 overflow-y-auto'}`}>
           {readOnly && <p className="rounded-md bg-chim px-3.5 py-2.5">{readOnly}</p>}
           {children({ v, set: (p) => { setV((o) => ({ ...o, ...p })); setErr((o) => Object.fromEntries(Object.entries(o).filter(([k]) => !(k in p)))); }, err })}
-        </fieldset>
+        </fieldset></div>
         <div className="flex flex-col gap-2.5 border-t border-vien px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5">
           {send.error && <Alert>{send.error.message}</Alert>}
           {!send.error && Object.keys(err).length > 0 && <Alert>Còn ô chưa đúng, xem phần chữ đỏ phía trên.</Alert>}
