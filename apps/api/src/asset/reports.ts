@@ -15,8 +15,9 @@ import { holdersOf, notify } from '../lib/notices.ts';
 import { within } from '../lib/reach.ts';
 import { cellText } from '../lib/sheet.ts';
 import { plain } from '../lib/text.ts';
-import { sendFile, toPdf } from '../print/pdf.ts';
-import { headOf, tableDoc, tableXlsx, type Cell, type Column, gridReport } from '../print/table.ts';
+import { toPdfAside } from '../print/aside.ts';
+import { sendFile } from '../print/pdf.ts';
+import { headOf, tableXlsx, type Cell, type Column, gridReport } from '../print/table.ts';
 import type { Settings } from '../settings/service.ts';
 import { GONE, assetOrder, assetRows, assetWhere, createAssets, toItem, updateAsset } from './assets.ts';
 import { assetColumns } from './columns.ts';
@@ -88,7 +89,7 @@ export function registerAssetReports(app: FastifyInstance, db: Db, conf: Setting
   const run = { preHandler: need('asset.edit', 'asset.approve', 'asset.finance') };
   app.get('/api/assets/report', run, async (req, reply) => {
     const { as, ...q } = parse(z.intersection(ReportQuery, z.object({ as: z.enum(['json', 'xlsx', 'pdf']).default('json') })), req.query), r = await buildReport(db, sessionOf(req).me, q); if (as === 'json') return r; if (as === 'pdf' && r.rows.length > 5000) throw new AppError(400, 'Báo cáo quá dài để in. Hãy chọn một khoa hoặc một sổ, hoặc tải Excel.');
-    const h = headOf(await conf.all()); return sendFile(reply, as, r.title, as === 'xlsx' ? await tableXlsx(r, h) : await toPdf(tableDoc(r, h, today())));
+    const h = headOf(await conf.all()); return sendFile(reply, as, r.title, as === 'xlsx' ? await tableXlsx(r, h) : await toPdfAside('table', r.rows.length, r, h, today()));
   });
   /** Có `cols` thì ra đúng các cột đang xem trên bảng; không có thì ra tệp đầy đủ, sửa xong nhập lại được. */
   app.get('/api/assets/export', { preHandler: need('asset.view') }, async (req, reply) => {

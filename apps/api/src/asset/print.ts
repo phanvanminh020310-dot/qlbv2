@@ -13,10 +13,11 @@ import { idOf } from '../lib/db.ts';
 import { AppError, parse } from '../lib/errors.ts';
 import { can, canIn } from '../lib/reach.ts';
 import { Canvas } from '../print/canvas.ts';
+import { toPdfAside } from '../print/aside.ts';
 import { sendFile, toDocx, toPdf } from '../print/pdf.ts';
 import { addTable, dayText, docHead, headOf, pdfTable, signRow, type TableReport } from '../print/table.ts';
 import type { Settings } from '../settings/service.ts';
-import { buildStocktakeDoc, type StocktakePrint } from './print-stocktake.ts';
+import type { StocktakePrint } from './print-stocktake.ts';
 import { mustIn, seesMoney, treeOf, under } from './store.ts';
 import { fromUnit } from './vouchers.ts';
 
@@ -70,7 +71,7 @@ export function registerAssetPrint(app: FastifyInstance, db: Db, conf: Settings)
     const table = (only: { id: number | null; n: string } | null): StocktakePrint => {
       const mine = only ? byId.filter((r) => (r.l.expected ? r.l.bookUnitId : r.l.unitId) === only.id) : byId, on = mine.filter((r) => r.l.sync !== 'DELETED' && r.l.sync !== 'OUT'), byBook = !diff && on.length > 0 && on.every((r) => r.l.state === 'WAIT'), extra = (r: (typeof rows)[number]) => r.l.result === 'EXTRA' || r.l.result === 'UNKNOWN';
       const sum = summarize(on.filter((r) => !diff || !['', 'MATCH'].includes(r.l.result)).map((r): CountedItem => ({ ...what(r.x, r.m, r.g), cost: r.l.bookCost || (r.x?.cost ?? 0), expected: r.l.expected, found: r.l.state === 'SEEN', result: r.l.result, added: !!r.x?.gotOn && r.x.gotOn >= year && r.x.gotOn <= day, condition: r.l.condition, bookCondition: r.l.bookCondition, grade: r.x?.grade ?? null, bookStatus: r.l.bookStatus, settle: r.l.settle,
-        ...own(codeOf(r), r.x?.serial, r.l.expected ? at(only ? '' : r.bu, r.bp) : '', [r.l.result === '' ? 'Chưa kiểm' : r.l.result !== 'MATCH' && RESULTS[r.l.result], (r.l.result === 'MOVED' || extra(r)) && `thấy ở ${at(r.au, r.ap)}`, r.l.condition && (r.l.result === 'WORN' || r.l.condition !== r.l.bookCondition) && `tình trạng ${CONDITIONS[r.l.condition].toLowerCase()}`, r.l.sync === 'ADDED' && 'Bổ sung trong đợt', r.l.note], r.l.bookCost || (r.x?.cost ?? 0), r.x?.quantity) })),
+        ...own(codeOf(r), r.x?.serial, r.l.expected ? at(only ? '' : r.bu, r.bp) : '', [r.l.result === '' ? 'Chưa kiểm' : r.l.result === 'MOVED' ? `Sai vị trí: ${at(r.au, r.ap)}` : extra(r) ? `${RESULTS[r.l.result as 'EXTRA']}, thấy ở ${at(r.au, r.ap)}` : r.l.result !== 'MATCH' && r.l.result !== 'WORN' && RESULTS[r.l.result], r.l.condition && (r.l.result === 'WORN' || r.l.condition !== r.l.bookCondition) && `${r.l.result === 'WORN' ? 'Khác tình trạng' : 'Tình trạng'}: ${CONDITIONS[r.l.condition].toLowerCase()}`, r.l.sync === 'ADDED' && 'Bổ sung trong đợt', r.l.note], r.l.bookCost || (r.x?.cost ?? 0), r.x?.quantity) })),
       gone.filter((r) => !only || r.x.unitId === only.id).map((r) => ({ ...what(r.x, r.m, r.g), ...own(r.x.code, r.x.serial, at(only ? '' : r.u, r.pl), [`${r.kind === 'LOSE' ? 'Báo mất' : 'Thanh lý'}, ${r.voucher}`], r.x.cost, r.x.quantity) })), byBook);
       return {
         parentOrgName: head.parent, hospitalName: head.hospital, title: `${diff ? 'BIÊN BẢN KIỂM KÊ CHÊNH LỆCH' : each ? 'BIÊN BẢN KIỂM KÊ CHI TIẾT' : 'BẢNG TỔNG HỢP KIỂM KÊ'} ${named}`, subtitle: `${x.name} (${x.code})${only ? ` — ${only.n}` : ''}`, scopeText: [scope, only && `Khoa in: ${only.n}`, each && x.decisionNo && `Căn cứ: ${x.decisionNo}`].filter(Boolean).join(' · '), snapshotDate: day, placeDateText: placeText, draft: x.state !== 'DONE', valueByBook: byBook, ...sum, signatures: signs,
@@ -78,8 +79,8 @@ export function registerAssetPrint(app: FastifyInstance, db: Db, conf: Settings)
         appendix: diff ? [] : mine.filter((r) => (each ? r.l.sync === 'DELETED' || r.l.sync === 'OUT' : !r.l.expected || r.l.sync !== '')).map((r) => ({ code: codeOf(r), name: nameOf(r), serial: r.x?.serial ?? '', department: r.au ?? '', checkedBy: r.by ?? '', note: r.l.sync === 'DELETED' ? 'Hồ sơ tài sản đã bị xoá trong đợt kiểm kê — không tính vào tổng' : r.l.sync === 'OUT' ? 'Hồ sơ đã ra khỏi phạm vi trong đợt kiểm kê — không tính vào tổng' : r.l.sync === 'ADDED' ? 'Bổ sung trong đợt (thêm mới sau khi chốt sổ)' : 'Thừa — ngoài sổ sách đợt này' })),
       };
     };
-    const [one, ...more] = picked.length ? picked.map(table) : [table(null)];
-    return sendFile(reply, 'pdf', `${diff ? 'Kiểm kê chênh lệch' : each ? 'Kiểm kê chi tiết' : 'Tổng hợp kiểm kê'} ${x.code}${pick.length ? ' theo khoa' : ''}`, await toPdf(buildStocktakeDoc(one!, ...more)));
+    const [one, ...more] = picked.length ? picked.map(table) : [table(null)], long = [one!, ...more].reduce((n, y) => n + y.sections.reduce((k, c) => k + c.rows.length + 1, 0), 0);
+    return sendFile(reply, 'pdf', `${diff ? 'Kiểm kê chênh lệch' : each ? 'Kiểm kê chi tiết' : 'Tổng hợp kiểm kê'} ${x.code}${pick.length ? ' theo khoa' : ''}`, await toPdfAside('stocktake', long, one!, ...more));
   });
 
   /** Biên bản theo chứng từ. Có nơi nhận thì là biên bản bàn giao, có hai bên ký. */
