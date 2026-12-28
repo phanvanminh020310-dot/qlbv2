@@ -78,6 +78,7 @@ export const PtttSum = z.object({ from: z.string(), to: z.string(), blocks: z.ar
 export type PtttSum = z.infer<typeof PtttSum>;
 export const PtttSheetImport = z.object({
   message: z.string(), blocks: z.array(z.object({ unit: z.string(), month: z.string(), rows: z.number(), base: z.number(), /** Tháng này khoa đã có bảng, lưu là thay. */ replace: z.boolean() })),
+  /** Tên trùng, đã chọn người theo khoa của vị trí; người dùng xem lại trước khi lưu. */ matched: z.array(z.object({ name: z.string(), unit: z.string(), count: z.number() })),
   /** Tên chưa gắn được với hồ sơ nhân sự. */ unknown: z.array(z.object({ name: z.string(), count: z.number(), why: z.string() })), errors: z.array(z.object({ row: z.number(), text: z.string() })),
 });
 export type PtttSheetImport = z.infer<typeof PtttSheetImport>;

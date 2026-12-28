@@ -52,11 +52,13 @@ export async function summarize(db: Db, me: Me, q: PtttSumQuery): Promise<PtttSu
 
   const blocks = [...piles.values()].map(({ block: x, groups, who, funds: g, outer, rules: names }): PtttBlock => {
     const keys = [...groups.keys()], list = (map: Map<string, number>) => [...map].map(([name, amount]) => ({ name, amount }));
-    return { ...x, rule: [...names].join(', '), groups: keys, unnamedBy: keys.map((k) => groups.get(k)!.blank), fundBy: keys.map((k) => groups.get(k)!.fund), funds: list(g), outer: list(outer), people: [...who.values()].map(({ by, ...w }) => ({ ...w, total: [...by.values()].reduce((n, v) => n + v, 0), by: keys.map((k) => by.get(k) ?? 0) })).sort((v, w) => w.total - v.total || v.name.localeCompare(w.name, 'vi')) };
+    return { ...x, rule: [...names].join(', '), groups: keys, unnamedBy: keys.map((k) => groups.get(k)!.blank), fundBy: keys.map((k) => groups.get(k)!.fund), funds: list(g), outer: list(outer), people: apart([...who.values()]).map(({ by, ...w }) => ({ ...w, total: [...by.values()].reduce((n, v) => n + v, 0), by: keys.map((k) => by.get(k) ?? 0) })).sort((v, w) => w.total - v.total || v.name.localeCompare(w.name, 'vi')) };
   });
   return { from, to, blocks: blocks.sort((x, y) => x.month.localeCompare(y.month) || (units.get(x.unitId)?.order ?? 0) - (units.get(y.unitId)?.order ?? 0) || x.code.localeCompare(y.code, 'vi')) };
 }
 
+/** Hai người trùng tên trong một bảng thì ghi thêm khoa, cùng khoa thì thêm mã, để biết tiền của ai. */
+const apart = <T extends { name: string; staffCode: string; unit: string; known: boolean }>(all: T[]): T[] => all.map((x) => { const same = all.filter((y) => nameKey(y.name) === nameKey(x.name)); return same.length < 2 ? x : { ...x, name: `${x.name} (${x.known ? [x.unit, same.some((y) => y !== x && y.unit === x.unit) ? x.staffCode : ''].filter(Boolean).join(', ') || 'chưa có khoa' : 'chưa khớp nhân sự'})` }; });
 const text = (key: string, label: string, width: number): Column => ({ key, label, type: 'text', width }), coin = (key: string, label: string, width = 17): Column => ({ key, label, type: 'money', width }), total = (rows: Record<string, Cell>[], keys: string[]) => Object.fromEntries(keys.map((k) => [k, rows.reduce((n, x) => n + Number(x[k] ?? 0), 0)]));
 const source = (x: Pick<PtttBlock, 'official'>) => (x.official ? '' : ' Số tạm tính theo tỷ lệ dự thảo, chưa phải số chi chính thức.');
 /** Một trang của một khoa trong một tháng: mỗi người một dòng, mỗi nhóm kỹ thuật có trong tháng một cột. */
