@@ -37,7 +37,7 @@ export type PtttRuleInput = z.infer<typeof PtttRuleInput>;
 
 export const PtttQuery = z.object({ q: z.string().trim().max(100).catch('').default(''), month: Month.optional().catch(undefined), state: PtttStateId.optional().catch(undefined), unitId: z.coerce.number().int().positive().optional().catch(undefined), page, pageSize, ...gridQuery });
 export type PtttQuery = z.infer<typeof PtttQuery>;
-export const PtttItem = z.object({ id: z.number(), state: PtttStateId, kcb: z.string(), patient: z.string(), startAt: z.string(), serviceCode: z.string(), serviceName: z.string(), mode: PtttModeId, unit: z.string(), partner: z.string(), base: z.number(), peopleTotal: z.number(), fundTotal: z.number(), ref: z.string(), klass: z.string(), paid: PtttPaidId, note: z.string(), doneAt: z.string().nullable() });
+export const PtttItem = z.object({ id: z.number(), state: PtttStateId, kcb: z.string(), patient: z.string(), startAt: z.string(), serviceCode: z.string(), serviceName: z.string(), mode: PtttModeId, unit: z.string(), partner: z.string(), base: z.number(), peopleTotal: z.number(), fundTotal: z.number(), ref: z.string(), klass: z.string(), paid: PtttPaidId, note: z.string(), doneAt: z.string().nullable(), /** Lý do bị trả lại, còn hiện khi phiếu đang nháp. */ returned: z.string() });
 export type PtttItem = z.infer<typeof PtttItem>;
 export const PtttPage = paged(PtttItem).extend({ sums: z.object({ peopleTotal: z.number(), fundTotal: z.number() }) });
 export type PtttPage = z.infer<typeof PtttPage>;
@@ -45,7 +45,7 @@ export const PtttDetail = PtttItem.extend({
   birth: z.string(), gender: z.string(), room: z.string(), unitId: z.number(), partnerUnitId: z.number().nullable(), deptCount: z.number(), endAt: z.string().nullable(), method: PtttMethodId, serviceId: z.number(), serviceHh: z.string(), serviceGroup: z.string(),
   qty: z.number(), unitPrice: z.number(), price: z.number(), cost: z.number().nullable(), updatedAt: z.string(), creator: z.string(),
   members: z.array(z.object({ position: z.number(), personId: z.number().nullable(), staffCode: z.string(), name: z.string(), percent: z.number().nullable(), amount: z.number() })), funds: z.array(z.object({ side: z.number(), unit: z.string(), percent: z.number(), amount: z.number() })),
-  rule: z.object({ name: z.string(), basis: z.string(), official: z.boolean() }), warnings: z.array(z.string()), proof: z.object({ amount: z.number(), /** Còn khớp số tiền, mã KCB, họ tên đang ghi trên phiếu. */ fits: z.boolean() }).nullable(), can: z.object({ edit: z.boolean(), reopen: z.boolean() }),
+  rule: z.object({ name: z.string(), basis: z.string(), official: z.boolean() }), warnings: z.array(z.string()), proof: z.object({ amount: z.number(), /** Còn khớp số tiền, mã KCB, họ tên đang ghi trên phiếu. */ fits: z.boolean() }).nullable(), approvedAt: z.string().nullable(), can: z.object({ edit: z.boolean(), reopen: z.boolean(), approve: z.boolean(), giveBack: z.boolean() }),
 });
 export type PtttDetail = z.infer<typeof PtttDetail>;
 
@@ -70,15 +70,42 @@ export const PtttSumQuery = z.object({ from: MonthOr, to: MonthOr, unitId: z.coe
 export type PtttSumQuery = z.infer<typeof PtttSumQuery>;
 const Named = z.array(z.object({ name: z.string(), amount: z.number() }));
 export const PtttBlock = z.object({
-  unitId: z.number(), unit: z.string(), code: z.string(), month: z.string(), /** Số dòng khoa gửi và số phiếu hoàn tất trên hệ thống. */ rows: z.number(), cases: z.number(), base: z.number(), named: z.number(), unnamed: z.number(), funds: Named, outer: Named, rule: z.string(), official: z.boolean(), sheetId: z.number().nullable(), canEdit: z.boolean(),
+  unitId: z.number(), unit: z.string(), code: z.string(), month: z.string(), /** Số dòng khoa gửi và số phiếu hoàn tất trên hệ thống. */ rows: z.number(), cases: z.number(), base: z.number(), named: z.number(), unnamed: z.number(), funds: Named, outer: Named, rule: z.string(), official: z.boolean(), sheetId: z.number().nullable(), /** Bước của số liệu khoa nhập từ Excel: HOAN_TAT là chờ duyệt, NHAP là bị trả lại. */ sheetState: PtttStateId.nullable(), returned: z.string(), canEdit: z.boolean(),
   /** Nhóm kỹ thuật có trong tháng; các mảng `by` xếp theo đúng thứ tự này. */ groups: z.array(z.string()), unnamedBy: z.array(z.number()), fundBy: z.array(z.number()), people: z.array(z.object({ name: z.string(), staffCode: z.string(), unit: z.string(), /** Đã khớp với hồ sơ nhân sự. */ known: z.boolean(), total: z.number(), by: z.array(z.number()) })),
 });
 export type PtttBlock = z.infer<typeof PtttBlock>;
 export const PtttSum = z.object({ from: z.string(), to: z.string(), blocks: z.array(PtttBlock) });
 export type PtttSum = z.infer<typeof PtttSum>;
 export const PtttSheetImport = z.object({
-  message: z.string(), blocks: z.array(z.object({ unit: z.string(), month: z.string(), rows: z.number(), base: z.number(), /** Tháng này khoa đã có bảng, lưu là thay. */ replace: z.boolean() })),
+  message: z.string(), blocks: z.array(z.object({ unit: z.string(), month: z.string(), rows: z.number(), base: z.number(), /** Tháng này khoa đã có bảng, lưu là thay. */ replace: z.boolean(), /** Lý do không lưu được: đã duyệt hoặc đã chốt tháng. */ stop: z.string() })),
   /** Tên trùng, đã chọn người theo khoa của vị trí; người dùng xem lại trước khi lưu. */ matched: z.array(z.object({ name: z.string(), unit: z.string(), count: z.number() })),
   /** Tên chưa gắn được với hồ sơ nhân sự. */ unknown: z.array(z.object({ name: z.string(), count: z.number(), why: z.string() })), errors: z.array(z.object({ row: z.number(), text: z.string() })),
 });
 export type PtttSheetImport = z.infer<typeof PtttSheetImport>;
+
+/** Duyệt phiếu và số liệu khoa. */
+export const PtttReviewQuery = z.object({ month: MonthOr, unitId: z.coerce.number().int().positive().optional().catch(undefined) });
+export type PtttReviewQuery = z.infer<typeof PtttReviewQuery>;
+export const PtttReview = z.object({
+  sheets: z.array(z.object({ id: z.number(), unit: z.string(), month: z.string(), state: PtttStateId, returned: z.string(), createdAt: z.string(), rows: z.number(), base: z.number() })),
+  /** Phiếu chờ duyệt, nhiều quá thì chỉ gửi phần đầu; `casesTotal` là đủ. */ cases: z.array(PtttItem.pick({ id: true, kcb: true, patient: true, startAt: true, serviceName: true, mode: true, unit: true, base: true, peopleTotal: true, fundTotal: true }).extend({ updatedAt: z.string() })), casesTotal: z.number(),
+});
+export type PtttReview = z.infer<typeof PtttReview>;
+export const PtttApprove = z.object({ cases: z.array(z.object({ id, updatedAt: fresh })).max(500).default([]), sheets: z.array(id).max(500).default([]) }).refine((v) => v.cases.length + v.sheets.length > 0, 'Chưa chọn gì để duyệt').refine((v) => new Set(v.cases.map((x) => x.id)).size === v.cases.length, 'Có phiếu chọn hai lần');
+const why = need('lý do trả lại', 500);
+export const PtttReturn = z.discriminatedUnion('kind', [z.object({ kind: z.literal('case'), id, updatedAt: fresh, reason: why }), z.object({ kind: z.literal('sheet'), id, reason: why })]);
+
+/** Bảng chi toàn viện của một tháng. */
+export const PtttPayQuery = z.object({ month: MonthOr });
+export type PtttPayQuery = z.infer<typeof PtttPayQuery>;
+const Sums = z.array(z.object({ unit: z.string(), amount: z.number() }));
+export const PtttPay = z.object({
+  month: z.string(), closed: z.boolean(), ended: z.boolean(), official: z.boolean(), /** Số ca đã duyệt. */ cases: z.number(),
+  people: z.array(z.object({ name: z.string(), staffCode: z.string(), unit: z.string(), known: z.boolean(), request: z.number(), pack: z.number(), allowance: z.number(), total: z.number() })), unnamed: Sums, funds: Sums, totals: z.object({ named: z.number(), unnamed: z.number(), funds: z.number(), all: z.number() }),
+  /** Còn những gì chưa xong trong tháng. */ waiting: z.number(), drafts: z.number(), sheetsWaiting: z.array(z.string()), sheetsReturned: z.array(z.string()),
+  log: z.array(z.object({ closedAt: z.string(), closedBy: z.string(), openedAt: z.string().nullable(), openedBy: z.string(), reason: z.string() })), can: z.object({ close: z.boolean(), reopen: z.boolean() }),
+});
+export type PtttPay = z.infer<typeof PtttPay>;
+/** `total` là tổng người chốt đang nhìn thấy, khác với máy chủ thì không chốt. */
+export const PtttPayClose = z.object({ month: Month, total: z.number().int() });
+export const PtttPayOpen = z.object({ month: Month, reason: need('lý do mở lại tháng', 500) });

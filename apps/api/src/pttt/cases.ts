@@ -14,6 +14,7 @@ import { at, gridCols, gridOrder, gridValues, gridWhere, nameIn } from '../lib/g
 import { canIn, reachOf, within } from '../lib/reach.ts';
 import { fileType, readBody, type TalkOf } from '../lib/talk.ts';
 import { dayStart, has } from '../lib/text.ts';
+import { assertOpen, closedText, lockMonths, monthOf } from './review.ts';
 import { lockRules, ruleFor } from './rules.ts';
 import { serviceOn } from './services.ts';
 
@@ -21,24 +22,24 @@ type Row = typeof c.$inferSelect; type Member = Omit<typeof m.$inferSelect, 'id'
 const has1 = at('pttt_cases'), COLS = gridCols(PTTT_COLUMNS, { ...Object.fromEntries(['kcb', 'patient', 'mode', 'base', 'state', 'ref', 'klass', 'paid', 'note'].map((k) => [k, has1(k)])), startAt: has1('start_at'), serviceCode: has1('service_code'), serviceName: has1('service_name'), peopleTotal: has1('people_total'), fundTotal: has1('fund_total'), doneAt: has1('done_at'), unit: nameIn('units', 'pttt_cases.unit_id'), partner: nameIn('units', 'pttt_cases.partner_unit_id') });
 const vn = (n: number) => n.toLocaleString('vi-VN'), GONE = 'Không tìm thấy phiếu này', STALE = 'Giá hoặc tỷ lệ vừa thay đổi sau khi lưu nháp. Hãy sửa phiếu, lưu lại để tính lại tiền rồi hoàn tất.';
 /** Khoa chính và khoa phối hợp cùng xem được; ngoài ra ai cũng xem được phiếu mình lập. */
-const seen = (me: Me): SQL => { const own = { col: c.createdBy, id: me.id }, l = (['pttt.view', 'pttt.entry'] as const).map((x) => reachOf(me, x)); return and(isNull(c.deletedAt), l.includes('ALL') ? undefined : or(...l.flatMap((x) => [within(x, c.unitId, own), within(x, c.partnerUnitId)])))!; };
+const seen = (me: Me): SQL => { const own = { col: c.createdBy, id: me.id }, l = (['pttt.view', 'pttt.entry', 'pttt.review'] as const).map((x) => reachOf(me, x)); return and(isNull(c.deletedAt), l.includes('ALL') ? undefined : or(...l.flatMap((x) => [within(x, c.unitId, own), within(x, c.partnerUnitId)])))!; };
 /** Chỉ khoa chính lập và sửa. */
 const edits = (me: Me, unitId: number) => canIn(me, 'pttt.entry', unitId);
 const fail = (x: Problem | null) => { if (x) throw new AppError(400, x.text, { [x.field]: x.text }); };
 
 const load = async (tx: Tx, me: Me, id: number, updatedAt: string | undefined, state?: Row['state']): Promise<Row> => {
-  const [x] = await tx.select().from(c).where(and(eq(c.id, id), seen(me))).for('update'); if (!x) throw new AppError(404, GONE); if (!edits(me, x.unitId)) throw new AppError(403, 'Chỉ khoa chính của phiếu được sửa');
-  assertFresh(x, updatedAt); if (state && x.state !== state) throw new AppError(409, state === 'NHAP' ? 'Phiếu đã hoàn tất. Hãy mở lại phiếu trước.' : 'Phiếu đang là nháp'); return x;
+  await lockMonths(tx); const [x] = await tx.select().from(c).where(and(eq(c.id, id), seen(me))).for('update'); if (!x) throw new AppError(404, GONE); if (!edits(me, x.unitId)) throw new AppError(403, 'Chỉ khoa chính của phiếu được sửa');
+  assertFresh(x, updatedAt); if (state && x.state !== state) throw new AppError(409, x.state === 'DA_CHOT' ? closedText(monthOf(x.startAt)) : x.state === 'DA_DUYET' ? 'Phiếu đã duyệt. Cần sửa thì nhờ người duyệt trả lại phiếu.' : state === 'NHAP' ? 'Phiếu đã hoàn tất. Hãy mở lại phiếu trước.' : 'Phiếu đang là nháp'); return x;
 };
 /** Khoá theo mã KCB để hai khoa lưu cùng lúc không lọt phiếu trùng. */
 const siblings = async (tx: Tx, key: string): Promise<PtttSibling[]> => {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`pttt:kcb:${key}`}))`);
   return (await tx.select({ id: c.id, mode: c.mode, ref: c.ref, startAt: c.startAt, serviceHh: c.serviceHh, patient: c.patient, birth: c.birth, gender: c.gender }).from(c).where(and(eq(c.kcbKey, key), isNull(c.deletedAt)))).map((x) => ({ ...x, startAt: vnMinute(x.startAt) }));
 };
-const draftOf = (x: Omit<Row, 'id' | 'state' | 'createdAt' | 'createdBy' | 'deletedAt' | 'search' | 'doneAt' | 'doneBy' | 'updatedAt' | 'proof' | 'proofId'>, id: number, people: Member[], catalogPrice: number): PtttDraft => ({ id, kcb: x.kcb, patient: x.patient, birth: x.birth, gender: x.gender, ref: x.ref, unitId: x.unitId, partnerUnitId: x.partnerUnitId, deptCount: x.deptCount, startAt: vnMinute(x.startAt), endAt: x.endAt && vnMinute(x.endAt), mode: x.mode, method: x.method, serviceHh: x.serviceHh, serviceCode: x.serviceCode, serviceGroup: x.serviceGroup, catalogPrice, qty: x.qty, price: x.price, cost: x.cost, paid: x.paid, base: x.base, note: x.note, people, peopleTotal: x.peopleTotal });
+const draftOf = (x: Omit<Row, 'id' | 'state' | 'createdAt' | 'createdBy' | 'deletedAt' | 'search' | 'doneAt' | 'doneBy' | 'updatedAt' | 'proof' | 'proofId' | 'approvedAt' | 'approvedBy' | 'returned'>, id: number, people: Member[], catalogPrice: number): PtttDraft => ({ id, kcb: x.kcb, patient: x.patient, birth: x.birth, gender: x.gender, ref: x.ref, unitId: x.unitId, partnerUnitId: x.partnerUnitId, deptCount: x.deptCount, startAt: vnMinute(x.startAt), endAt: x.endAt && vnMinute(x.endAt), mode: x.mode, method: x.method, serviceHh: x.serviceHh, serviceCode: x.serviceCode, serviceGroup: x.serviceGroup, catalogPrice, qty: x.qty, price: x.price, cost: x.cost, paid: x.paid, base: x.base, note: x.note, people, peopleTotal: x.peopleTotal });
 const team = (tx: Pick<Db, 'select'>, id: number) => tx.select({ position: m.position, personId: m.personId, staffCode: m.staffCode, name: m.name, percent: m.percent, amount: m.amount }).from(m).where(eq(m.caseId, id)).orderBy(asc(m.position));
 /** Nội dung phiếu viết bằng chữ, để nhật ký đọc được ngay. */
-const facts = (x: Omit<Row, 'id' | 'state' | 'createdAt' | 'createdBy' | 'deletedAt' | 'search' | 'doneAt' | 'doneBy' | 'updatedAt' | 'proof' | 'proofId'>, l: Member[], units: Map<number, string>) => ({
+const facts = (x: Omit<Row, 'id' | 'state' | 'createdAt' | 'createdBy' | 'deletedAt' | 'search' | 'doneAt' | 'doneBy' | 'updatedAt' | 'proof' | 'proofId' | 'approvedAt' | 'approvedBy' | 'returned'>, l: Member[], units: Map<number, string>) => ({
   'Mã KCB': x.kcb, 'Người bệnh': x.patient, 'Ngày sinh': x.birth, 'Giới tính': x.gender, 'Số phiếu': x.ref, 'Phòng': x.room, 'Khoa chính': units.get(x.unitId) ?? x.unitId, 'Khoa phối hợp': x.partnerUnitId ? units.get(x.partnerUnitId) ?? x.partnerUnitId : '', 'Số khoa': x.deptCount,
   'Bắt đầu': vnMinute(x.startAt).replace('T', ' '), 'Kết thúc': x.endAt ? vnMinute(x.endAt).replace('T', ' ') : '', 'Hình thức': PTTT_MODES[x.mode], 'Cách chia': PTTT_METHODS[x.method], 'Kỹ thuật': `${x.serviceCode} ${x.serviceName}`, 'Loại PT/TT': PTTT_CLASSES[x.klass] ?? '', 'Số lượng': x.qty, 'Đơn giá': vn(x.unitPrice), 'Giá thu': vn(x.price), 'Chi phí': x.cost === null ? 'Chưa biết' : vn(x.cost), 'Người bệnh trả': PTTT_PAID[x.paid],
   'Tiền đem chia': vn(x.base), 'Cho người': vn(x.peopleTotal), 'Vào quỹ khoa': vn(x.fundTotal), 'Ê-kíp': l.map((y) => `${y.name || 'chưa chọn'} ${vn(y.amount)}`).join('; '), 'Ghi chú': x.note,
@@ -47,9 +48,9 @@ const facts = (x: Omit<Row, 'id' | 'state' | 'createdAt' | 'createdBy' | 'delete
 export const ptttTalk: TalkOf = async (db, me, id) => { const [x] = await db.select().from(c).where(and(eq(c.id, id), seen(me))); if (!x) throw new AppError(404, GONE); return { area: 'pttt', title: `phiếu PT/TT ${x.kcb}`, link: `/pttt?mo=${id}`, write: true, people: [x.createdBy, x.doneBy] }; };
 
 export function registerPttt(app: FastifyInstance, db: Db) {
-  const see = { preHandler: need('pttt.view', 'pttt.entry') }, edit = { preHandler: need('pttt.entry') };
+  const see = { preHandler: need('pttt.view', 'pttt.entry', 'pttt.review') }, edit = { preHandler: need('pttt.entry') };
   const where = (me: Me, q: PtttQuery, skip = '') => { const [y, n] = (q.month ?? '').split('-').map(Number), next = n === 12 ? `${y! + 1}-01` : `${y}-${String((n ?? 0) + 1).padStart(2, '0')}`; return and(seen(me), has(c.search, q.q), q.state ? eq(c.state, q.state) : undefined, q.unitId ? or(eq(c.unitId, q.unitId), eq(c.partnerUnitId, q.unitId)) : undefined, q.month ? sql`${c.startAt} >= ${dayStart(`${q.month}-01`).toISOString()}::timestamptz and ${c.startAt} < ${dayStart(`${next}-01`).toISOString()}::timestamptz` : undefined, gridWhere(COLS, q.filter, skip)); };
-  const item = (x: Row, unit: string, partner: string | null): PtttItem => ({ id: x.id, state: x.state, kcb: x.kcb, patient: x.patient, startAt: x.startAt.toISOString(), serviceCode: x.serviceCode, serviceName: x.serviceName, mode: x.mode, unit, partner: partner ?? '', base: x.base, peopleTotal: x.peopleTotal, fundTotal: x.fundTotal, ref: x.ref, klass: x.klass, paid: x.paid, note: x.note, doneAt: x.doneAt?.toISOString() ?? null });
+  const item = (x: Row, unit: string, partner: string | null): PtttItem => ({ id: x.id, state: x.state, kcb: x.kcb, patient: x.patient, startAt: x.startAt.toISOString(), serviceCode: x.serviceCode, serviceName: x.serviceName, mode: x.mode, unit, partner: partner ?? '', base: x.base, peopleTotal: x.peopleTotal, fundTotal: x.fundTotal, ref: x.ref, klass: x.klass, paid: x.paid, note: x.note, doneAt: x.doneAt?.toISOString() ?? null, returned: x.state === 'NHAP' ? x.returned : '' });
   const names = { unit: sql<string>`${nameIn('units', 'pttt_cases.unit_id')}`, partner: sql<string | null>`${nameIn('units', 'pttt_cases.partner_unit_id')}` };
 
   app.get('/api/pttt/cases', see, async (req): Promise<PtttPage> => {
@@ -60,13 +61,13 @@ export function registerPttt(app: FastifyInstance, db: Db) {
   app.get('/api/pttt/cases/values', see, async (req): Promise<GridValues> => { const v = parse(ValuesQuery, req.query); return gridValues(COLS, v.col, v.find, (sel) => db.select(sel).from(c), where(sessionOf(req).me, parse(PtttQuery, req.query), v.col)); });
   app.get('/api/pttt/cases/:id', see, async (req): Promise<PtttDetail> => {
     const id = idOf(req), { me } = sessionOf(req), [y] = await db.select({ c, ...names, rule: { name: r.name, basis: r.basis, official: r.official }, creator: p.fullName }).from(c).innerJoin(r, eq(r.id, c.ruleId)).leftJoin(p, eq(p.id, c.createdBy)).where(and(eq(c.id, id), seen(me))); if (!y) throw new AppError(404, GONE);
-    const x = y.c, [members, funds] = await Promise.all([team(db, id), db.select({ side: f.side, unit: u.name, percent: f.percent, amount: f.amount }).from(f).leftJoin(u, eq(u.id, f.unitId)).where(eq(f.caseId, id)).orderBy(asc(f.side))]), mine = edits(me, x.unitId);
+    const x = y.c, [members, funds] = await Promise.all([team(db, id), db.select({ side: f.side, unit: u.name, percent: f.percent, amount: f.amount }).from(f).leftJoin(u, eq(u.id, f.unitId)).where(eq(f.caseId, id)).orderBy(asc(f.side))]), mine = edits(me, x.unitId), checks = canIn(me, 'pttt.review', x.unitId);
     return { ...item(x, y.unit, y.partner), birth: x.birth, gender: x.gender, room: x.room, unitId: x.unitId, partnerUnitId: x.partnerUnitId, deptCount: x.deptCount, endAt: x.endAt?.toISOString() ?? null, method: x.method, serviceId: x.serviceId, serviceHh: x.serviceHh, serviceGroup: x.serviceGroup, qty: x.qty, unitPrice: x.unitPrice, price: x.price, cost: x.cost, updatedAt: x.updatedAt.toISOString(), creator: y.creator ?? '',
-      members, funds: funds.map((z) => ({ ...z, unit: z.unit ?? '' })), rule: y.rule, warnings: ptttWarnings(draftOf(x, id, members, x.unitPrice)), proof: x.proof && { amount: x.proof.amount, fits: proofFits(x, x.proof) }, can: { edit: mine && x.state === 'NHAP', reopen: mine && x.state === 'HOAN_TAT' } };
+      members, funds: funds.map((z) => ({ ...z, unit: z.unit ?? '' })), rule: y.rule, warnings: ptttWarnings(draftOf(x, id, members, x.unitPrice)), proof: x.proof && { amount: x.proof.amount, fits: proofFits(x, x.proof) }, approvedAt: x.approvedAt?.toISOString() ?? null, can: { edit: mine && x.state === 'NHAP', reopen: mine && x.state === 'HOAN_TAT', approve: checks && x.state === 'HOAN_TAT', giveBack: checks && (x.state === 'HOAN_TAT' || x.state === 'DA_DUYET') } };
   });
 
   const save = async (tx: Tx, me: Me, old: Row | null, y: PtttInput) => {
-    if (!edits(me, y.unitId)) throw new AppError(403, 'Bạn không được lập phiếu cho khoa này', { unitId: 'Chọn khoa của bạn' });
+    if (!edits(me, y.unitId)) throw new AppError(403, 'Bạn không được lập phiếu cho khoa này', { unitId: 'Chọn khoa của bạn' }); await assertOpen(tx, y.startAt.slice(0, 7), 'startAt');
     const partnerUnitId = y.deptCount === 2 ? y.partnerUnitId : null, want = [y.unitId, ...(partnerUnitId ? [partnerUnitId] : [])], units = new Map((await tx.select({ id: u.id, name: u.name }).from(u).where(and(inArray(u.id, [...want, ...(old ? [old.unitId, old.partnerUnitId ?? old.unitId] : [])]), isNull(u.deletedAt)))).map((x) => [x.id, x.name]));
     if (want.some((x) => !units.has(x))) throw new AppError(400, 'Khoa không còn trong danh mục', { [units.has(y.unitId) ? 'partnerUnitId' : 'unitId']: 'Chọn lại khoa' });
     await lockRules(tx); const day = y.startAt.slice(0, 10), rule = await ruleFor(tx, day), s = await serviceOn(tx, y.serviceId, day); if (!s.active && old?.serviceId !== s.id) throw new AppError(400, 'Kỹ thuật đã ngừng dùng', { serviceId: 'Chọn kỹ thuật khác' });
@@ -84,7 +85,7 @@ export function registerPttt(app: FastifyInstance, db: Db) {
   };
   app.post('/api/pttt/cases', edit, async (req, reply) => {
     const y = parse(PtttInput, req.body), { me } = sessionOf(req);
-    const id = await db.transaction(async (tx) => { const { x, after } = await save(tx, me, null, y); await record(tx, req, { area: 'pttt', action: 'CREATE', entity: 'pttt', entityId: x.id, unitId: x.unitId, summary: `Lập phiếu PT/TT ${x.kcb}`, after }); return x.id; });
+    const id = await db.transaction(async (tx) => { await lockMonths(tx); const { x, after } = await save(tx, me, null, y); await record(tx, req, { area: 'pttt', action: 'CREATE', entity: 'pttt', entityId: x.id, unitId: x.unitId, summary: `Lập phiếu PT/TT ${x.kcb}`, after }); return x.id; });
     return reply.status(201).send({ id, message: 'Đã lưu nháp' });
   });
   app.put('/api/pttt/cases/:id', edit, async (req) => {
@@ -96,10 +97,11 @@ export function registerPttt(app: FastifyInstance, db: Db) {
     const id = idOf(req), { updatedAt } = parse(PtttMove, req.body), { me } = sessionOf(req);
     await db.transaction(async (tx) => {
       const x = await load(tx, me, id, updatedAt, 'NHAP'), near = (await lockRules(tx), await siblings(tx, x.kcbKey)), day = vnMinute(x.startAt).slice(0, 10), rule = await ruleFor(tx, day), s = await serviceOn(tx, x.serviceId, day), l = await team(tx, id);
+      await assertOpen(tx, day.slice(0, 7));
       // Bộ tỷ lệ sửa được tại chỗ khi chưa có phiếu hoàn tất, nên phải so lại từng số tiền đã lưu.
       const again = calculate(rule.config, { mode: x.mode, method: x.method, deptCount: x.deptCount, base: x.base, allowances: l.map((z) => z.amount) });
       if (rule.id !== x.ruleId || (x.mode === 'YEU_CAU' && s.request !== x.unitPrice) || again.fundTotal !== x.fundTotal || again.people.length !== l.length || again.people.some((z, i) => l[i]!.amount !== z.amount || l[i]!.percent !== z.percent)) throw new AppError(409, STALE);
-      fail(ptttProblem(draftOf(x, id, l, s.request), near, true, x.proofId ? x.proof : null)); await tx.update(c).set({ state: 'HOAN_TAT', doneAt: new Date(), doneBy: me.id, updatedAt: new Date() }).where(eq(c.id, id));
+      fail(ptttProblem(draftOf(x, id, l, s.request), near, true, x.proofId ? x.proof : null)); await tx.update(c).set({ state: 'HOAN_TAT', returned: '', doneAt: new Date(), doneBy: me.id, updatedAt: new Date() }).where(eq(c.id, id));
       await record(tx, req, { area: 'pttt', action: 'COMPLETE', entity: 'pttt', entityId: id, unitId: x.unitId, summary: `Hoàn tất phiếu PT/TT ${x.kcb}, cho người ${vn(x.peopleTotal)} đ, vào quỹ khoa ${vn(x.fundTotal)} đ` });
     }); return { message: 'Đã hoàn tất phiếu' };
   });

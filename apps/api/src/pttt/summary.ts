@@ -13,25 +13,34 @@ import { AppError, parse } from '../lib/errors.ts';
 import { canIn, reachOf, within } from '../lib/reach.ts';
 import { dayStart, today } from '../lib/text.ts';
 import { sendFile } from '../print/pdf.ts';
+import { assertOpen, lockMonths, mmyy, nextMonth } from './review.ts';
 import { addTable, headOf, type Cell, type Column, type TableReport } from '../print/table.ts';
 import type { Settings } from '../settings/service.ts';
 
 /** So tên có dấu: chỉ bỏ khác biệt về hoa thường, khoảng trắng và chỗ đặt dấu (hoà, hòa). "Hoa" và "Hoà" là hai tên khác nhau. */
 export const nameKey = (v: string) => v.normalize('NFD').toLowerCase().replace(/([a-z\u031b\u0306\u0302]*)([\u0300\u0301\u0303\u0309\u0323])([a-z\u031b\u0306\u0302]*)/g, '$1$3$2').normalize('NFC').replace(/\s+/g, ' ').trim();
-const nextMonth = (v: string) => { const [y, n] = v.split('-').map(Number) as [number, number]; return n === 12 ? `${y + 1}-01` : `${y}-${String(n + 1).padStart(2, '0')}`; }, mmyy = (v: string) => `${v.slice(5)}/${v.slice(0, 4)}`;
+type Rule = { name: string; official: boolean; config: PtttConfig };
+/** Bộ tỷ lệ của một bảng số liệu khoa: tháng đã chốt thì theo bản ghi lại lúc chốt, chưa thì theo bộ có hiệu lực đầu tháng. */
+export function ruleOf(h: Pick<typeof s.$inferSelect, 'month' | 'rule'>, rules: (typeof r.$inferSelect)[]): Rule { const x = h.rule ?? rules.filter((y) => y.fromDay <= `${h.month}-01`).at(-1); if (!x) throw new AppError(400, `Chưa có bộ tỷ lệ cho tháng ${mmyy(h.month)}. Báo Kế hoạch tổng hợp.`); return x; }
+/** Chia tiền một dòng số liệu khoa. Đã chốt thì lấy đúng số đã ghi, không tính lại. */
+export function splitRow(x: typeof l.$inferSelect, rule: Rule) {
+  const z = calculate(rule.config, { mode: 'YEU_CAU', method: x.method, deptCount: x.partnerUnitId ? 2 : 1, base: x.base });
+  return { team: (x.money?.people ?? z.people.map((w) => w.amount)).map((amount, i) => ({ personId: x.team[i]?.personId ?? null, name: x.team[i]?.name ?? '', amount })), funds: (x.money?.funds ?? z.funds.map((w) => w.amount)).map((amount, side) => ({ unitId: side ? x.partnerUnitId : x.mainUnitId, amount })) };
+}
 
+export const fixed = (state: string) => state === 'DA_DUYET' || state === 'DA_CHOT', APPROVED = 'Số liệu tháng này đã duyệt. Cần sửa thì nhờ người duyệt trả lại.';
 interface Pile { block: PtttBlock; groups: Map<string, { blank: number; fund: number }>; who: Map<string, { name: string; staffCode: string; unit: string; known: boolean; by: Map<string, number> }>; funds: Map<string, number>; outer: Map<string, number>; rules: Set<string> }
 const add = <K>(map: Map<K, number>, k: K, n: number) => map.set(k, (map.get(k) ?? 0) + n);
 
 export async function summarize(db: Db, me: Me, q: PtttSumQuery): Promise<PtttSum> {
-  const now = today().slice(0, 7), a = q.from ?? q.to ?? now, b = q.to ?? a, [from, to] = a <= b ? [a, b] : [b, a], see = (['pttt.view', 'pttt.entry'] as const).map((x) => reachOf(me, x)), mine = (col: typeof c.unitId | typeof s.unitId) => (see.includes('ALL') ? undefined : or(...see.map((x) => within(x, col)))), one = (col: typeof c.unitId | typeof s.unitId) => and(mine(col), q.unitId ? eq(col, q.unitId) : undefined);
-  const units = new Map((await db.select({ id: u.id, name: u.name, code: u.code, order: u.sortOrder }).from(u)).map((x) => [x.id, x])), rules = await db.select().from(r).orderBy(asc(r.fromDay)), ruleOf = (month: string) => rules.filter((x) => x.fromDay <= `${month}-01`).at(-1);
+  const now = today().slice(0, 7), a = q.from ?? q.to ?? now, b = q.to ?? a, [from, to] = a <= b ? [a, b] : [b, a], see = (['pttt.view', 'pttt.entry', 'pttt.review'] as const).map((x) => reachOf(me, x)), mine = (col: typeof c.unitId | typeof s.unitId) => (see.includes('ALL') ? undefined : or(...see.map((x) => within(x, col)))), one = (col: typeof c.unitId | typeof s.unitId) => and(mine(col), q.unitId ? eq(col, q.unitId) : undefined);
+  const units = new Map((await db.select({ id: u.id, name: u.name, code: u.code, order: u.sortOrder }).from(u)).map((x) => [x.id, x])), rules = await db.select().from(r).orderBy(asc(r.fromDay));
   const piles = new Map<string, Pile>(), pile = (unitId: number, month: string) => {
     const k = `${month} ${unitId}`, old = piles.get(k); if (old) return old; const x = units.get(unitId);
-    const y: Pile = { block: { unitId, unit: x?.name ?? '', code: x?.code ?? '', month, rows: 0, cases: 0, base: 0, named: 0, unnamed: 0, funds: [], outer: [], rule: '', official: true, sheetId: null, canEdit: canIn(me, 'pttt.entry', unitId), groups: [], unnamedBy: [], fundBy: [], people: [] }, groups: new Map(), who: new Map(), funds: new Map(), outer: new Map(), rules: new Set() }; piles.set(k, y); return y;
+    const y: Pile = { block: { unitId, unit: x?.name ?? '', code: x?.code ?? '', month, rows: 0, cases: 0, base: 0, named: 0, unnamed: 0, funds: [], outer: [], rule: '', official: true, sheetId: null, sheetState: null, returned: '', canEdit: canIn(me, 'pttt.entry', unitId), groups: [], unnamedBy: [], fundBy: [], people: [] }, groups: new Map(), who: new Map(), funds: new Map(), outer: new Map(), rules: new Set() }; piles.set(k, y); return y;
   };
   const staff = new Map<number, { name: string; staffCode: string; unit: string }>(), learn = async (ids: number[]) => { const want = [...new Set(ids)].filter((x) => !staff.has(x)); if (want.length) for (const x of await db.select({ id: p.id, name: p.fullName, staffCode: p.staffCode, unitId: p.unitId }).from(p).where(inArray(p.id, want))) staff.set(x.id, { name: x.name, staffCode: x.staffCode, unit: units.get(x.unitId ?? 0)?.name ?? '' }); };
-  const put = (y: Pile, group: string, base: number, rule: { name: string; official: boolean; config: PtttConfig }, mode: 'YEU_CAU' | 'GOI', team: { personId: number | null; name: string; amount: number }[], funds: { unitId: number | null; amount: number }[]) => {
+  const put = (y: Pile, group: string, base: number, rule: Rule, mode: 'YEU_CAU' | 'GOI', team: { personId: number | null; name: string; amount: number }[], funds: { unitId: number | null; amount: number }[]) => {
     const g = y.groups.get(group) ?? { blank: 0, fund: 0 }; y.groups.set(group, g); y.block.base += base; y.rules.add(rule.name); if (!rule.official) y.block.official = false; for (const x of outerShares(rule.config, mode, base)) add(y.outer, x.name, x.amount);
     for (const x of team) {
       if (!x.amount) continue; if (!x.personId && !x.name) { g.blank += x.amount; y.block.unnamed += x.amount; continue; }
@@ -42,11 +51,10 @@ export async function summarize(db: Db, me: Me, q: PtttSumQuery): Promise<PtttSu
 
   const sheets = await db.select().from(s).where(and(gte(s.month, from), lte(s.month, to), one(s.unitId))), rows = sheets.length ? await db.select().from(l).where(inArray(l.sheetId, sheets.map((x) => x.id))).orderBy(asc(l.id)) : []; await learn(rows.flatMap((x) => x.team.flatMap((y) => y.personId ?? []))); const sheet = new Map(sheets.map((x) => [x.id, x]));
   for (const x of rows) {
-    const h = sheet.get(x.sheetId)!, y = pile(h.unitId, h.month), rule = ruleOf(h.month); if (!rule) throw new AppError(400, `Chưa có bộ tỷ lệ cho tháng ${mmyy(h.month)}. Báo Kế hoạch tổng hợp.`); y.block.sheetId = h.id; y.block.rows++;
-    const z = calculate(rule.config, { mode: 'YEU_CAU', method: x.method, deptCount: x.partnerUnitId ? 2 : 1, base: x.base }); put(y, x.groupName, x.base, rule, 'YEU_CAU', z.people.map((w) => ({ personId: x.team[w.position]?.personId ?? null, name: x.team[w.position]?.name ?? '', amount: w.amount })), z.funds.map((w) => ({ unitId: w.side ? x.partnerUnitId : x.mainUnitId, amount: w.amount })));
+    const h = sheet.get(x.sheetId)!, y = pile(h.unitId, h.month), rule = ruleOf(h, rules), z = splitRow(x, rule); y.block.sheetId = h.id; y.block.sheetState = h.state; y.block.returned = h.returned; if (fixed(h.state)) y.block.canEdit = false; y.block.rows++; put(y, x.groupName, x.base, rule, 'YEU_CAU', z.team, z.funds);
   }
   /** Phiếu lấy đúng số tiền đã lưu lúc hoàn tất. Phụ cấp PT/TT không phải tiền theo yêu cầu nên không vào bảng này. */
-  const cases = await db.select({ c, r }).from(c).innerJoin(r, eq(r.id, c.ruleId)).where(and(eq(c.state, 'HOAN_TAT'), isNull(c.deletedAt), ne(c.mode, 'PHU_CAP'), gte(c.startAt, dayStart(`${from}-01`)), lt(c.startAt, dayStart(`${nextMonth(to)}-01`)), one(c.unitId))).orderBy(asc(c.serviceName), asc(c.id)), ids = cases.map((x) => x.c.id);
+  const cases = await db.select({ c, r }).from(c).innerJoin(r, eq(r.id, c.ruleId)).where(and(ne(c.state, 'NHAP'), isNull(c.deletedAt), ne(c.mode, 'PHU_CAP'), gte(c.startAt, dayStart(`${from}-01`)), lt(c.startAt, dayStart(`${nextMonth(to)}-01`)), one(c.unitId))).orderBy(asc(c.serviceName), asc(c.id)), ids = cases.map((x) => x.c.id);
   const [members, funds] = ids.length ? await Promise.all([db.select().from(m).where(inArray(m.caseId, ids)), db.select().from(f).where(inArray(f.caseId, ids))]) : [[], []], of = <T extends { caseId: number }>(all: T[]) => { const map = new Map<number, T[]>(); for (const x of all) map.set(x.caseId, [...(map.get(x.caseId) ?? []), x]); return map; }, team = of(members), fund = of(funds); await learn(members.flatMap((x) => x.personId ?? []));
   for (const { c: x, r: rule } of cases) { const y = pile(x.unitId, vnMinute(x.startAt).slice(0, 7)); y.block.cases++; put(y, x.serviceName, x.base, rule, x.mode as 'YEU_CAU' | 'GOI', team.get(x.id) ?? [], fund.get(x.id) ?? []); }
 
@@ -77,14 +85,14 @@ export async function summaryXlsx(d: PtttSum, h: ReturnType<typeof headOf>) {
 }
 
 export function registerPtttSummary(app: FastifyInstance, db: Db, conf: Settings) {
-  const see = { preHandler: need('pttt.view', 'pttt.entry') };
+  const see = { preHandler: need('pttt.view', 'pttt.entry', 'pttt.review') };
   app.get('/api/pttt/summary', see, async (req): Promise<PtttSum> => summarize(db, sessionOf(req).me, parse(PtttSumQuery, req.query)));
   app.get('/api/pttt/summary/xlsx', see, async (req, reply) => { const d = await summarize(db, sessionOf(req).me, parse(PtttSumQuery, req.query)); return sendFile(reply, 'xlsx', `Tiền PT-TT theo khoa ${d.from}${d.to === d.from ? '' : ` đến ${d.to}`}`, await summaryXlsx(d, headOf(await conf.all()))); });
   app.delete('/api/pttt/sheets/:id', { preHandler: need('pttt.entry') }, async (req) => {
     const id = idOf(req), { me } = sessionOf(req);
     return db.transaction(async (tx) => {
-      const [x] = await tx.select({ s, unit: u.name }).from(s).innerJoin(u, eq(u.id, s.unitId)).where(eq(s.id, id)).for('update', { of: s }); if (!x) throw new AppError(404, 'Không tìm thấy bảng số liệu này'); if (!canIn(me, 'pttt.entry', x.s.unitId)) throw new AppError(403, 'Bạn không được sửa số liệu của khoa này');
-      await tx.delete(s).where(eq(s.id, id)); await record(tx, req, { area: 'pttt', action: 'DELETE', entity: 'pttt-sheet', entityId: id, unitId: x.s.unitId, summary: `Xoá số liệu PT/TT tháng ${mmyy(x.s.month)} của ${x.unit}` }); return { message: `Đã xoá số liệu tháng ${mmyy(x.s.month)} của ${x.unit}` };
+      const [x] = (await lockMonths(tx), await tx.select({ s, unit: u.name }).from(s).innerJoin(u, eq(u.id, s.unitId)).where(eq(s.id, id)).for('update', { of: s })); if (!x) throw new AppError(404, 'Không tìm thấy bảng số liệu này'); if (!canIn(me, 'pttt.entry', x.s.unitId)) throw new AppError(403, 'Bạn không được sửa số liệu của khoa này');
+      await assertOpen(tx, x.s.month); if (fixed(x.s.state)) throw new AppError(409, APPROVED); await tx.delete(s).where(eq(s.id, id)); await record(tx, req, { area: 'pttt', action: 'DELETE', entity: 'pttt-sheet', entityId: id, unitId: x.s.unitId, summary: `Xoá số liệu PT/TT tháng ${mmyy(x.s.month)} của ${x.unit}` }); return { message: `Đã xoá số liệu tháng ${mmyy(x.s.month)} của ${x.unit}` };
     });
   });
 }

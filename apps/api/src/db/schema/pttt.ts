@@ -36,7 +36,7 @@ export const ptttCases = pgTable('pttt_cases', {
   base: dong('base'), peopleTotal: dong('people_total'), fundTotal: dong('fund_total'), ruleId: integer('rule_id').notNull().references(() => ptttRules.id), note: word('note'),
   /** Ảnh minh chứng nằm ở bảng `files`, gắn với đúng số tiền, mã KCB và họ tên lúc tải lên. Không đặt khoá ngoại để việc chuyển, dọn bảng `files` không vướng phân hệ này. */
   proofId: integer('proof_id'), proof: jsonb('proof').$type<{ amount: number; kcb: string; patient: string }>(),
-  doneAt: at('done_at'), doneBy: integer('done_by'), createdBy: integer('created_by').references(() => people.id), createdAt: now('created_at'), updatedAt: now('updated_at'), deletedAt: at('deleted_at'),
+  doneAt: at('done_at'), doneBy: integer('done_by'), approvedAt: at('approved_at'), approvedBy: integer('approved_by'), /** Lý do bị trả lại; hoàn tất lại thì xoá. */ returned: word('returned'), createdBy: integer('created_by').references(() => people.id), createdAt: now('created_at'), updatedAt: now('updated_at'), deletedAt: at('deleted_at'),
   search: folded(sql`fold_vi(kcb || ' ' || patient || ' ' || ref || ' ' || service_code || ' ' || service_name)`),
 }, (t) => [
   uniqueIndex('pttt_cases_pack_uq').on(t.kcbKey).where(sql`${t.mode} = 'GOI' and ${t.deletedAt} is null`), index('pttt_cases_kcb_idx').on(t.kcbKey), index('pttt_cases_unit_idx').on(t.unitId, t.startAt), index('pttt_cases_partner_idx').on(t.partnerUnitId), index('pttt_cases_start_idx').on(t.startAt),
@@ -52,12 +52,17 @@ export const ptttFunds = pgTable('pttt_funds', {
   id: serial('id').primaryKey(), caseId: integer('case_id').notNull().references(() => ptttCases.id, { onDelete: 'cascade' }), side: integer('side').notNull(), unitId: integer('unit_id').references(() => units.id), percent: percent('percent').notNull(), amount: dong('amount'),
 }, (t) => [uniqueIndex('pttt_funds_uq').on(t.caseId, t.side)]);
 
-/** Danh sách theo yêu cầu một khoa gửi cho một tháng; nhập lại thì thay cả bảng. Tiền không lưu ở đây mà tính theo bộ tỷ lệ của tháng lúc xem. */
+/** Danh sách theo yêu cầu một khoa gửi cho một tháng; nhập lại thì thay cả bảng. Chưa chốt thì tiền tính theo bộ tỷ lệ của tháng lúc xem; chốt tháng thì ghi lại bộ tỷ lệ ở đây và tiền ở từng dòng. */
 export const ptttSheets = pgTable('pttt_sheets', {
   id: serial('id').primaryKey(), unitId: integer('unit_id').notNull().references(() => units.id), month: text('month').notNull(), createdBy: integer('created_by'), createdAt: now('created_at'),
+  state: text('state').$type<PtttState>().default('HOAN_TAT').notNull(), approvedAt: at('approved_at'), approvedBy: integer('approved_by'), returned: word('returned'), rule: jsonb('rule').$type<{ name: string; official: boolean; config: PtttConfig }>(),
 }, (t) => [uniqueIndex('pttt_sheets_uq').on(t.unitId, t.month), check('pttt_sheets_month', sql`${t.month} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`)]);
 /** `team` xếp theo thứ tự PTTT_ROLES; chưa khớp với hồ sơ nhân sự thì `personId` trống, tên giữ như trong tệp. */
 export const ptttSheetRows = pgTable('pttt_sheet_rows', {
   id: serial('id').primaryKey(), sheetId: integer('sheet_id').notNull().references(() => ptttSheets.id, { onDelete: 'cascade' }), groupName: text('group_name').notNull(), kcb: word('kcb'), patient: word('patient'), service: word('service'), base: dong('base'),
-  mainUnitId: integer('main_unit_id').notNull().references(() => units.id), partnerUnitId: integer('partner_unit_id').references(() => units.id), method: text('method').$type<PtttMethod>().default('CHI_TIET').notNull(), team: jsonb('team').$type<{ personId: number | null; name: string }[]>().notNull(),
+  mainUnitId: integer('main_unit_id').notNull().references(() => units.id), partnerUnitId: integer('partner_unit_id').references(() => units.id), method: text('method').$type<PtttMethod>().default('CHI_TIET').notNull(), team: jsonb('team').$type<{ personId: number | null; name: string }[]>().notNull(), /** Tiền từng vị trí và quỹ, chỉ có khi tháng đã chốt. */ money: jsonb('money').$type<{ people: number[]; funds: number[] }>(),
 }, (t) => [index('pttt_sheet_rows_sheet_idx').on(t.sheetId), check('pttt_sheet_rows_base', sql`${t.base} > 0`)]);
+/** Mỗi lần chốt một tháng là một dòng; mở lại thì ghi người, giờ, lý do chứ không xoá. */
+export const ptttMonths = pgTable('pttt_months', {
+  id: serial('id').primaryKey(), month: text('month').notNull(), peopleTotal: dong('people_total'), fundTotal: dong('fund_total'), closedBy: integer('closed_by').references(() => people.id), closedAt: now('closed_at'), openedBy: integer('opened_by').references(() => people.id), openedAt: at('opened_at'), reason: word('reason'),
+}, (t) => [uniqueIndex('pttt_months_closed_uq').on(t.month).where(sql`${t.openedAt} is null`), check('pttt_months_month', sql`${t.month} ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'`)]);

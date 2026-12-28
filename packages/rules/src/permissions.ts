@@ -41,9 +41,13 @@ export const PERMISSION_GROUPS = {
     'record.setup': { label: 'Quy trình và người ký', wholeOnly: true, guarded: true },
   },
   'Phẫu thuật, thủ thuật': {
-    'pttt.view': { label: 'Xem phiếu PT/TT', hint: 'Phiếu của khoa mình và phiếu khoa mình phối hợp' },
-    'pttt.entry': { label: 'Lập, hoàn tất, mở lại phiếu PT/TT' },
-    'pttt.setup': { label: 'Danh mục kỹ thuật, giá, tỷ lệ chia', wholeOnly: true },
+    'pttt.view': { label: 'Xem phiếu, tổng hợp, danh mục, tỷ lệ', hint: 'Chỉ xem, không sửa. Theo khoa thì thấy phiếu của khoa mình và phiếu khoa mình phối hợp' },
+    'pttt.entry': { label: 'Lập phiếu, nhập số liệu khoa', hint: 'Lập, sửa, hoàn tất, mở lại phiếu; nhập và xoá số liệu Excel. Đã duyệt thì không sửa được' },
+    'pttt.review': { label: 'Duyệt hoặc trả lại', hint: 'Duyệt phiếu và số liệu khoa gửi, hoặc trả lại kèm lý do' },
+    'pttt.pay': { label: 'Xem bảng chi toàn viện', hint: 'Tiền từng người, quỹ khoa của phần đã duyệt; tải Excel', wholeOnly: true },
+    'pttt.close': { label: 'Chốt tháng', hint: 'Chốt rồi thì số tiền giữ nguyên dù sau này đổi giá hay tỷ lệ. Xem được bảng chi', wholeOnly: true },
+    'pttt.reopen': { label: 'Mở lại tháng đã chốt', hint: 'Phải ghi lý do. Chỉ nên giao cho rất ít người', wholeOnly: true },
+    'pttt.setup': { label: 'Sửa danh mục, giá, tỷ lệ chia', wholeOnly: true },
   },
   'Công việc': {
     'task.assign': { label: 'Giao việc, theo dõi việc của đơn vị' },

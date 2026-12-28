@@ -23,7 +23,7 @@ it('so tên: bỏ qua hoa thường, khoảng trắng, chỗ đặt dấu nhưng
   expect(nameKey(' Đỗ  HOÀ ')).toBe(nameKey('đỗ hòa')); expect(nameKey('Nguyễn Thuỷ')).toBe(nameKey('Nguyễn Thủy')); expect(nameKey('Hoa')).not.toBe(nameKey('Hoà')); expect(nameKey('Trần Thị Mơ')).not.toBe(nameKey('Trần Thị Mở')); expect(nameKey('Đan')).not.toBe(nameKey('Dan'));
 });
 it('đọc thử rồi lưu: tính theo tỷ lệ mới, gắn đúng người, tên trùng thì theo khoa của vị trí', async () => {
-  const data = await file([MOT, HAI, QUY]), a = await send(noi, data, 0); expect(a.code, JSON.stringify(a.body)).toBe(200); expect(a.body.blocks).toEqual([{ unit: 'Khoa Nội', month: '2026-09', rows: 3, base: 3_100_000, replace: false }]);
+  const data = await file([MOT, HAI, QUY]), a = await send(noi, data, 0); expect(a.code, JSON.stringify(a.body)).toBe(200); expect(a.body.blocks).toEqual([{ unit: 'Khoa Nội', month: '2026-09', rows: 3, base: 3_100_000, replace: false, stop: '' }]);
   expect(a.body.matched).toEqual([{ name: 'Trần Trùng', unit: 'Khoa Nội', count: 1 }]); expect(a.body.unknown).toEqual([{ name: 'Người Lạ', count: 1, why: 'Không có trong danh sách nhân sự' }]); expect(await sums(noi, 'from=2026-09')).toEqual([]);
   expect((await send(noi, data, 1)).body.message).toBe('Đã lưu 3 ca của 1 bảng khoa, tháng'); const [y] = await sums(noi, 'from=2026-09'); expect(y).toMatchObject({ unit: 'Khoa Nội', rows: 3, cases: 0, base: 3_100_000, official: false, groups: ['Siêu âm', 'Mổ yêu cầu', 'Xông gội'] });
   expect(y!.people).toEqual([

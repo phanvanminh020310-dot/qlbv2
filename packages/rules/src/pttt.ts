@@ -7,7 +7,8 @@ export type PtttMode = keyof typeof PTTT_MODES;
 /** CHI_TIET chia từng vị trí · QUY chuyển cả phần của khoa vào quỹ (chỉ khoản theo yêu cầu). */
 export const PTTT_METHODS = { CHI_TIET: 'Từng vị trí', QUY: 'Chuyển quỹ khoa' } as const;
 export type PtttMethod = keyof typeof PTTT_METHODS;
-export const PTTT_STATES = { NHAP: 'Nháp', HOAN_TAT: 'Hoàn tất' } as const;
+/** Lập, hoàn tất, duyệt, chốt tháng; ai làm bước nào là do quyền được giao. Số liệu khoa nhập từ Excel đi cùng các bước, bắt đầu từ HOAN_TAT; bị trả lại thì về NHAP. */
+export const PTTT_STATES = { NHAP: 'Nháp', HOAN_TAT: 'Hoàn tất', DA_DUYET: 'Đã duyệt', DA_CHOT: 'Đã chốt' } as const;
 export type PtttState = keyof typeof PTTT_STATES;
 export const PTTT_PAID = { CHO: 'Chờ xác nhận', TU_TRA: 'Tự trả đủ 100%, ngoài gói', BHYT: 'Có BHYT', TRONG_GOI: 'Đã nằm trong gói' } as const;
 export type PtttPaid = keyof typeof PTTT_PAID;

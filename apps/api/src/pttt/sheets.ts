@@ -13,9 +13,10 @@ import { AppError, parse } from '../lib/errors.ts';
 import { canIn } from '../lib/reach.ts';
 import { cellText } from '../lib/sheet.ts';
 import { sendFile } from '../print/pdf.ts';
-import { nameKey } from './summary.ts';
+import { closedMonths, closedText, lockMonths, mmyy } from './review.ts';
+import { APPROVED, fixed, nameKey } from './summary.ts';
 
-const MOST = 20_000, CHUNK = 500, vn = (n: number) => n.toLocaleString('vi-VN'), mmyy = (v: string) => `${v.slice(5)}/${v.slice(0, 4)}`;
+const MOST = 20_000, CHUNK = 500, vn = (n: number) => n.toLocaleString('vi-VN');
 /** Cột của tệp; sáu cột cuối là họ tên theo thứ tự PTTT_ROLES. */
 const HEADS = ['Khoa', 'Tháng', 'Nhóm kỹ thuật', 'Mã BN', 'Người bệnh', 'Dịch vụ', 'Tiền chia', 'Khoa chính', 'Khoa phối hợp', 'Cách chia', ...PTTT_ROLES] as const, NEED = ['Khoa', 'Tháng', 'Nhóm kỹ thuật', 'Tiền chia'];
 const monthOf = (v: string) => { const a = /^(\d{4})-(\d{1,2})(?:-\d{2})?$/.exec(v), b = /^(\d{1,2})[/.-](\d{4})$/.exec(v), y = a?.[1] ?? b?.[2], n = Number(a?.[2] ?? b?.[1]); return y && n >= 1 && n <= 12 ? `${y}-${String(n).padStart(2, '0')}` : null; };
@@ -59,10 +60,10 @@ export function registerPtttSheets(app: FastifyInstance, db: Db) {
     const { save } = parse(z.object({ save: z.enum(['0', '1']).default('0') }), req.query), { me } = sessionOf(req); if (!Buffer.isBuffer(req.body)) throw new AppError(400, 'Chọn tệp Excel .xlsx'); const { lines, errors, names, matched, unknown } = await read(db, req.body);
     const piles = new Map<string, Line[]>(); for (const x of lines) { const k = `${x.month} ${x.unitId}`; piles.set(k, [...(piles.get(k) ?? []), x]); } const banned = [...new Set(lines.map((x) => x.unitId))].filter((x) => !canIn(me, 'pttt.entry', x)); if (banned.length) throw new AppError(403, `Bạn không được nhập số liệu cho ${banned.map((x) => names.get(x)).join(', ')}`);
     const blocks = await db.transaction(async (tx) => {
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('pttt:sheets'))`); const out: PtttSheetImport['blocks'] = [];
+      await lockMonths(tx); await tx.execute(sql`select pg_advisory_xact_lock(hashtext('pttt:sheets'))`); const closed = await closedMonths(tx), out: PtttSheetImport['blocks'] = [];
       if (save === '1' && errors.length) throw new AppError(400, `Còn ${vn(errors.length)} dòng lỗi nên chưa lưu gì. Hãy sửa tệp rồi thử lại.`);
       for (const [, x] of [...piles].sort(([a], [b]) => a.localeCompare(b))) {
-        const { unitId, month } = x[0]!, [old] = await tx.select({ id: s.id }).from(s).where(and(eq(s.unitId, unitId), eq(s.month, month))), base = x.reduce((n, y) => n + y.base, 0); out.push({ unit: names.get(unitId)!, month, rows: x.length, base, replace: !!old }); if (save !== '1') continue;
+        const { unitId, month } = x[0]!, [old] = await tx.select({ id: s.id, state: s.state }).from(s).where(and(eq(s.unitId, unitId), eq(s.month, month))).for('update'), stop = closed.has(month) ? closedText(month) : old && fixed(old.state) ? APPROVED : '', base = x.reduce((n, y) => n + y.base, 0); out.push({ unit: names.get(unitId)!, month, rows: x.length, base, replace: !!old, stop }); if (save !== '1') continue; if (stop) throw new AppError(409, `${names.get(unitId)}, tháng ${mmyy(month)}: ${stop}`);
         if (old) await tx.delete(s).where(eq(s.id, old.id)); const [h] = await tx.insert(s).values({ unitId, month, createdBy: me.id }).returning({ id: s.id }); for (let i = 0; i < x.length; i += CHUNK) await tx.insert(l).values(x.slice(i, i + CHUNK).map(({ unitId: _u, month: _m, ...y }) => ({ ...y, sheetId: h!.id })));
         await record(tx, req, { area: 'pttt', action: 'IMPORT', entity: 'pttt-sheet', entityId: h!.id, unitId, summary: `${old ? 'Nhập lại' : 'Nhập'} số liệu PT/TT tháng ${mmyy(month)} của ${names.get(unitId)}: ${vn(x.length)} ca, tiền đem chia ${vn(base)} đ` });
       }

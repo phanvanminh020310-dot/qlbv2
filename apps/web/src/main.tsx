@@ -2,7 +2,7 @@ import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { Outlet, RouterProvider, createRootRoute, createRoute, createRouter, lazyRouteComponent, redirect, useRouterState } from '@tanstack/react-router';
 import { StrictMode, type ComponentType } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ActivityQuery, AssetQuery, CatalogName, ClaimQuery, Day, IcdQuery, Month, PeopleQuery, PtttQuery, PtttSumQuery, PtttServiceQuery, RecordQuery, ReportDayQuery, ReportViewQuery, TaskQuery, TaskReportQuery, VisitQuery, VoucherQuery } from '@qlbs/contracts';
+import { ActivityQuery, AssetQuery, CatalogName, ClaimQuery, Day, IcdQuery, Month, PeopleQuery, PtttPayQuery, PtttQuery, PtttReviewQuery, PtttSumQuery, PtttServiceQuery, RecordQuery, ReportDayQuery, ReportViewQuery, TaskQuery, TaskReportQuery, VisitQuery, VoucherQuery } from '@qlbs/contracts';
 import { Shell } from './components/shell.tsx';
 import { Failed, Loading } from './components/ui.tsx';
 import { brandingQuery, meQuery, queryClient } from './lib/api.ts';
@@ -49,6 +49,8 @@ const PtttPage = lazyRouteComponent(() => import('./pages/pttt/list.tsx'), 'Pttt
 const NewCasePage = lazyRouteComponent(() => import('./pages/pttt/form.tsx'), 'NewCasePage');
 const EditCasePage = lazyRouteComponent(() => import('./pages/pttt/form.tsx'), 'EditCasePage');
 const PtttSummaryPage = lazyRouteComponent(() => import('./pages/pttt/summary.tsx'), 'PtttSummaryPage');
+const PtttReviewPage = lazyRouteComponent(() => import('./pages/pttt/review.tsx'), 'PtttReviewPage');
+const PtttPayPage = lazyRouteComponent(() => import('./pages/pttt/pay.tsx'), 'PtttPayPage');
 const PtttTrialPage = lazyRouteComponent(() => import('./pages/pttt/trial.tsx'), 'PtttTrialPage');
 const PtttServicesPage = lazyRouteComponent(() => import('./pages/pttt/services.tsx'), 'PtttServicesPage');
 const PtttRulesPage = lazyRouteComponent(() => import('./pages/pttt/rules.tsx'), 'PtttRulesPage');
@@ -107,6 +109,8 @@ const routes = root.addChildren([login, scanFace, shell.addChildren([
   createRoute({ getParentRoute: () => shell, path: '/pttt/lap-phieu', component: guard(NewCasePage), validateSearch: casesSearch }),
   createRoute({ getParentRoute: () => shell, path: '/pttt/$id/sua', component: guard(EditCasePage), validateSearch: casesSearch }),
   createRoute({ getParentRoute: () => shell, path: '/pttt/tong-hop', component: guard(PtttSummaryPage), validateSearch: (s: Record<string, unknown>): PtttSumQuery => PtttSumQuery.parse(s) }),
+  createRoute({ getParentRoute: () => shell, path: '/pttt/duyet', component: guard(PtttReviewPage), validateSearch: (s: Record<string, unknown>): PtttReviewQuery => PtttReviewQuery.parse(s) }),
+  createRoute({ getParentRoute: () => shell, path: '/pttt/bang-chi', component: guard(PtttPayPage), validateSearch: (s: Record<string, unknown>): PtttPayQuery => PtttPayQuery.parse(s) }),
   createRoute({ getParentRoute: () => shell, path: '/pttt/tinh-thu', component: guard(PtttTrialPage) }),
   createRoute({ getParentRoute: () => shell, path: '/pttt/danh-muc', component: guard(PtttServicesPage), validateSearch: (s: Record<string, unknown>): PtttServiceQuery & { mo?: number } => ({ ...PtttServiceQuery.catch(PtttServiceQuery.parse({})).parse(s), ...opened(s) }) }),
   createRoute({ getParentRoute: () => shell, path: '/pttt/ty-le', component: guard(PtttRulesPage) }),

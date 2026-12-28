@@ -8,7 +8,10 @@ import { Field, Tag, cx } from '../../components/ui.tsx';
 import { count } from '../../lib/asset.ts';
 import { serviceNamesQuery, serviceOnQuery } from '../../lib/pttt.ts';
 
-export const CaseTag = ({ s }: { s: PtttState }) => <Tag tone={s === 'HOAN_TAT' ? 'tot' : 'mo'}>{PTTT_STATES[s]}</Tag>;
+const TONE = { NHAP: 'mo', HOAN_TAT: 'canh', DA_DUYET: 'tot', DA_CHOT: 'mo' } as const;
+export const CaseTag = ({ s, returned }: { s: PtttState; returned?: string }) => (s === 'NHAP' && returned ? <Tag tone="gap">Bị trả lại</Tag> : <Tag tone={TONE[s]}>{PTTT_STATES[s]}</Tag>);
+/** Số liệu khoa nhập từ Excel không có bước nháp: nhập là chờ duyệt. */
+export const SheetTag = ({ s }: { s: PtttState }) => (s === 'NHAP' ? <Tag tone="gap">Bị trả lại</Tag> : <Tag tone={TONE[s]}>{s === 'HOAN_TAT' ? 'Chờ duyệt' : PTTT_STATES[s]}</Tag>);
 export const dong = (n: number) => `${count(n)} đ`;
 const digits = (raw: string) => { const s = raw.replace(/\D/g, '').slice(0, 13); return s ? Number(s) : null; };
 /** Ô tiền đồng nguyên; để trống khác với số 0. */

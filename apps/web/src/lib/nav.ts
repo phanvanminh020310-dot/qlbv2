@@ -34,8 +34,10 @@ export const NAV: NavModule[] = [
     { to: '/benh-an', label: 'Phiếu sửa hồ sơ', ready: true },
     { to: '/benh-an/quy-trinh', label: 'Quy trình ký', need: ['record.setup'], ready: true, setup: true }] },
   { id: 'pttt', label: 'PT/TT', icon: Stethoscope, about: 'Phiếu phẫu thuật, thủ thuật và tiền chia cho ê-kíp', items: [
-    { to: '/pttt', label: 'Phiếu PT/TT', need: ['pttt.view', 'pttt.entry'], ready: true },
-    { to: '/pttt/tong-hop', label: 'Tổng hợp theo khoa', need: ['pttt.view', 'pttt.entry'], ready: true },
+    { to: '/pttt', label: 'Phiếu PT/TT', need: ['pttt.view', 'pttt.entry', 'pttt.review'], ready: true },
+    { to: '/pttt/tong-hop', label: 'Tổng hợp theo khoa', need: ['pttt.view', 'pttt.entry', 'pttt.review'], ready: true },
+    { to: '/pttt/duyet', label: 'Duyệt', need: ['pttt.review'], ready: true },
+    { to: '/pttt/bang-chi', label: 'Bảng chi', need: ['pttt.pay', 'pttt.close', 'pttt.reopen'], ready: true },
     { to: '/pttt/tinh-thu', label: 'Tính thử', need: ['pttt.view', 'pttt.entry', 'pttt.setup'], ready: true },
     { to: '/pttt/danh-muc', label: 'Danh mục kỹ thuật', need: ['pttt.view', 'pttt.entry', 'pttt.setup'], ready: true },
     { to: '/pttt/ty-le', label: 'Tỷ lệ chia', need: ['pttt.view', 'pttt.setup'], ready: true, setup: true }] },
