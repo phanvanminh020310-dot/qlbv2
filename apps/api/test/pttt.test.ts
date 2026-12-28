@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { like, sql } from 'drizzle-orm';
 import ExcelJS from 'exceljs';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import type { PtttRuleItem } from '@qlbs/contracts';
+import { parseGroup } from '@qlbs/rules';
 import * as t from '../src/db/schema/index.ts';
 import { PASSWORD_HASH as passwordHash, setup, type Jar } from './helpers.ts';
 
@@ -34,7 +37,7 @@ it('lập, hoàn tất, mở lại, xoá; tiền do máy chủ tính', async () 
 });
 it('danh sách: lọc tháng, tìm không dấu, cộng tiền, giá trị cột', async () => {
   const a = await make(noi, { startAt: '2025-12-31T23:30', patient: 'Lê Thị Ánh' }), b = await make(noi, { startAt: '2026-01-01T00:10', patient: 'Lê Thị Ánh' }), list = async (q: string) => (await x.call(noi, 'GET', `/pttt/cases?${q}`)).body;
-  expect((await list('month=2025-12&q=le+anh')).items.map((z: { id: number }) => z.id)).toEqual([a]); const l = await list('month=2026-01'); expect(l.items.map((z: { id: number }) => z.id)).toEqual([b]); expect(l.sums).toEqual({ peopleTotal: 250_000, fundTotal: 50_000 });
+  expect((await list('month=2025-12&q=le+anh')).items.map((z: { id: number }) => z.id)).toEqual([a]); const l = await list('month=2026-01'); expect(l.items.map((z: { id: number }) => z.id)).toEqual([b]); expect(l.sums).toEqual({ peopleTotal: 250_000, fundTotal: 50_000, allowanceTotal: 215_000 });
   expect((await x.call(noi, 'GET', '/pttt/cases/values?col=unit&month=2026-01')).body.items).toEqual([{ value: 'Khoa Nội', count: 1 }]); expect((await list(`month=2026-01&filter=${encodeURIComponent(JSON.stringify({ mode: { in: ['GOI'] } }))}`)).total).toBe(0);
 });
 it('hai người sửa cùng lúc: người sau bị chặn', async () => {
@@ -60,9 +63,22 @@ it('trọn gói cần đúng ảnh; đổi số tiền thì phải gắn lại',
   expect((await x.call(noi, 'PUT', `/pttt/cases/${id}`, { ...y, base: 600_000, updatedAt: (await get(noi, id)).updatedAt })).code).toBe(200); expect((await get(noi, id)).proof).toEqual({ amount: 500_000, fits: false }); expect((await move(noi, id, 'done')).body.fields).toHaveProperty('proof');
   expect((await send(`/pttt/cases/${id}/proof`, noi, PNG)).statusCode).toBe(201); expect((await move(noi, id, 'done')).code).toBe(200); expect((await get(noi, id)).peopleTotal).toBe(114_000); expect((await send(`/pttt/cases/${id}/proof`, noi, PNG)).statusCode).toBe(409);
 });
-it('phụ cấp: lấy số tiền đã nhập, cần ghi căn cứ', async () => {
-  const id = await make(noi, { mode: 'PHU_CAP', members: [{ position: 1, personId: 62, amount: 250_000 }] }), y = await get(noi, id); expect([y.base, y.peopleTotal, y.fundTotal, y.cost]).toEqual([0, 250_000, 0, null]); expect((await move(noi, id, 'done')).body.fields).toHaveProperty('note');
-  expect((await x.call(noi, 'PUT', `/pttt/cases/${id}`, { ...form({ mode: 'PHU_CAP', note: 'Theo bảng chấm', members: [{ position: 1, personId: 62, amount: 250_000 }] }), updatedAt: y.updatedAt })).code).toBe(200); expect((await move(noi, id, 'done')).code).toBe(200);
+it('phụ cấp: máy chủ tính theo loại, bỏ qua số tiền gửi lên; ca chia tiền tự có phụ cấp', async () => {
+  const id = await make(noi, { mode: 'PHU_CAP', members: [{ position: 1, personId: 62, amount: 9_000_000 }] }), y = await get(noi, id); expect([y.base, y.peopleTotal, y.fundTotal, y.cost, y.allowanceTotal]).toEqual([0, 250_000, 0, null, 0]); expect((await move(noi, id, 'done')).code).toBe(200);
+  const a = await get(noi, await make(noi, { method: 'QUY', members: [{ position: 1, personId: 62 }] })); expect([a.peopleTotal, a.fundTotal, a.allowanceTotal]).toEqual([0, 300_000, 250_000]); expect((await move(noi, a.id, 'done')).code).toBe(200);
+  const none = await make(noi, { mode: 'PHU_CAP', serviceId: await service({ klass: '' }) }); expect((await move(noi, none, 'done')).body.fields).toHaveProperty('klass');
+});
+it('phiếu tiền giường: tự có số phiếu, chỉ cần ngày, vào quỹ khoa và quỹ bệnh viện; đổi mục thì phải tính lại', async () => {
+  const bed = await service({ groupName: 'Mục I', klass: '', request: 0, hospital: 300_000 }), body = { mode: 'KHOAN', serviceId: bed, startAt: '2026-08-10', qty: 5, cost: 500_000, item: 'Tiền giường khối nội', members: [] }, id = await make(noi, body), y = await get(noi, id);
+  expect([y.section, y.item, y.timed, y.unitPrice, y.price, y.base, y.fundTotal, y.peopleTotal]).toEqual(['I', 'Tiền giường khối nội', false, 300_000, 1_500_000, 1_000_000, 200_000, 0]); expect(y.ref).toMatch(/^PT\d{6}$/); expect(y.outer).toEqual([{ name: 'Quỹ bệnh viện', percent: 0, amount: 0, hospital: true }]);
+  const over = await make(noi, { ...body, item: 'lạ' }); expect((await get(noi, over)).base).toBe(0); expect((await move(noi, over, 'done')).body.fields).toHaveProperty('item'); expect((await x.call(noi, 'POST', '/pttt/cases', form({ mode: 'KHOAN' }))).body.fields).toHaveProperty('serviceId');
+  const s = (await x.call(khth, 'GET', `/pttt/services/${bed}`)).body, { id: _i, prices: _p, ...rest } = s; expect([s.section, s.depts, s.groupName]).toEqual(['I', null, 'Mục I']); expect((await x.call(khth, 'PUT', `/pttt/services/${bed}`, { ...rest, section: '3.5', depts: 1, fromDay: '2026-01-01' })).code).toBe(200); expect((await x.call(khth, 'GET', `/pttt/services/${bed}`)).body.groupName).toBe('Mục 3.5, DVKT 1 khoa');
+  expect((await move(noi, id, 'done')).code).toBe(409); const again = await x.call(noi, 'PUT', `/pttt/cases/${id}`, { ...form(body), updatedAt: y.updatedAt }); expect(again.code).toBe(200); const z = await get(noi, id); expect([z.ref, z.base, z.fundTotal, z.outer[0].amount]).toEqual([y.ref, 1_500_000, 525_000, 975_000]); expect((await move(noi, id, 'done')).code).toBe(200);
+});
+it('bản cập nhật tách cột Nhóm cũ giống hàm parseGroup', async () => {
+  const l = ['Mục I', 'Mục 3.5', 'Mục 3.10', 'DVKT 1 khoa', 'DVKT 2 khoa TH', 'Mục 3.5, DVKT 1 khoa', 'DVKT 2 khoa - Mục I', 'Ko chia kích cầu', 'Không chia', 'Xe chuyển bệnh', 'Gói', 'Mục in ấn', '']; await x.db.insert(t.ptttServices).values(l.map((groupName, i) => ({ hh: `CU${i}`, code: `CU${i}`, name: 'Cũ', groupName })));
+  await x.db.execute(sql.raw(readFileSync(new URL('../drizzle/0017_muc_va_phu_cap.sql', import.meta.url), 'utf8').split('--> statement-breakpoint').at(-1)!)); const rows = await x.db.select().from(t.ptttServices).where(like(t.ptttServices.hh, 'CU%'));
+  for (const r of rows) expect({ section: r.section, depts: r.depts }, r.groupName).toEqual(parseGroup(r.groupName)); expect(rows).toHaveLength(l.length);
 });
 it('giá theo ngày: phiếu cũ giữ giá cũ, nháp phải tính lại', async () => {
   const s = await service(), a = await make(noi, { serviceId: s }), b = await make(noi, { serviceId: s }), old = form({ serviceId: s, startAt: '2026-07-31T08:00' }), one = (await x.call(khth, 'GET', `/pttt/services/${s}`)).body; expect((await move(noi, a, 'done')).code).toBe(200);

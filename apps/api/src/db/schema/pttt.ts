@@ -9,10 +9,10 @@ import { people } from './people.ts';
 const dong = (name: string) => bigint(name, { mode: 'number' }).default(0).notNull(), percent = (name: string) => numeric(name, { precision: 7, scale: 4, mode: 'number' });
 
 export const ptttServices = pgTable('pttt_services', {
-  id: serial('id').primaryKey(), /** Mã hàng hoá của HIS, không trùng. */ hh: text('hh').notNull(), code: text('code').notNull(), name: text('name').notNull(), groupName: word('group_name'),
+  id: serial('id').primaryKey(), /** Mã hàng hoá của HIS, không trùng. */ hh: text('hh').notNull(), code: text('code').notNull(), name: text('name').notNull(), groupName: word('group_name'), /** Mục trong quyết định và số khoa làm: hai điều riêng, tách từ cột Nhóm cũ. */ section: word('section'), depts: integer('depts'),
   /** Loại PT/TT: PDB, P1… T3; `pending` ghi điều đang chờ xác nhận về loại. */ klass: word('klass'), pending: word('pending'), active: boolean('active').default(true).notNull(), createdAt: now('created_at'), updatedAt: now('updated_at'),
   search: folded(sql`fold_vi(hh || ' ' || code || ' ' || name)`),
-}, (t) => [uniqueIndex('pttt_services_hh_uq').on(t.hh), index('pttt_services_search_idx').using('gin', sql`${t.search} gin_trgm_ops`)]);
+}, (t) => [uniqueIndex('pttt_services_hh_uq').on(t.hh), index('pttt_services_search_idx').using('gin', sql`${t.search} gin_trgm_ops`), check('pttt_services_depts', sql`${t.depts} in (1, 2)`)]);
 
 /** Đổi giá là thêm một dòng với ngày áp dụng mới, giá cũ vẫn còn cho phiếu cũ. */
 export const ptttPrices = pgTable('pttt_prices', {
@@ -28,12 +28,12 @@ export const ptttRules = pgTable('pttt_rules', {
 export const ptttCases = pgTable('pttt_cases', {
   id: serial('id').primaryKey(), state: text('state').$type<PtttState>().default('NHAP').notNull(), kcb: text('kcb').notNull(), /** Mã KCB bỏ dấu, chữ thường, để dò trùng. */ kcbKey: text('kcb_key').notNull(),
   patient: text('patient').notNull(), birth: word('birth'), gender: word('gender'), ref: word('ref'), room: word('room'),
-  unitId: integer('unit_id').notNull().references(() => units.id), partnerUnitId: integer('partner_unit_id').references(() => units.id), deptCount: integer('dept_count').default(1).notNull(), startAt: at('start_at').notNull(), endAt: at('end_at'),
+  unitId: integer('unit_id').notNull().references(() => units.id), partnerUnitId: integer('partner_unit_id').references(() => units.id), deptCount: integer('dept_count').default(1).notNull(), startAt: at('start_at').notNull(), /** Không ghi giờ thì `startAt` là đầu ngày. */ timed: boolean('timed').default(true).notNull(), endAt: at('end_at'),
   mode: text('mode').$type<PtttMode>().notNull(), method: text('method').$type<PtttMethod>().default('CHI_TIET').notNull(),
   /** Kỹ thuật ghi lại như lúc lập phiếu, danh mục đổi sau cũng không ảnh hưởng. */
-  serviceId: integer('service_id').notNull().references(() => ptttServices.id), serviceHh: text('service_hh').notNull(), serviceCode: text('service_code').notNull(), serviceName: text('service_name').notNull(), serviceGroup: word('service_group'), klass: word('klass'),
+  serviceId: integer('service_id').notNull().references(() => ptttServices.id), serviceHh: text('service_hh').notNull(), serviceCode: text('service_code').notNull(), serviceName: text('service_name').notNull(), serviceGroup: word('service_group'), section: word('section'), /** Nội dung của mục khi chia theo mục. */ item: word('item'), klass: word('klass'),
   qty: numeric('qty', { precision: 12, scale: 3, mode: 'number' }).default(1).notNull(), unitPrice: dong('unit_price'), price: dong('price'), /** Trống là chưa biết chi phí. */ cost: bigint('cost', { mode: 'number' }), paid: text('paid').$type<PtttPaid>().default('CHO').notNull(),
-  base: dong('base'), peopleTotal: dong('people_total'), fundTotal: dong('fund_total'), ruleId: integer('rule_id').notNull().references(() => ptttRules.id), note: word('note'),
+  base: dong('base'), peopleTotal: dong('people_total'), fundTotal: dong('fund_total'), /** Phụ cấp PT/TT, lấy từ Quỹ bệnh viện, không nằm trong tiền đem chia. */ allowanceTotal: dong('allowance_total'), ruleId: integer('rule_id').notNull().references(() => ptttRules.id), note: word('note'),
   /** Ảnh minh chứng nằm ở bảng `files`, gắn với đúng số tiền, mã KCB và họ tên lúc tải lên. Không đặt khoá ngoại để việc chuyển, dọn bảng `files` không vướng phân hệ này. */
   proofId: integer('proof_id'), proof: jsonb('proof').$type<{ amount: number; kcb: string; patient: string }>(),
   doneAt: at('done_at'), doneBy: integer('done_by'), approvedAt: at('approved_at'), approvedBy: integer('approved_by'), /** Lý do bị trả lại; hoàn tất lại thì xoá. */ returned: word('returned'), createdBy: integer('created_by').references(() => people.id), createdAt: now('created_at'), updatedAt: now('updated_at'), deletedAt: at('deleted_at'),
@@ -45,7 +45,7 @@ export const ptttCases = pgTable('pttt_cases', {
 
 /** Phần của từng người trong ê-kíp; tên và mã ghi lại như lúc lưu. */
 export const ptttMembers = pgTable('pttt_members', {
-  id: serial('id').primaryKey(), caseId: integer('case_id').notNull().references(() => ptttCases.id, { onDelete: 'cascade' }), position: integer('position').notNull(), personId: integer('person_id').references(() => people.id), staffCode: word('staff_code'), name: word('name'), percent: percent('percent'), amount: dong('amount'),
+  id: serial('id').primaryKey(), caseId: integer('case_id').notNull().references(() => ptttCases.id, { onDelete: 'cascade' }), position: integer('position').notNull(), personId: integer('person_id').references(() => people.id), staffCode: word('staff_code'), name: word('name'), percent: percent('percent'), amount: dong('amount'), allowance: dong('allowance'),
 }, (t) => [uniqueIndex('pttt_members_uq').on(t.caseId, t.position), index('pttt_members_person_idx').on(t.personId)]);
 /** Phần vào quỹ khoa; `side` 0 là khoa chính, 1 là khoa phối hợp. */
 export const ptttFunds = pgTable('pttt_funds', {

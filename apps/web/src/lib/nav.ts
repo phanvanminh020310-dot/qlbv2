@@ -38,9 +38,8 @@ export const NAV: NavModule[] = [
     { to: '/pttt/tong-hop', label: 'Tổng hợp theo khoa', need: ['pttt.view', 'pttt.entry', 'pttt.review'], ready: true },
     { to: '/pttt/duyet', label: 'Duyệt', need: ['pttt.review'], ready: true },
     { to: '/pttt/bang-chi', label: 'Bảng chi', need: ['pttt.pay', 'pttt.close', 'pttt.reopen'], ready: true },
-    { to: '/pttt/tinh-thu', label: 'Tính thử', need: ['pttt.view', 'pttt.entry', 'pttt.setup'], ready: true },
-    { to: '/pttt/danh-muc', label: 'Danh mục kỹ thuật', need: ['pttt.view', 'pttt.entry', 'pttt.setup'], ready: true },
-    { to: '/pttt/ty-le', label: 'Tỷ lệ chia', need: ['pttt.view', 'pttt.setup'], ready: true, setup: true }] },
+    { to: '/pttt/danh-muc', label: 'Danh mục dịch vụ', need: ['pttt.view', 'pttt.entry', 'pttt.setup'], ready: true },
+    { to: '/pttt/ty-le', label: 'Tỷ lệ chia, tính thử', need: ['pttt.view', 'pttt.entry', 'pttt.setup'], ready: true }] },
   { id: 'cong-viec', label: 'Công việc', icon: ListTodo, about: 'Việc được giao và việc mình giao', items: [
     { to: '/cong-viec', label: 'Việc cần làm', ready: true },
     { to: '/cong-viec/bao-cao', label: 'Báo cáo thực hiện', need: ['task.assign'], ready: true }] },

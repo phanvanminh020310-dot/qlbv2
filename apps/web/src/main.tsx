@@ -51,7 +51,6 @@ const EditCasePage = lazyRouteComponent(() => import('./pages/pttt/form.tsx'), '
 const PtttSummaryPage = lazyRouteComponent(() => import('./pages/pttt/summary.tsx'), 'PtttSummaryPage');
 const PtttReviewPage = lazyRouteComponent(() => import('./pages/pttt/review.tsx'), 'PtttReviewPage');
 const PtttPayPage = lazyRouteComponent(() => import('./pages/pttt/pay.tsx'), 'PtttPayPage');
-const PtttTrialPage = lazyRouteComponent(() => import('./pages/pttt/trial.tsx'), 'PtttTrialPage');
 const PtttServicesPage = lazyRouteComponent(() => import('./pages/pttt/services.tsx'), 'PtttServicesPage');
 const PtttRulesPage = lazyRouteComponent(() => import('./pages/pttt/rules.tsx'), 'PtttRulesPage');
 const TasksPage = lazyRouteComponent(() => import('./pages/task/list.tsx'), 'TasksPage');
@@ -111,9 +110,9 @@ const routes = root.addChildren([login, scanFace, shell.addChildren([
   createRoute({ getParentRoute: () => shell, path: '/pttt/tong-hop', component: guard(PtttSummaryPage), validateSearch: (s: Record<string, unknown>): PtttSumQuery => PtttSumQuery.parse(s) }),
   createRoute({ getParentRoute: () => shell, path: '/pttt/duyet', component: guard(PtttReviewPage), validateSearch: (s: Record<string, unknown>): PtttReviewQuery => PtttReviewQuery.parse(s) }),
   createRoute({ getParentRoute: () => shell, path: '/pttt/bang-chi', component: guard(PtttPayPage), validateSearch: (s: Record<string, unknown>): PtttPayQuery => PtttPayQuery.parse(s) }),
-  createRoute({ getParentRoute: () => shell, path: '/pttt/tinh-thu', component: guard(PtttTrialPage) }),
+  createRoute({ getParentRoute: () => shell, path: '/pttt/tinh-thu', beforeLoad: () => { throw redirect({ to: '/pttt/ty-le', search: { xem: 'thu' } }); } }),
   createRoute({ getParentRoute: () => shell, path: '/pttt/danh-muc', component: guard(PtttServicesPage), validateSearch: (s: Record<string, unknown>): PtttServiceQuery & { mo?: number } => ({ ...PtttServiceQuery.catch(PtttServiceQuery.parse({})).parse(s), ...opened(s) }) }),
-  createRoute({ getParentRoute: () => shell, path: '/pttt/ty-le', component: guard(PtttRulesPage) }),
+  createRoute({ getParentRoute: () => shell, path: '/pttt/ty-le', component: guard(PtttRulesPage), validateSearch: (s: Record<string, unknown>): { bo?: number; xem?: 'khoan' | 'thu' } => ({ ...(Number(s.bo) > 0 ? { bo: Number(s.bo) } : {}), ...(s.xem === 'khoan' || s.xem === 'thu' ? { xem: s.xem } : {}) }) }),
   createRoute({ getParentRoute: () => shell, path: '/cong-viec', component: guard(TasksPage), validateSearch: (s: Record<string, unknown>): TaskQuery & { mo?: number } => ({ ...TaskQuery.catch(TaskQuery.parse({})).parse(s), ...opened(s) }) }),
   createRoute({ getParentRoute: () => shell, path: '/bao-cao', component: guard(ReportEntryPage), validateSearch: (s: Record<string, unknown>): ReportDayQuery => ReportDayQuery.parse(s) }),
   createRoute({ getParentRoute: () => shell, path: '/bao-cao/tong-hop', component: guard(ReportViewPage), validateSearch: (s: Record<string, unknown>): Omit<ReportViewQuery, 'as'> => { const { as: _, ...y } = ReportViewQuery.parse(s); return y; } }),
