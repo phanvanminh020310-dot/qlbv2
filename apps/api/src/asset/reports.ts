@@ -15,7 +15,7 @@ import { holdersOf, notify } from '../lib/notices.ts';
 import { within } from '../lib/reach.ts';
 import { cellText } from '../lib/sheet.ts';
 import { plain } from '../lib/text.ts';
-import { toPdfAside } from '../print/aside.ts';
+import { drawAside } from '../print/aside.ts';
 import { sendFile } from '../print/pdf.ts';
 import { headOf, tableXlsx, type Cell, type Column, gridReport } from '../print/table.ts';
 import type { Settings } from '../settings/service.ts';
@@ -71,6 +71,14 @@ export async function buildReport(db: Db, me: Me, q: ReportQuery): Promise<Asset
   }
 }
 
+/** Các trang của tệp Excel. Hai báo cáo tăng giảm có trang toàn viện rồi từng khoa; đang xem một khoa thì chỉ một trang. */
+export async function reportSheets(db: Db, me: Me, q: ReportQuery): Promise<{ name: string; report: AssetReport }[]> {
+  const all = await buildReport(db, me, q); if (!q.kind.startsWith('CHANGE') || q.unitId !== undefined) return [{ name: all.title, report: all }];
+  const l = await db.selectDistinct({ id: a.unitId, name: units.name, order: units.sortOrder }).from(a).leftJoin(units, eq(units.id, a.unitId)).where(and(isNull(a.deletedAt), within(me.access['asset.view'], a.unitId), q.bookId ? eq(a.bookId, q.bookId) : undefined)).orderBy(sql`${units.sortOrder} nulls last`, asc(units.name)), pages = [{ name: me.access['asset.view'] === 'ALL' ? 'Toàn viện' : 'Tổng hợp', report: all }];
+  for (const u of l) { const r = await buildReport(db, me, { ...q, unitId: u.id ?? 0 }); if (r.rows.length) pages.push({ name: u.name ?? 'Trong kho', report: { ...r, columns: r.columns.filter((x) => x.key !== 'unit') } }); }
+  return pages;
+}
+
 /** Các cột của tệp Excel. Xuất ra sửa rồi nhập lại được, vì hai chiều dùng chung danh sách này. */
 type Look = { groups: Map<string, number>; models: Map<string, number>; units: Map<string, number>; places: Map<string, number>; funds: Map<string, number>; suppliers: Map<string, number>; people: Map<string, number> };
 interface Field { label: string; also?: string[]; width: number; type?: Column['type']; look?: keyof Look }
@@ -88,8 +96,10 @@ class Undo extends Error {}
 export function registerAssetReports(app: FastifyInstance, db: Db, conf: Settings) {
   const run = { preHandler: need('asset.edit', 'asset.approve', 'asset.finance') };
   app.get('/api/assets/report', run, async (req, reply) => {
-    const { as, ...q } = parse(z.intersection(ReportQuery, z.object({ as: z.enum(['json', 'xlsx', 'pdf']).default('json') })), req.query), r = await buildReport(db, sessionOf(req).me, q); if (as === 'json') return r; if (as === 'pdf' && r.rows.length > 5000) throw new AppError(400, 'Báo cáo quá dài để in. Hãy chọn một khoa hoặc một sổ, hoặc tải Excel.');
-    const h = headOf(await conf.all()); return sendFile(reply, as, r.title, as === 'xlsx' ? await tableXlsx(r, h) : await toPdfAside('table', r.rows.length, r, h, today()));
+    const { as, ...q } = parse(z.intersection(ReportQuery, z.object({ as: z.enum(['json', 'xlsx', 'pdf']).default('json') })), req.query), { me } = sessionOf(req);
+    if (as === 'xlsx') { const l = await reportSheets(db, me, q); return sendFile(reply, as, l[0]!.report.title, await drawAside('tableXlsx', l.reduce((n, x) => n + x.report.rows.length, 0), l, headOf(await conf.all()), today())); }
+    const r = await buildReport(db, me, q); if (as === 'json') return r; if ( r.rows.length > 5000) throw new AppError(400, 'Báo cáo quá dài để in. Hãy chọn một khoa hoặc một sổ, hoặc tải Excel.');
+    return sendFile(reply, as, r.title, await drawAside('table', r.rows.length, r, headOf(await conf.all()), today()));
   });
   /** Có `cols` thì ra đúng các cột đang xem trên bảng; không có thì ra tệp đầy đủ, sửa xong nhập lại được. */
   app.get('/api/assets/export', { preHandler: need('asset.view') }, async (req, reply) => {

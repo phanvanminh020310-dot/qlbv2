@@ -29,9 +29,9 @@ export interface StocktakePrint {
 }
 
 const ROMAN = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII', 'XIII', 'XIV', 'XV', 'XVI', 'XVII', 'XVIII', 'XIX', 'XX'];
-const roman = (n: number) => ROMAN[n] ?? String(n);
+export const roman = (n: number) => ROMAN[n] ?? String(n);
 const num = (v: number) => (v ? Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.') : '-');
-const dot = (iso: string) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : '…');
+export const dot = (iso: string) => (iso ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : '…');
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** Ô tiêu đề chữ dọc (xoay 90°, đọc từ dưới lên) — giống ô xoay chữ trong Excel */
