@@ -96,7 +96,7 @@ function UserMenu({ me }: { me: Me }) {
   const row = 'flex min-h-10 cursor-pointer items-center gap-2.5 rounded px-2.5 outline-none data-[highlighted]:bg-chim';
   return (
     <DropdownMenu.Root>
-      <DropdownMenu.Trigger aria-label={`Tài khoản ${me.fullName}`} className="flex h-10 items-center gap-2 rounded-md pr-1.5 pl-2.5 hover:bg-chim"><span className="max-w-36 truncate font-medium">{me.fullName}</span><ChevronDown size={16} aria-hidden /></DropdownMenu.Trigger>
+      <DropdownMenu.Trigger aria-label={`Tài khoản ${me.fullName}`} className="flex h-10 items-center gap-2 rounded-md pr-1.5 pl-2.5 hover:bg-chim"><span className="max-w-28 truncate font-medium min-[1360px]:max-w-36">{me.fullName}</span><ChevronDown size={16} aria-hidden /></DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content align="end" sideOffset={6} className="z-50 w-64 rounded-md border border-vien bg-mat p-1.5 shadow-xl">
           <div className="px-2.5 py-2 text-sm text-mo"><p>{me.unitName || 'Chưa thuộc đơn vị nào'}</p><p>{me.roles.join(', ') || 'Nhân viên'}</p></div>
@@ -139,7 +139,7 @@ export function Shell() {
           <button type="button" className={cx(icon, '-ml-2 lg:hidden')} aria-label="Mở menu" onClick={() => setMenu(true)}><Menu size={22} /></button>
           <Link to="/" aria-label={`${b.hospitalName}, về trang Hôm nay`} className="min-w-0 max-lg:flex-1 lg:shrink-0"><Brand b={b} /></Link>
           <nav aria-label="Phân hệ" className="cuon-an hidden min-w-0 flex-1 self-stretch overflow-x-auto lg:flex">
-            {mods.map((m) => <Link key={m.id} to={m.items[0]!.to} aria-current={m.id === mod?.id ? 'true' : undefined} className={cx('flex items-center border-b-[3px] px-1.5 pt-[3px] text-sm whitespace-nowrap min-[1100px]:px-2 xl:text-base min-[1400px]:px-3', m.id === mod?.id ? 'border-chinh font-semibold' : 'border-transparent text-mo hover:bg-mat2 hover:text-chu')}>{m.label}</Link>)}
+            {mods.map((m) => <Link key={m.id} to={m.items[0]!.to} aria-current={m.id === mod?.id ? 'true' : undefined} className={cx('flex items-center border-b-[3px] px-1 pt-[3px] text-sm whitespace-nowrap min-[1100px]:px-2 min-[1360px]:text-base min-[1400px]:px-3', m.id === mod?.id ? 'border-chinh font-semibold' : 'border-transparent text-mo hover:bg-mat2 hover:text-chu')}>{m.label}</Link>)}
           </nav>
           <button type="button" className={icon} aria-label="Tìm chức năng" title="Tìm chức năng (Ctrl K)" onClick={() => setFinder(true)}><Search size={20} /></button>
           <NoticeBell />
