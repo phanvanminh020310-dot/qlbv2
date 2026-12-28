@@ -60,9 +60,9 @@ export const NAV: NavModule[] = [
 export const can = (me: Me, p: Permission) => me.access[p] !== undefined;
 export const canSee = (me: Me, i: NavItem) => !i.need || i.need.some((p) => can(me, p)) || !!i.also?.(me);
 export const navFor = (me: Me) => NAV.map((m) => ({ ...m, items: m.items.filter((i) => canSee(me, i)) })).filter((m) => m.items.length);
-/** Trang con như /tai-san/kiem-ke/12 thuộc mục của trang cha. */
+/** Trang con như /tai-san/kiem-ke/12 hay /pttt/lap-phieu thuộc mục của trang cha. */
 export function locate(path: string) {
-  const p = path.replace(/\/+$/, '').replace(/\/\d+(\/.*)?$/, '') || '/';
+  const p = path.replace(/\/+$/, '').replace(/\/(\d+|lap-phieu)(\/.*)?$/, '') || '/';
   for (const module of NAV) for (const item of module.items) if (item.to === p) return { module, item };
   return null;
 }
