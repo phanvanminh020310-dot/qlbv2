@@ -46,6 +46,15 @@ describe('chấm công', () => {
     expect((await put(noi, [mark(12, d1, ['LA'])])).code).toBe(400); expect((await put(noi, [mark(12, d1, ['CU'])])).body.message).toContain('ngừng dùng');
     const log = (await s.call(tk, 'GET', `/time/log?unitId=1&month=${M}`)).body; expect(log).toHaveLength(2); expect(log[1].summary).toContain('Vũ Minh Khoa');
   });
+  it('cột nhận xét tự điền theo ký hiệu, giữ phần khoa gõ thêm, không đụng số khác', async () => {
+    const before = await row(12), key = (await sheet()).columns.find((c) => c.key === 'NHAN_XET')!, say = Number(d1.slice(8)); expect(before.auto).toBeUndefined();
+    expect((await s.call(sa, 'PUT', '/settings', { values: { 'time.remarkColumn': 'NHAN_XET' } })).code).toBe(200);
+    const r = await put(noi, [mark(12, d1, ['P'])]); expect(r.code).toBe(200);
+    const x = r.body.rows.find((y: { id: number }) => y.id === 12); expect(x.auto.NHAN_XET).toBe(`Đi phép ngày ${say}/${Number(d1.slice(5, 7))}`); expect(x.values.NHAN_XET).toBe('');
+    const typed = (value: string) => s.call(noi, 'PUT', '/time/values', { unitId: 1, month: M, cells: [{ personId: 12, columnId: key.id, value }] }); expect((await typed('Hợp đồng mới')).body.rows[0]).toMatchObject({ auto: x.auto, values: { NHAN_XET: 'Hợp đồng mới' } });
+    const book = await s.app.inject({ method: 'GET', url: `/api/time/export?month=${M}&unitIds=1&as=xlsx`, cookies: noi }); expect(book.statusCode).toBe(200); const wb = new ExcelJS.Workbook(); await wb.xlsx.load(book.rawPayload as never); expect(JSON.stringify(wb.worksheets.map((w) => w.getSheetValues()))).toContain(`${x.auto.NHAN_XET}\\nHợp đồng mới`);
+    expect((await typed('')).code).toBe(200); expect((await put(noi, [mark(12, d1, [])])).body.rows[0].auto).toBeUndefined(); expect((await row(12)).values).toEqual(before.values);
+  });
   it('quy tắc nghỉ bù chặn ngay lúc lưu và nói rõ vì sao', async () => {
     expect((await row(10)).rest[d2]).toBe(d1); expect((await put(noi, [mark(10, d2, ['NB'])])).code).toBe(200);
     expect((await put(noi, [mark(10, d3, ['NB'])])).body.message).toContain('hết 1 ca trực'); expect((await put(noi, [mark(10, off, ['NB'])])).body.message).toContain('ngày làm việc');

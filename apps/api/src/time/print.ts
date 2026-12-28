@@ -2,7 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import ExcelJS from 'exceljs';
 import { ExportQuery, type TimeCodeItem, type TimeRow, type TimeSheet } from '@qlbs/contracts';
-import { dm, headCells, weekday } from '@qlbs/rules';
+import { dm, headCells, weekday, withAuto } from '@qlbs/rules';
 import { need, sessionOf } from '../auth/plugin.ts';
 import type { Db } from '../db/client.ts';
 import { AppError, parse } from '../lib/errors.ts';
@@ -33,7 +33,7 @@ function sheetBlock(x: TimeSheet, h: PrintHead, o: PrintOptions, first: boolean)
     ['TT', 'Họ và tên', 'Chức danh, chức vụ'].forEach((t, i) => { head[0]![i] = H(t, { rowSpan: headRows, margin: [0, (headRows - 1) * 4, 0, 0] }); });
     if (withDays) days.forEach((d, i) => { const fill = d.type === 'HOLIDAY' ? HOLIDAY : d.type === 'WEEKEND' ? REST : HEAD, col = fixed.length + i; head[0]![col] = H(String(Number(d.day.slice(8))), { fillColor: fill }); head[1]![col] = H(DAY[weekday(d.day)]!, { fillColor: fill, bold: false, ...(headRows > 2 ? { rowSpan: headRows - 1 } : {}) }); });
     if (withSum) for (const c of sum.cells) head[c.row]![fixed.length + nDay + c.col] = H(c.item.name, { colSpan: c.cols, rowSpan: c.row + c.rows === sum.rows ? c.rows + headRows - sum.rows : c.rows });
-    const body = x.rows.map((r, i): Cell[] => [{ text: String(i + 1), alignment: 'center' }, { text: r.name }, { text: r.title }, ...(withDays ? days.map((d) => ({ text: (r.marks[d.day] ?? []).join(' '), alignment: 'center', ...(d.type === 'WORK' ? {} : { fillColor: d.type === 'HOLIDAY' ? HOLIDAY : REST }) })) : []), ...(withSum ? sum.columns.map((c) => ({ text: shown(r.values[c.key]), alignment: c.kind === 'TEXT' ? 'left' : 'center' })) : [])]);
+    const body = x.rows.map((r, i): Cell[] => [{ text: String(i + 1), alignment: 'center' }, { text: r.name }, { text: r.title }, ...(withDays ? days.map((d) => ({ text: (r.marks[d.day] ?? []).join(' '), alignment: 'center', ...(d.type === 'WORK' ? {} : { fillColor: d.type === 'HOLIDAY' ? HOLIDAY : REST }) })) : []), ...(withSum ? sum.columns.map((c) => ({ text: shown(withAuto(r, c.key)), alignment: c.kind === 'TEXT' ? 'left' : 'center' })) : [])]);
     return { table: { headerRows: headRows, dontBreakRows: true, keepWithHeaderRows: 1, widths: [...fixed, ...Array.from({ length: nDay }, () => dayW), ...weights.map((w) => Math.floor((unit * w - PAD) * 10) / 10)], body: [...head, ...body] }, layout: { hLineWidth: () => 0.4, vLineWidth: () => 0.4, hLineColor: () => '#7b8794', vLineColor: () => '#7b8794', paddingLeft: () => 1, paddingRight: () => 1, paddingTop: () => 2, paddingBottom: () => 2 }, fontSize: 7, margin: [0, 6, 0, 0] };
   };
   const range = days.length === x.days.length ? '' : ` (từ ngày ${o.from} đến ngày ${Number(days.at(-1)?.day.slice(8) ?? o.to)})`, notes = o.notes ? x.rows.flatMap((r) => days.filter((d) => r.notes[d.day]).map((d) => `${r.name}, ${dm(d.day)}: ${r.notes[d.day]}`)) : [], text = legend(x.codes, x.rows);
@@ -61,7 +61,7 @@ export async function buildTimeXlsx(sheets: TimeSheet[], h: PrintHead, o: PrintO
     days.forEach((d, i) => { put(top, left.length + i + 1, String(Number(d.day.slice(8))), [1, 1], fillOf(d)); put(top + 1, left.length + i + 1, DAY[weekday(d.day)]!, [rows - 1, 1], fillOf(d)); });
     for (const c of sum.cells) put(top + c.row, left.length + days.length + c.col + 1, c.item.name, [c.row + c.rows === sum.rows ? c.rows + rows - sum.rows : c.rows, c.cols], c.item.color && c.item.kind === 'GROUP' ? tint(c.item.color) : HEAD);
     let n = 0; for (const s of list) for (const r of s.rows) {
-      const row = ws.addRow([++n, r.staffCode, r.name, r.title, ...(x.showType ? [r.employeeType] : []), ...(withUnit ? [s.unit.name] : []), ...days.map((d) => (r.marks[d.day] ?? []).join(', ') || null), ...sum.columns.map((c) => { const v = r.values[c.key]; return v === undefined || v === '' ? null : v; })]);
+      const row = ws.addRow([++n, r.staffCode, r.name, r.title, ...(x.showType ? [r.employeeType] : []), ...(withUnit ? [s.unit.name] : []), ...days.map((d) => (r.marks[d.day] ?? []).join(', ') || null), ...sum.columns.map((c) => { const v = withAuto(r, c.key); return v === undefined || v === '' ? null : v; })]);
       for (let c = 1; c <= cols; c++) { const cell = row.getCell(c), d = days[c - left.length - 1]; cell.border = border; cell.font = { name: 'Times New Roman', size: 10 }; cell.alignment = { vertical: 'middle', horizontal: c === 1 || c > left.length ? 'center' : 'left', wrapText: c > left.length + days.length }; if (d && d.type !== 'WORK') cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: argb(fillOf(d)) } }; if (d && r.notes[d.day]) cell.note = r.notes[d.day]!; }
     }
     [5, 12, 26, 24, ...(x.showType ? [16] : []), ...(withUnit ? [24] : []), ...days.map(() => 6), ...sum.columns.map((c) => (c.kind === 'TEXT' ? 26 : c.key.length <= 5 && x.codes.some((k) => k.code === c.key) ? 6 : 11))].forEach((w, i) => { ws.getColumn(i + 1).width = w; });

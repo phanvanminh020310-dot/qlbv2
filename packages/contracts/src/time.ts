@@ -44,6 +44,7 @@ export type MonthState = z.infer<typeof MonthState>;
 export const TimeRow = z.object({
   id: z.number(), name: z.string(), staffCode: z.string(), title: z.string(), employeeType: z.string(), /** Những ngày thuộc đơn vị; null là cả tháng. */ member: z.array(z.string()).nullable(),
   marks: z.record(z.string(), z.array(z.string())), notes: z.record(z.string(), z.string()), values: z.record(z.string(), z.union([z.number(), z.string()])), warnings: z.array(z.string()), problems: z.record(z.string(), z.string()),
+  /** Phần chữ máy tự điền theo ký hiệu đã chấm, theo mã cột. Bảng khoá từ trước không có. */ auto: z.record(z.string(), z.string()).optional(),
   /** Ngày còn nhập được nghỉ bù, kèm ca trực sẽ bị trừ. */ rest: z.record(z.string(), z.string()),
 });
 export type TimeRow = z.infer<typeof TimeRow>;

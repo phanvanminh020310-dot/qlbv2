@@ -1,7 +1,7 @@
 import { MessageSquareText, Undo2 } from 'lucide-react';
 import { memo, useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import type { TimeColumnItem, TimeRow, TimeSheet } from '@qlbs/contracts';
-import { dm, weekday, type HeadCell } from '@qlbs/rules';
+import { dm, weekday, withAuto, type HeadCell } from '@qlbs/rules';
 import { Button, cx } from '../../components/ui.tsx';
 import { fold } from '../../lib/nav.ts';
 import { D2, codeTint, dayName, needsLook, num, summary } from '../../lib/time.ts';
@@ -12,7 +12,7 @@ type Col = { kind: 'day'; day: Day } | { kind: 'value'; col: TimeColumnItem };
 interface Sel { r: number; c: number; r0: number; c0: number }
 interface Box { left: number; top: number; width: number; height: number; text: string }
 export const mayEdit = (x: TimeSheet, r: TimeRow, d: Day) => x.canEdit && !d.locked && (!r.member || r.member.includes(d.day) || !!r.marks[d.day]);
-const LEFT = 'sticky left-0 z-10 bg-mat', wide = (c: TimeColumnItem) => (c.kind === 'TEXT' ? 'min-w-44' : c.id < 0 ? 'min-w-9' : 'min-w-15');
+const LEFT = 'sticky left-0 z-10 bg-mat', wide = (c: TimeColumnItem) => (c.kind === 'TEXT' ? 'min-w-64' : c.id < 0 ? 'min-w-9' : 'min-w-15');
 
 /** Bảng công kiểu bảng tính: di chuyển bằng mũi tên, gõ thẳng ký hiệu, quét nhiều ô, chép dán được với Excel. */
 export function TimeGrid({ x, rows, edit }: { x: TimeSheet; rows: TimeRow[]; edit: TimeEdit }) {
@@ -47,7 +47,7 @@ export function TimeGrid({ x, rows, edit }: { x: TimeSheet; rows: TimeRow[]; edi
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); const l = inRange().filter((y) => y.col.kind === 'value' && y.col.col.kind !== 'FORMULA'); if (at.col.kind === 'day') paint([]); else if (l.length && x.canEdit && !x.valuesLocked) edit.values(l.map((y) => { const c = (y.col as Extract<Col, { kind: 'value' }>).col; return { personId: y.row.id, columnId: c.id, key: c.key, value: '' }; })); return; }
     if (e.key.length === 1 && e.key !== ' ') { e.preventDefault(); open(at.col.kind === 'day' ? e.key.toUpperCase() : e.key); }
   };
-  const copy = (e: ClipboardEvent) => { if (box || !range) return; e.preventDefault(); const lines: string[] = []; for (let r = range.r1; r <= range.r2; r++) lines.push(cols.slice(range.c1, range.c2 + 1).map((c) => (c.kind === 'day' ? (rows[r]!.marks[c.day.day] ?? []).join(' ') : String(rows[r]!.values[c.col.key] ?? '').replace('.', ','))).join('\t')); e.clipboardData.setData('text/plain', lines.join('\n')); };
+  const copy = (e: ClipboardEvent) => { if (box || !range) return; e.preventDefault(); const lines: string[] = []; for (let r = range.r1; r <= range.r2; r++) lines.push(cols.slice(range.c1, range.c2 + 1).map((c) => (c.kind === 'day' ? (rows[r]!.marks[c.day.day] ?? []).join(' ') : (c.col.kind === 'TEXT' ? String(withAuto(rows[r]!, c.col.key) ?? '').replace(/\s*\n\s*/g, '; ') : String(rows[r]!.values[c.col.key] ?? '').replace('.', ',')))).join('\t')); e.clipboardData.setData('text/plain', lines.join('\n')); };
   const paste = (e: ClipboardEvent) => {
     if (box || !range) return; e.preventDefault(); const src = e.clipboardData.getData('text/plain').replace(/\r?\n$/, '').split(/\r?\n/).map((l) => l.split('\t')), h = Math.max(src.length, range.r2 - range.r1 + 1), w = Math.max(src[0]!.length, range.c2 - range.c1 + 1), marks: MarkCell[] = [], vals: ValueCell[] = []; let missed = 0;
     for (let i = 0; i < h; i++) for (let j = 0; j < w; j++) { const row = rows[range.r1 + i], col = cols[range.c1 + j], line = src[i % src.length]!, text = line[j % line.length] ?? ''; if (!row || !col) continue; if (col.kind === 'day') { const l = read(text); if (!l) return; if (mayEdit(x, row, col.day)) marks.push({ personId: row.id, day: col.day.day, codes: l }); else missed++; } else if (col.col.kind === 'FORMULA' || !x.canEdit || x.valuesLocked) missed++; else vals.push({ personId: row.id, columnId: col.col.id, key: col.col.key, value: text.trim() }); }
@@ -83,7 +83,7 @@ const Row = memo(function Row({ row, r, x, cols, byCode, c1, c2, on }: { row: Ti
     <tr className="h-8"><th scope="row" title={[row.staffCode, row.title, hint].filter(Boolean).join('\n')} className={cx(LEFT, 'max-w-60 min-w-60 border-r border-b border-vien px-3 text-left font-normal')}><span className="flex items-baseline gap-2"><span className="shrink-0 font-medium">{row.name}</span>{look && <span className="size-2 shrink-0 self-center rounded-full bg-canh"><span className="sr-only">Cần xem lại</span></span>}<span className="truncate text-sm text-mo">{row.title}</span></span></th>
       {cols.map((c, i) => {
         const pick = i >= c1 && i <= c2, active = i === on, base = cx('relative border-b border-l border-vien p-0 text-center font-hep', pick && 'bg-chinh-nhat!', active && 'z-[1] outline-2 -outline-offset-1 outline-chinh');
-        if (c.kind === 'value') { const v = row.values[c.col.key], bad = row.problems[c.col.key]; return <td key={c.col.id} id={`o-${r}-${i}`} role="gridcell" data-r={r} data-c={i} title={bad || (c.col.kind === 'TEXT' ? String(v ?? '') : undefined)} className={cx(base, 'px-1.5', i === x.days.length && 'border-l-vien-o', c.col.kind === 'TEXT' && 'max-w-44 truncate text-left font-sans', c.col.kind === 'NUMBER' && 'bg-mat2', bad && 'text-canh underline decoration-dotted')}>{num(v)}</td>; }
+        if (c.kind === 'value') { const v = withAuto(row, c.col.key), bad = row.problems[c.col.key]; return <td key={c.col.id} id={`o-${r}-${i}`} role="gridcell" data-r={r} data-c={i} title={bad || (c.col.kind === 'TEXT' ? String(v ?? '') : undefined)} className={cx(base, 'px-1.5', i === x.days.length && 'border-l-vien-o', c.col.kind === 'TEXT' && 'max-w-72 text-left font-sans leading-snug whitespace-pre-line', c.col.kind === 'NUMBER' && 'bg-mat2', bad && 'text-canh underline decoration-dotted')}>{num(v)}</td>; }
         const d = c.day, marks = row.marks[d.day], out = row.member && !row.member.includes(d.day);
         return <td key={d.day} id={`o-${r}-${i}`} role="gridcell" data-r={r} data-c={i} aria-label={`${row.name}, ${dm(d.day)}: ${marks?.join(', ') || 'trống'}`} className={cx(base, out && !marks ? 'bg-[repeating-linear-gradient(135deg,var(--chim)_0_3px,transparent_3px_7px)]' : d.type === 'HOLIDAY' ? 'bg-canh-nhat/60' : d.type === 'WEEKEND' ? 'bg-chim/70' : d.day === x.today && 'bg-chinh-nhat/35', d.locked && 'text-mo')}>
           {marks ? <span className="flex h-full min-h-7 items-center justify-center text-sm font-semibold" style={codeTint(byCode.get(marks[0]!))}>{marks.join(' ')}</span> : null}
@@ -99,7 +99,7 @@ function Editor({ box, list, onDone, onCancel }: { box: Box; list: (readonly [st
 }
 function Palette({ x, at, n, edit, paint, noting, setNoting }: { x: TimeSheet; at: { row: TimeRow; col: Col } | null; n: number; edit: TimeEdit; paint: (codes: string[], add: boolean) => void; noting: boolean; setNoting: (v: boolean) => void }) {
   const d = at?.col.kind === 'day' ? at.col.day : null, rest = d && at!.row.rest[d.day], can = !!d && (n > 1 ? x.canEdit : mayEdit(x, at!.row, d)), note = d ? at!.row.notes[d.day] ?? '' : '', bad = at && (at.col.kind === 'value' ? at.row.problems[at.col.col.key] : at.row.warnings.find((w) => w.startsWith(dm(d!.day))));
-  const text = !at ? (x.canEdit ? 'Chọn ô rồi gõ ký hiệu. Kéo chuột hoặc giữ Shift để chọn nhiều ô.' : x.state === 'LOCKED' ? 'Bảng đã khoá, chỉ để xem.' : 'Bạn đang xem bảng này.') : bad ? bad : n > 1 ? `${n} ô, bấm ký hiệu để chấm một lượt` : [d?.name, note && `Ghi chú: ${note}`, rest && `Nghỉ bù được, trừ ca trực ${dm(rest)}`, d?.locked && 'Ngày này đã khoá'].filter(Boolean).join('. ') || (at.col.kind === 'value' ? at.col.col.name : at.row.title);
+  const text = !at ? (x.canEdit ? 'Chọn ô rồi gõ ký hiệu. Kéo chuột hoặc giữ Shift để chọn nhiều ô.' : x.state === 'LOCKED' ? 'Bảng đã khoá, chỉ để xem.' : 'Bạn đang xem bảng này.') : bad ? bad : n > 1 ? `${n} ô, bấm ký hiệu để chấm một lượt` : [d?.name, note && `Ghi chú: ${note}`, rest && `Nghỉ bù được, trừ ca trực ${dm(rest)}`, d?.locked && 'Ngày này đã khoá'].filter(Boolean).join('. ') || (at.col.kind === 'value' ? (at.row.auto?.[at.col.col.key] ? `${at.col.col.name}: tự điền theo ký hiệu đã chấm. Gõ vào ô để ghi thêm` : at.col.col.name) : at.row.title);
   return (
     <section aria-label="Chấm công ô đang chọn" className="sticky bottom-3 z-20 flex min-h-16 flex-wrap items-center gap-x-4 gap-y-2 rounded-[0.875rem] bg-thanh py-2 pr-3 pl-4 text-thanh-chu">
       <div role="status" className="w-72 min-w-0 flex-1"><p className="truncate font-semibold text-white">{at ? `${at.row.name}${d ? `, ${dayName(d.day)}` : ''}` : monthHint(x)}</p><p className={cx('line-clamp-2 text-sm', bad && 'text-white')}>{text}</p></div>

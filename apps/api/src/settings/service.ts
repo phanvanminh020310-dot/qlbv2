@@ -1,4 +1,5 @@
 import type { SettingItem } from '@qlbs/contracts';
+import { REMARK_WORDS } from '@qlbs/rules';
 import type { Db } from '../db/client.ts';
 import { settings } from '../db/schema/index.ts';
 
@@ -37,6 +38,8 @@ export const DEFS: Def[] = [
   def('Chấm công', 'time.order', 'choice', 'Thứ tự nhân viên', 'POSITION', { options: [{ value: 'POSITION', label: 'Chức vụ rồi chức danh' }, { value: 'PROFESSION', label: 'Chức danh' }] }),
   def('Chấm công', 'time.showType', 'boolean', 'Hiện loại nhân viên', false),
   def('Chấm công', 'time.countTitle', 'text', 'Tên phần đếm ký hiệu', 'Số lần chấm', { max: 80, hint: 'Để trống thì ẩn phần này' }),
+  def('Chấm công', 'time.remarkColumn', 'text', 'Cột nhận xét tự điền', 'NHAN_XET_KHOA', { max: 32, hint: 'Mã của cột nhập chữ. Để trống thì không tự điền' }),
+  def('Chấm công', 'time.remarkWords', 'text', 'Lời ghi theo ký hiệu', REMARK_WORDS, { max: 1000, hint: 'Dạng: P = Đi phép; O = Nghỉ ốm. Ký hiệu không có ở đây thì không tự điền' }),
   def('Bản in chấm công', 'print.timeTitle', 'text', 'Tiêu đề', 'BẢNG CHẤM CÔNG', { min: 1, max: 200 }),
   def('Bản in chấm công', 'print.timeSigners', 'text', 'Những người ký', 'Người chấm công; Trưởng khoa; Phòng Kế hoạch tổng hợp; Giám đốc', { max: 300, hint: 'Cách nhau bằng dấu chấm phẩy' }),
   def('Tài sản', 'asset.selfApprove', 'boolean', 'Người lập được tự duyệt chứng từ của mình', false, { hint: 'Tắt thì phải có người khác duyệt. Quản trị tối cao luôn duyệt được.' }),
