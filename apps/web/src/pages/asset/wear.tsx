@@ -10,6 +10,7 @@ import { Alert, Area, Button, Check, Confirm, Failed, Field, Loading, PageHeader
 import { api, meQuery, refresh } from '../../lib/api.ts';
 import { count, optionsQuery, policiesQuery, short, vnd, wearQuery, wearRunQuery } from '../../lib/asset.ts';
 import { matches } from '../../lib/nav.ts';
+import { useAttached } from './columns.ts';
 import { ManyPick, MoneyField, NumField } from './parts.tsx';
 
 const THIS = new Date().getFullYear(), post = (path: string, body: object) => api(null, path, body) as Promise<{ message: string }>;
@@ -20,9 +21,10 @@ export function WearPage() {
 }
 const LINES: ColumnDef[] = [{ key: 'code', label: 'Mã tài sản', type: 'text', width: 136 }, { key: 'name', label: 'Tài sản', type: 'text', width: 230 }, { key: 'unit', label: 'Khoa, phòng', type: 'text', width: 170 }, { key: 'rule', label: 'Nhóm tính', type: 'text', width: 180 }, { key: 'rate', label: 'Tỉ lệ (%)', type: 'number', width: 92 }, { key: 'cost', label: 'Nguyên giá', type: 'money', width: 124, sum: true }, { key: 'before', label: 'Luỹ kế trước', type: 'money', width: 124, sum: true }, { key: 'amount', label: 'Hao mòn năm', type: 'money', width: 124, sum: true }, { key: 'catchUp', label: 'Tính bù', type: 'money', width: 116, sum: true }, { key: 'after', label: 'Luỹ kế sau', type: 'money', width: 124, sum: true, off: true }, { key: 'left', label: 'Còn lại', type: 'money', width: 124, sum: true }, { key: 'note', label: 'Lưu ý', type: 'text', width: 200, off: true }];
 const UNITS: ColumnDef[] = [{ key: 'name', label: 'Khoa, phòng', type: 'text', width: 260 }, { key: 'count', label: 'Số tài sản', type: 'number', width: 120, sum: true }, { key: 'amount', label: 'Hao mòn năm', type: 'money', width: 150, sum: true }, { key: 'catchUp', label: 'Tính bù', type: 'money', width: 150, sum: true }];
+const HAS = ['code', 'name', 'unit', 'cost'];
 function LineTable({ lines }: { lines: WearLine[] }) {
-  const [q, setQ] = useState(''), list = q.trim() ? lines.filter((l) => matches(`${l.code} ${l.name} ${l.unit}`, q)) : lines;
-  return <div className="flex flex-col gap-2"><SearchBox className="w-full sm:w-64" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Tìm trong bảng tính" placeholder="Mã, tên, khoa" /><LocalGrid name="hao-mon" label="Hao mòn từng tài sản" rows={list} defs={LINES} id={(l) => l.assetId} narrowed={!!q.trim()} onWiden={() => setQ('')} empty={<p>Không có tài sản nào.</p>}
+  const defs = useAttached(LINES, HAS), [q, setQ] = useState(''), list = q.trim() ? lines.filter((l) => matches(`${l.code} ${l.name} ${l.unit}`, q)) : lines;
+  return <div className="flex flex-col gap-2"><SearchBox className="w-full sm:w-64" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Tìm trong bảng tính" placeholder="Mã, tên, khoa" /><LocalGrid name="hao-mon" label="Hao mòn từng tài sản" rows={list} defs={defs} id={(l) => l.assetId} narrowed={!!q.trim()} onWiden={() => setQ('')} empty={<p>Không có tài sản nào.</p>}
     draw={{ code: (l) => <span className="font-hep whitespace-nowrap">{l.code}</span>, name: (l) => <span className="line-clamp-2 font-medium">{l.name}</span>, catchUp: (l) => l.catchUp > 0 && <span className="text-canh">{vnd(l.catchUp)}</span>, note: (l) => <span className="text-canh">{l.note}</span> }}
     card={(l) => <span className="flex items-start justify-between gap-3"><span className="min-w-0"><span className="block font-semibold">{l.name}</span><span className="block truncate text-sm text-mo"><span className="font-hep">{l.code}</span>, {l.unit}</span></span><span className="shrink-0 text-right"><span className="block font-medium">{vnd(l.amount)}</span>{l.catchUp > 0 && <span className="block text-sm text-canh">bù {vnd(l.catchUp)}</span>}<span className="block text-sm text-mo">còn {vnd(l.left)}</span></span></span>} /></div>;
 }

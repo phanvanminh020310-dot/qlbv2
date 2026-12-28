@@ -1,7 +1,7 @@
 /** Danh sách và hồ sơ tài sản, việc đến hạn. */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql, type SQL } from 'drizzle-orm';
-import { AssetInput, AssetQuery, DueQuery, NewAssetInput, ValuesQuery, type AssetDetail, type AssetEvent, type AssetItem, type AssetOptions, type AssetPage, type DueInput, type DueItem, type GridValues, type Me } from '@qlbs/contracts';
+import { AssetInput, AssetQuery, DueQuery, NewAssetInput, ValuesQuery, type AssetCells, type AssetDetail, type AssetEvent, type AssetItem, type AssetOptions, type AssetPage, type DueInput, type DueItem, type GridValues, type Me } from '@qlbs/contracts';
 import { STATUSES, TRACKED, addDays, codeInTag, daysBetween, plusMonths, today } from '@qlbs/rules';
 import { diff, record } from '../activity/log.ts';
 import { readable } from '../activity/names.ts';
@@ -77,6 +77,12 @@ type Row = Awaited<ReturnType<typeof assetRows>>[number];
 export const toItem = (r: Row, money: boolean): AssetItem => ({ id: r.x.id, code: r.x.code, name: r.x.name, hostname: r.x.hostname, serial: r.x.serial, model: r.model ?? r.x.modelName, group: r.group, bookId: r.x.bookId, unitId: r.x.unitId, unit: r.unit ?? (r.x.status === 'STORED' ? 'Trong kho' : 'Chưa giao'), place: r.place ?? '', holder: r.holder ?? '', status: r.x.status, condition: r.x.condition, usedOn: r.x.usedOn, cost: money ? r.x.cost : null, left: money ? r.left : null, worn: money ? r.x.worn : null, dueOn: r.dueOn,
   specs: r.specs, book: r.book, unitName: r.x.unitName, quantity: r.x.quantity, grade: r.x.grade, rate: r.x.rate, lifeMonths: r.x.lifeMonths, wornYear: r.x.wornYear || null, maker: r.x.maker, madeIn: r.x.madeIn, madeYear: r.x.madeYear, gotOn: r.x.gotOn, fund: r.fund ?? '', supplier: r.supplier ?? '', papers: r.x.papers, countedAt: r.x.countedAt?.toISOString() ?? null, note: r.x.note, createdAt: r.x.createdAt.toISOString(), updatedAt: r.x.updatedAt.toISOString(), extra: Object.fromEntries(Object.entries(r.x.extra).map(([k, v]) => [k, String(v ?? '')])) });
 
+/** Hồ sơ gắn kèm các dòng của bảng khác. Bỏ ô trống cho gọn; người không được xem tiền thì không có các ô tiền. */
+export async function assetCells(db: Reader, me: Me, ids: (number | null)[], specs?: SQL<string>): Promise<Map<number, AssetCells>> {
+  const l = [...new Set(ids.filter((x): x is number => !!x))], out = new Map<number, AssetCells>(); if (!l.length) return out; const money = seesMoney(me), sp = specs ?? (await assetColumns(db, me)).specs, some = (x: object) => Object.entries(x).filter(([, y]) => y !== null && y !== '');
+  for (const r of await assetRows(db, sp).where(sql`${a.id} = any(${sql.param(l)}::int[])`)) { const { id, bookId: _b, unitId: _u, extra, ...x } = toItem(r, money); out.set(id, { ...Object.fromEntries(some(x)), extra: Object.fromEntries(some(extra)) }); } return out;
+}
+
 export function registerAssets(app: FastifyInstance, db: Db) {
   const view = { preHandler: need('asset.view') }, edit = { preHandler: need('asset.edit') };
   app.get('/api/assets', view, async (req): Promise<AssetPage> => {
@@ -110,7 +116,7 @@ export function registerAssets(app: FastifyInstance, db: Db) {
     const q = parse(DueQuery, req.query), { me } = sessionOf(req), now = today();
     const l = await db.select({ x: a, d, unit: units.name, place: pl.name }).from(d).innerJoin(a, eq(a.id, d.assetId)).leftJoin(units, eq(units.id, a.unitId)).leftJoin(pl, eq(pl.id, a.placeId))
       .where(and(isNotNull(d.dueOn), lte(d.dueOn, addDays(now, q.days)), q.kind ? eq(d.kind, q.kind) : undefined, q.unitId ? eq(a.unitId, q.unitId) : undefined, isNull(a.deletedAt), inArray(a.status, TRACKED), within(me.access['asset.view'], a.unitId, { col: a.holderId, id: me.id }))).orderBy(asc(d.dueOn), asc(a.code)).limit(1000);
-    return l.map((r) => ({ assetId: r.x.id, code: r.x.code, name: r.x.name, bookId: r.x.bookId, unitId: r.x.unitId, unit: r.unit ?? '', place: r.place ?? '', kind: r.d.kind, dueOn: r.d.dueOn!, lastOn: r.d.lastOn, everyMonths: r.d.everyMonths, daysLeft: r.d.dueOn! >= now ? daysBetween(now, r.d.dueOn!).length - 1 : 1 - daysBetween(r.d.dueOn!, now).length }));
+    const has = await assetCells(db, me, l.map((r) => r.x.id)); return l.map((r) => ({ asset: has.get(r.x.id) ?? null, assetId: r.x.id, code: r.x.code, name: r.x.name, bookId: r.x.bookId, unitId: r.x.unitId, unit: r.unit ?? '', place: r.place ?? '', kind: r.d.kind, dueOn: r.d.dueOn!, lastOn: r.d.lastOn, everyMonths: r.d.everyMonths, daysLeft: r.d.dueOn! >= now ? daysBetween(now, r.d.dueOn!).length - 1 : 1 - daysBetween(r.d.dueOn!, now).length }));
   });
 
   app.get('/api/assets/:id', view, async (req): Promise<AssetDetail> => {

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ACTIVITY_COLUMNS, CLAIM_COLUMNS, DEFAULT_FLOW, ICD_COLUMNS, LINE_COLUMNS, PEOPLE_COLUMNS, RECORD_COLUMNS, SIGNIN_COLUMNS, TASK_COLUMNS, VISIT_COLUMNS, VOUCHER_COLUMNS, cellOf, columnValues, dayOfTime, isDay, isNumber, parseIcd, passes, today, type ColFilter, type ColumnDef } from '@qlbs/rules';
+import { ACTIVITY_COLUMNS, ASSET_COLUMNS, CLAIM_COLUMNS, DEFAULT_FLOW, ICD_COLUMNS, LINE_COLUMNS, LINE_HAS, PEOPLE_COLUMNS, RECORD_COLUMNS, SIGNIN_COLUMNS, TASK_COLUMNS, VISIT_COLUMNS, VOUCHER_COLUMNS, attachedColumns, cellOf, columnValues, dayOfTime, isDay, isNumber, parseIcd, passes, today, type ColFilter, type ColumnDef } from '@qlbs/rules';
 import { sql } from 'drizzle-orm';
 import * as t from '../src/db/schema/index.ts';
 import { setup, type Jar } from './helpers.ts';
@@ -38,7 +38,7 @@ beforeAll(async () => {
 }, 90_000);
 afterAll(() => x.close());
 
-const LISTS: [string, string, ColumnDef[]][] = [['chứng từ', '/vouchers', VOUCHER_COLUMNS], ['dòng kiểm kê', '/stocktakes/1/lines', LINE_COLUMNS], ['BHYT', '/claims?state=ALL', CLAIM_COLUMNS], ['mã bệnh', '/icd?off=true', ICD_COLUMNS], ['bệnh án', '/records?show=ALL', RECORD_COLUMNS], ['công việc', '/tasks?show=UNIT', TASK_COLUMNS], ['nhân sự', '/people', PEOPLE_COLUMNS], ['nhận phòng', '/kiosk/visits', VISIT_COLUMNS], ['nhật ký', '/activities', ACTIVITY_COLUMNS], ['đăng nhập', '/activities?kind=dang-nhap', SIGNIN_COLUMNS]];
+const LISTS: [string, string, ColumnDef[]][] = [['chứng từ', '/vouchers', VOUCHER_COLUMNS], ['dòng kiểm kê', '/stocktakes/1/lines', LINE_COLUMNS], ['ô hồ sơ trong dòng kiểm kê', '/stocktakes/1/lines', attachedColumns(LINE_COLUMNS, ASSET_COLUMNS, LINE_HAS).filter((c) => ['a.group', 'a.book', 'a.unitName', 'a.quantity', 'a.unit', 'a.status', 'a.condition', 'a.createdAt', 'a.updatedAt'].includes(c.key))], ['BHYT', '/claims?state=ALL', CLAIM_COLUMNS], ['mã bệnh', '/icd?off=true', ICD_COLUMNS], ['bệnh án', '/records?show=ALL', RECORD_COLUMNS], ['công việc', '/tasks?show=UNIT', TASK_COLUMNS], ['nhân sự', '/people', PEOPLE_COLUMNS], ['nhận phòng', '/kiosk/visits', VISIT_COLUMNS], ['nhật ký', '/activities', ACTIVITY_COLUMNS], ['đăng nhập', '/activities?kind=dang-nhap', SIGNIN_COLUMNS]];
 const cell = (r: Row, d: ColumnDef) => { const v = cellOf(r, d.key); return d.type === 'money' && v === 0 ? null : v; };
 describe.each(LISTS)('%s', (_, path, defs) => {
   it('lọc ở máy chủ ra đúng những dòng mà quy tắc chung cho qua, ở mọi cột', async () => {
@@ -55,7 +55,7 @@ describe.each(LISTS)('%s', (_, path, defs) => {
   }, 60_000);
 });
 describe('giữ đúng quyền và các thao tác theo cả danh sách', () => {
-  it('kiểm kê không cho xem sổ thì cũng không lọc hay dò được theo sổ', async () => { for (const p of ['/stocktakes/1/lines?filter=%7B%22bookUnit%22%3A%7B%22op%22%3A%22filled%22%7D%7D', '/stocktakes/1/lines/values?col=bookUnit']) expect((await x.call(scout, 'GET', p)).code).toBe(400); expect((await rows('/stocktakes/1/lines', {}, scout)).every((r) => r.state === 'SEEN')).toBe(true); });
+  it('kiểm kê không cho xem sổ thì cũng không lọc hay dò được theo sổ', async () => { for (const p of ['/stocktakes/1/lines?filter=%7B%22bookUnit%22%3A%7B%22op%22%3A%22filled%22%7D%7D', '/stocktakes/1/lines/values?col=bookUnit', '/stocktakes/1/lines/values?col=a.unit', '/stocktakes/1/lines/export?cols=code&filter=%7B%22a.unit%22%3A%7B%22op%22%3A%22filled%22%7D%7D']) expect((await x.call(scout, 'GET', p)).code).toBe(400); expect((await rows('/stocktakes/1/lines', {}, scout)).every((r) => r.state === 'SEEN' && r.asset === null)).toBe(true); });
   it('giao việc cho cả phần đang lọc chỉ chạm tới đúng phần đó', async () => {
     const filter = { doctor: { op: 'empty' } }, want = (await rows('/claims?state=TODO', { filter })).filter((r) => r.state !== 'FIXED').length; /* lượt chờ đối chiếu thì giữ người cũ */ expect(want).toBeGreaterThan(0);
     await x.give(3, 'BAO_HIEM'); const r = await x.call(boss, 'POST', '/claims/assign', { all: { state: 'TODO', filter }, personId: 3 }); expect(r.code, r.text).toBe(200); expect((await rows('/claims?state=TODO', { filter: { assignee: { in: ['Bùi Hữu Nam'] }, doctor: { op: 'empty' } } })).filter((r) => r.state !== 'FIXED').length).toBe(want);

@@ -2,9 +2,9 @@ import { useMutation, useQuery, useSuspenseQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { BarChart3, ChevronDown, Download, FileSpreadsheet, FileUp, Plus, Printer } from 'lucide-react';
 import { DropdownMenu } from 'radix-ui';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AssetPage, AssetQuery, GridValues, type AssetDetail, type AssetItem, type VoucherKind } from '@qlbs/contracts';
-import { ASSET_COLUMNS, MONEY_COLUMNS, ownColumns, today } from '@qlbs/rules';
+import { ASSET_COLUMNS, today } from '@qlbs/rules';
 import { Grid, type Preset } from '../../components/grid/grid.tsx';
 import { Split } from '../../components/side.tsx';
 import { Select } from '../../components/select.tsx';
@@ -13,6 +13,7 @@ import { api, meQuery, refresh, unitsQuery } from '../../lib/api.ts';
 import { assetsQuery, condition, count, optionsQuery, params, short } from '../../lib/asset.ts';
 import { dmy } from '../../lib/labels.ts';
 import { can } from '../../lib/nav.ts';
+import { useAssetColumns } from './columns.ts';
 import { AssetForm } from './form.tsx';
 import { ImportSheet } from './import.tsx';
 import { AssetPanel } from './panel.tsx';
@@ -35,7 +36,7 @@ export function AssetsPage() {
   const every = useMutation({ mutationFn: async () => { const m = new Map<number, AssetItem>(); for (let page = 1; m.size < LIMIT; page++) { const r = await api(AssetPage, `/assets?${params({ ...query, page, pageSize: 200 })}`); r.items.forEach((x) => m.set(x.id, x)); if (page * 200 >= r.total) break; } return m; }, onSuccess: setPicked });
   const toggle = (l: AssetItem[], on: boolean) => setPicked((m) => { const n = new Map(m); for (const x of l) if (on) n.set(x.id, x); else n.delete(x.id); return n; });
   const page = d?.items ?? [], allOn = page.length > 0 && page.every((x) => picked.has(x.id)), money = d?.cost !== null && d !== undefined, one = page.find((x) => x.id === mo), sel = [...picked.values()], where = [...new Set(sel.map((x) => x.unit))], narrowed = !!(search.q || search.bookId || search.groupId || search.unitId !== undefined || search.condition || search.placeId || search.modelId || search.status || search.show !== 'ACTIVE');
-  const seesMoney = can(me, 'asset.edit') || can(me, 'asset.approve') || can(me, 'asset.finance'), defs = useMemo(() => [...ASSET_COLUMNS, ...ownColumns((o?.books ?? []).map((b) => ({ name: b.shortName || b.name, fields: b.fields })))].filter((c) => seesMoney || !MONEY_COLUMNS.includes(c.key)), [o, seesMoney]);
+  const defs = useAssetColumns();
   const note = d && [`${count(d.total)} tài sản`, money && d.cost ? `nguyên giá ${short(d.cost)}, còn lại ${short(d.left ?? 0)}` : ''].filter(Boolean).join(', ');
   return <>
     <PageHeader title="Tài sản" note={note}>

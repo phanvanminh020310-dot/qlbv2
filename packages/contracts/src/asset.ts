@@ -67,6 +67,9 @@ export const AssetItem = z.object({
   /** Thông số chung ghép với các ô riêng thuộc phần Cấu hình. */ specs: z.string(), book: z.string(), unitName: z.string(), quantity: z.number(), grade: z.number().nullable(), rate: z.number(), lifeMonths: z.number(), wornYear: z.number().nullable(), maker: z.string(), madeIn: z.string(), madeYear: z.number().nullable(), gotOn: z.string().nullable(), fund: z.string(), supplier: z.string(), papers: z.string(), countedAt: z.string().nullable(), note: z.string(), createdAt: z.string(), updatedAt: z.string(), extra: z.record(z.string(), z.string()),
 });
 export type AssetItem = z.infer<typeof AssetItem>;
+/** Hồ sơ tài sản đi kèm một dòng ở bảng khác: chỉ gồm các ô có dữ liệu. */
+export const AssetCells = z.record(z.string(), z.unknown());
+export type AssetCells = z.infer<typeof AssetCells>;
 export const AssetPage = paged(AssetItem).extend({ cost: z.number().nullable(), left: z.number().nullable(), worn: z.number().nullable(), quantity: z.number() });
 export type AssetPage = z.infer<typeof AssetPage>;
 export const AssetDetail = AssetInput.safeExtend({
@@ -86,7 +89,7 @@ export type AssetOptions = z.infer<typeof AssetOptions>;
 export const LabelInput = z.object({ ids: ids.min(1, 'Chưa chọn tài sản'), copies: z.number().int().min(1).max(10).default(1), /** Khổ tem và cách dàn. */ layout: z.enum(['ROLL', 'A4']), width: z.number().min(20).max(120), height: z.number().min(15).max(90), skip: z.number().int().min(0).max(200).default(0) });
 export type LabelInput = z.infer<typeof LabelInput>;
 export const DueQuery = z.object({ days: z.coerce.number().int().min(0).max(730).default(60), kind: DueKind.optional(), unitId: num });
-export const DueItem = z.object({ assetId: z.number(), code: z.string(), name: z.string(), unit: z.string(), place: z.string(), kind: DueKind, dueOn: z.string(), lastOn: z.string().nullable(), everyMonths: z.number(), daysLeft: z.number(), bookId: z.number(), unitId: z.number().nullable() });
+export const DueItem = z.object({ assetId: z.number(), code: z.string(), name: z.string(), unit: z.string(), place: z.string(), kind: DueKind, dueOn: z.string(), lastOn: z.string().nullable(), everyMonths: z.number(), daysLeft: z.number(), bookId: z.number(), unitId: z.number().nullable(), asset: AssetCells.nullable() });
 export type DueItem = z.infer<typeof DueItem>;
 
 export const VoucherInput = z.object({
@@ -124,7 +127,7 @@ export type StocktakeItem = z.infer<typeof StocktakeItem>;
 export const StocktakeDetail = StocktakeItem.extend({
   scope: CountScope, blind: z.boolean(), committee: z.array(CommitteeMember), memberIds: z.array(z.number()), members: z.array(z.object({ id: z.number(), name: z.string() })), decisionNo: z.string(), conclusion: z.string(), note: z.string(), finishedAt: z.string().nullable(), createdBy: z.string(), approvedBy: z.string(), updatedAt: z.string(),
   units: z.array(Tally.extend({ unitId: z.number().nullable(), name: z.string() })), people: z.array(z.object({ name: z.string(), count: z.number(), last: z.string() })), changed: z.object({ added: z.number(), deleted: z.number(), out: z.number() }), unsettled: z.number(),
-  can: z.object({ edit: z.boolean(), start: z.boolean(), count: z.boolean(), finish: z.boolean(), reopen: z.boolean(), settle: z.boolean(), complete: z.boolean(), cancel: z.boolean(), remove: z.boolean(), seeBook: z.boolean(), print: z.boolean() }), blocked: z.string(),
+  can: z.object({ edit: z.boolean(), start: z.boolean(), count: z.boolean(), finish: z.boolean(), reopen: z.boolean(), settle: z.boolean(), complete: z.boolean(), cancel: z.boolean(), remove: z.boolean(), seeBook: z.boolean(), /** Xem được mọi ô của hồ sơ tài sản ngay trong bảng dòng kiểm kê. */ full: z.boolean(), print: z.boolean() }), blocked: z.string(),
 });
 export type StocktakeDetail = z.infer<typeof StocktakeDetail>;
 export const LineShow = z.enum(['ALL', 'WAIT', 'SEEN', 'DIFF', 'MATCH', 'MOVED', 'WORN', 'MISSING', 'EXTRA', 'UNKNOWN', 'CHANGED']);
@@ -133,7 +136,7 @@ export const LineQuery = z.object({ q: text(100).default(''), unitId: z.coerce.n
 export type LineQuery = z.infer<typeof LineQuery>;
 export const CountLine = z.object({
   id: z.number(), assetId: z.number().nullable(), code: z.string(), name: z.string(), serial: z.string(), hostname: z.string(), specs: z.string(), expected: z.boolean(), bookUnitId: z.number().nullable(), bookUnit: z.string(), bookPlaceId: z.number().nullable(), bookPlace: z.string(), bookCondition: z.string(),
-  state: z.enum(['WAIT', 'SEEN', 'ABSENT']), unitId: z.number().nullable(), unit: z.string(), placeId: z.number().nullable(), place: z.string(), condition: z.string(), result: z.enum(['', 'MATCH', 'MOVED', 'WORN', 'MISSING', 'EXTRA', 'UNKNOWN']), by: z.string(), at: z.string().nullable(), note: z.string(), settle: z.enum(['', 'MOVE', 'LOST', 'BROKEN', 'ACCEPT']), voucherId: z.number().nullable(), voucher: z.string(), sync: z.enum(['', 'ADDED', 'DELETED', 'OUT']),
+  state: z.enum(['WAIT', 'SEEN', 'ABSENT']), unitId: z.number().nullable(), unit: z.string(), placeId: z.number().nullable(), place: z.string(), condition: z.string(), result: z.enum(['', 'MATCH', 'MOVED', 'WORN', 'MISSING', 'EXTRA', 'UNKNOWN']), by: z.string(), at: z.string().nullable(), note: z.string(), settle: z.enum(['', 'MOVE', 'LOST', 'BROKEN', 'ACCEPT']), voucherId: z.number().nullable(), voucher: z.string(), sync: z.enum(['', 'ADDED', 'DELETED', 'OUT']), asset: AssetCells.nullable(),
 });
 export type CountLine = z.infer<typeof CountLine>;
 export const LinePage = paged(CountLine);
@@ -159,7 +162,7 @@ export type WearPolicyInput = z.infer<typeof WearPolicyInput>;
 export const WearPolicyItem = WearPolicyInput.safeExtend({ id: z.number(), used: z.boolean(), updatedAt: z.string() });
 export type WearPolicyItem = z.infer<typeof WearPolicyItem>;
 export const WearQuery = z.object({ year: z.coerce.number().int().min(1950).max(2100), bookId: num });
-export const WearLine = z.object({ assetId: z.number(), code: z.string(), name: z.string(), unit: z.string(), cost: z.number(), before: z.number(), catchUp: z.number(), amount: z.number(), after: z.number(), left: z.number(), rule: z.string(), rate: z.number(), note: z.string() });
+export const WearLine = z.object({ assetId: z.number(), code: z.string(), name: z.string(), unit: z.string(), cost: z.number(), before: z.number(), catchUp: z.number(), amount: z.number(), after: z.number(), left: z.number(), rule: z.string(), rate: z.number(), note: z.string(), asset: AssetCells.nullable() });
 export type WearLine = z.infer<typeof WearLine>;
 export const WearRunItem = z.object({ id: z.number(), year: z.number(), book: z.string(), state: z.enum(['DONE', 'CANCELLED']), count: z.number(), total: z.number(), catchUp: z.number(), note: z.string(), by: z.string(), byId: z.number().nullable(), at: z.string(), policy: z.string() });
 export type WearRunItem = z.infer<typeof WearRunItem>;
@@ -172,7 +175,7 @@ export const ReportKind = z.enum(['LEDGER', 'UNITS', 'GROUPS', 'CHANGES', 'CHANG
 export type ReportKind = z.infer<typeof ReportKind>;
 export const ReportQuery = z.object({ kind: ReportKind, from: Day, to: Day, bookId: num, unitId: z.coerce.number().int().min(0).optional() }).refine((v) => v.from <= v.to, { path: ['to'], message: 'Đến ngày phải sau từ ngày' });
 export type ReportQuery = z.infer<typeof ReportQuery>;
-export const AssetReport = z.object({ title: z.string(), note: z.string(), columns: z.array(z.object({ key: z.string(), label: z.string(), type: z.enum(['text', 'number', 'money', 'date']), width: z.number() })), rows: z.array(z.record(z.string(), z.union([z.string(), z.number(), z.null()]))), total: z.record(z.string(), z.number()) });
+export const AssetReport = z.object({ title: z.string(), note: z.string(), columns: z.array(z.object({ key: z.string(), label: z.string(), type: z.enum(['text', 'number', 'money', 'date']), width: z.number(), /** Lúc đầu ẩn, người xem tự bật. */ off: z.boolean().optional(), group: z.string().optional() })), rows: z.array(z.record(z.string(), z.union([z.string(), z.number(), z.null()]))), total: z.record(z.string(), z.number()) });
 export type AssetReport = z.infer<typeof AssetReport>;
 export const ImportResult = z.object({ message: z.string(), add: z.number(), change: z.number(), same: z.number(), errors: z.array(z.object({ row: z.number(), text: z.string() })), sample: z.array(z.object({ row: z.number(), code: z.string(), name: z.string(), what: z.string() })), unknown: z.array(z.string()) });
 export type ImportResult = z.infer<typeof ImportResult>;

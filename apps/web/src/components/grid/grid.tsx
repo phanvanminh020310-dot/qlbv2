@@ -1,7 +1,7 @@
 /** Bảng dùng chung cho mọi danh sách: lọc và xếp ở từng cột, chọn cột, kéo độ rộng, cột đầu và tiêu đề luôn đứng yên. Chỗ hẹp thì đổi sang thẻ. */
 import { ArrowDown, ArrowUp, Columns3, Copy, Filter, FilterX, LayoutList, ListFilter, SquareArrowOutUpRight, Table2, X } from 'lucide-react';
 import { ContextMenu, Popover } from 'radix-ui';
-import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type PointerEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type PointerEvent, type ReactNode } from 'react';
 import { cellOf, describeFilter, isDay, isNumber, usable, valueLabel, type CellValue, type ColFilter, type ColumnDef } from '@qlbs/rules';
 import { dmy } from '../../lib/labels.ts';
 import { Sheet } from '../sheet.tsx';
@@ -13,15 +13,16 @@ import { useLayout, type Preset } from './layout.ts';
 
 export type { GridState, AskValues, Preset };
 export interface GridPage { page: number; pageSize: number; total: number; onPage: (p: number) => void; onSize?: (n: number) => void }
+export interface GridView extends GridState { /** Các cột đang hiện, cách nhau dấu phẩy. */ cols: string }
 export interface GridProps<T extends object> {
   /** Tên để nhớ cách bày của bảng này. */ name: string; label: string; defs: ColumnDef[]; rows: T[]; id: (r: T) => string | number; state: GridState; onState: (s: GridState) => void; ask: AskValues;
   value?: (r: T, key: string) => CellValue; /** Vẽ riêng cho vài cột; cột còn lại vẽ theo loại. */ draw?: Partial<Record<string, (r: T) => ReactNode>>;
   /** Cách hiện trên chỗ hẹp. */ card: (r: T) => ReactNode; onOpen?: (r: T) => void; /** Dòng nào không mở được thì không hiện như bấm được. */ canOpen?: (r: T) => boolean; /** Chia dòng thành từng phần có tiêu đề, khi đang xếp theo thứ tự sẵn có. */ section?: (r: T) => string; openId?: string | number; picked?: { has: (id: never) => boolean }; onPick?: (rows: T[], on: boolean) => void; canPick?: (r: T) => boolean;
-  totals?: Partial<Record<string, number | null>>; pager?: GridPage; busy?: boolean; /** Nói gì khi chưa có dòng nào và cũng không lọc gì. */ empty: ReactNode; /** Đang có tìm kiếm hay điều kiện khác ngoài bảng. */ narrowed?: boolean; onWiden?: () => void; presets?: Preset[]; /** Nút thao tác ở cuối mỗi dòng. */ actions?: (r: T) => ReactNode; actionsWidth?: number; tools?: (cols: ColumnDef[]) => ReactNode; /** Chừa phía trên khi bảng cuộn riêng. */ tall?: string;
+  totals?: Partial<Record<string, number | null>>; pager?: GridPage; busy?: boolean; /** Nói gì khi chưa có dòng nào và cũng không lọc gì. */ empty: ReactNode; /** Đang có tìm kiếm hay điều kiện khác ngoài bảng. */ narrowed?: boolean; onWiden?: () => void; presets?: Preset[]; /** Nút thao tác ở cuối mỗi dòng. */ actions?: (r: T) => ReactNode; actionsWidth?: number; tools?: (cols: ColumnDef[]) => ReactNode; /** Báo ra ngoài đang lọc, xếp gì và hiện cột nào, để nút in ở đầu trang ra đúng như vậy. */ onView?: (v: GridView) => void; /** Chừa phía trên khi bảng cuộn riêng. */ tall?: string;
 }
 const n = (x: number) => x.toLocaleString('vi-VN', { maximumFractionDigits: 2 }), CHECK = 42, SIZES = [25, 50, 100, 200];
 /** Chữ hiện ra của một ô theo đúng loại cột. */
-export function cellText(d: ColumnDef, v: CellValue): string { if (v === null || v === undefined || v === '') return ''; if (Array.isArray(v)) return v.map((x) => d.labels?.[x] ?? x).join(', '); return d.labels ? d.labels[String(v)] ?? String(v) : isNumber(d.type) ? (d.type === 'money' && !Number(v) ? '' : n(Number(v))) : d.type === 'time' ? new Date(String(v)).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : d.type === 'date' ? dmy(String(v)) : String(v); }
+export function cellText(d: ColumnDef, v: CellValue): string { if (v === null || v === undefined || v === '') return ''; if (Array.isArray(v)) return v.map((x) => d.labels?.[x] ?? x).join(', '); return d.labels ? d.labels[String(v)] ?? String(v) : d.type === 'year' ? String(v) : isNumber(d.type) ? (d.type === 'money' && !Number(v) ? '' : n(Number(v))) : d.type === 'time' ? new Date(String(v)).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : d.type === 'date' ? dmy(String(v)) : String(v); }
 const panel = 'z-50 flex max-h-[min(38rem,var(--radix-popover-content-available-height))] flex-col rounded-[0.625rem] border border-vien bg-mat shadow-xl outline-none';
 
 function ColumnMenu({ children, title, ...p }: { children: ReactNode; title: string } & Omit<ComponentProps<typeof FilterPanel>, 'onClose'>) {
@@ -36,9 +37,10 @@ function FilterSheet({ defs, state, onClose, ...p }: Omit<ComponentProps<typeof 
     <ul className="min-h-0 flex-1 overflow-y-auto">{defs.map((x) => { const f = state.filter?.[x.key], o = state.order?.replace(/^-/, '') === x.key; return <li key={x.key} className="border-b border-vien last:border-0"><button type="button" onClick={() => setKey(x.key)} className="flex min-h-13 w-full items-center gap-3 px-4 py-2 text-left"><span className="min-w-0 flex-1"><span className={cx('block', (f || o) && 'font-semibold')}>{x.label}</span>{(f || o) && <span className="block text-sm text-chinh-chu">{[f && describeFilter(f, x.type, x.labels), o && (state.order!.startsWith('-') ? 'xếp ngược' : 'xếp xuôi')].filter(Boolean).join(', ')}</span>}</span><Filter size={17} className={f ? 'fill-current text-chinh-chu' : 'text-mo'} aria-hidden /></button></li>; })}</ul></Sheet>;
 }
 
-export function Grid<T extends object>({ name, label, defs, rows, id, state, onState, ask, value = cellOf, draw = {}, card, onOpen, canOpen, section, openId, picked, onPick, canPick, totals, pager, busy, empty, narrowed, onWiden, presets, actions, actionsWidth = 112, tools, tall = '11rem' }: GridProps<T>) {
+export function Grid<T extends object>({ name, label, defs, rows, id, state, onState, ask, value = cellOf, draw = {}, card, onOpen, canOpen, section, openId, picked, onPick, canPick, totals, pager, busy, empty, narrowed, onWiden, presets, actions, actionsWidth = 112, tools, onView, tall = '11rem' }: GridProps<T>) {
   const layout = useLayout(name, defs), { cols, keys, widths } = layout, frame = useRef<HTMLDivElement>(null), scroll = useRef<HTMLDivElement>(null), tableRef = useRef<HTMLTableElement>(null), [room, setRoom] = useState(0), [drag, setDrag] = useState<{ key: string; w: number } | null>(null), [over, setOver] = useState<string | null>(null), [sheet, setSheet] = useState(false), [asTable, setAsTable] = useState(() => localStorage.getItem('qlbs.bang-hep') === '1'), [hit, setHit] = useState<{ row: T; def: ColumnDef } | null>(null);
   useLayoutEffect(() => { const e = frame.current!; const set = () => setRoom(e.clientWidth); set(); const o = new ResizeObserver(set); o.observe(e); return () => o.disconnect(); }, []);
+  const shown = keys.join(), tell = useRef(onView); tell.current = onView; useEffect(() => { if (layout.ready) tell.current?.({ filter: state.filter, order: state.order, cols: shown }); }, [layout.ready, state.filter, state.order, shown]);
   const narrow = room < 640, cards = narrow && !asTable, pick = !!onPick, held = (r: T) => picked?.has(id(r) as never) ?? false, able = rows.filter((r) => canPick?.(r) ?? true), allOn = able.length > 0 && able.every(held);
   const tail = actions ? actionsWidth : 0;
   // Còn chỗ trống thì các cột chữ mà người dùng chưa tự kéo sẽ giãn ra cho đầy.

@@ -9,6 +9,7 @@ import type { Db } from '../db/client.ts';
 import * as t from '../db/schema/index.ts';
 import { assertFresh, idOf, type Tx } from '../lib/db.ts';
 import { AppError, parse } from '../lib/errors.ts';
+import { assetCells } from './assets.ts';
 import { syncCounts, type AssetRow, type Reader } from './store.ts';
 
 const { assets: a, assetGroups: g, assetBooks: b, wearPolicies: wp, wearRuns: wr, wearLines: wl, units, people: p } = t;
@@ -26,7 +27,7 @@ export function registerWear(app: FastifyInstance, db: Db) {
   /** Tính cả các năm trước chưa chốt, để luỹ kế đúng ngay từ lần chốt đầu. */
   async function compute(tx: Reader, year: number, bookId: number | null, lock = false) {
     const w = await loadWear(tx), q = tx.select().from(a).where(and(isNull(a.deletedAt), inArray(a.status, TRACKED), bookId ? eq(a.bookId, bookId) : undefined)).orderBy(asc(a.code)), rows = lock ? await q.for('update') : await q;
-    const skipped = { noCost: 0, noDate: 0, later: 0, done: 0, small: 0, full: 0 }, used = new Map<number, WearPolicy>(), lines: (Omit<WearLine, 'unit'> & { unitId: number | null; groupId: number; beforeYear: number })[] = [];
+    const skipped = { noCost: 0, noDate: 0, later: 0, done: 0, small: 0, full: 0 }, used = new Map<number, WearPolicy>(), lines: (Omit<WearLine, 'unit' | 'asset'> & { unitId: number | null; groupId: number; beforeYear: number })[] = [];
     for (const x of rows) {
       if (w.nature.get(x.groupId) === 'TOOL') { skipped.small++; continue; } if (!x.cost) { skipped.noCost++; continue; } const from = wearDate(x); if (!from) { skipped.noDate++; continue; } if (from > `${year}-12-31`) { skipped.later++; continue; }
       const y = wearAsset(x, from, w); if (y.doneYear >= year) { skipped.done++; continue; } if (w.book.belowThreshold(y, year)) { skipped.small++; continue; }
@@ -44,11 +45,13 @@ export function registerWear(app: FastifyInstance, db: Db) {
     const q = parse(WearQuery, req.query); if (q.year > Number(today().slice(0, 4))) throw new AppError(400, 'Chưa đến năm này nên chưa tính được');
     const [r, names, past] = await Promise.all([compute(db, q.year, q.bookId ?? null), unitNames(db), runs(db)]), by = new Map<string, { count: number; amount: number; catchUp: number }>(); const name = (id: number | null) => id ? names.get(id) ?? '' : 'Trong kho';
     for (const l of r.lines) { const k = name(l.unitId), x = by.get(k) ?? { count: 0, amount: 0, catchUp: 0 }; x.count++; x.amount += l.amount; x.catchUp += l.catchUp; by.set(k, x); }
-    return { year: q.year, lines: r.lines.map(({ unitId, groupId: _g, beforeYear: _b, ...l }) => ({ ...l, unit: name(unitId) })), total: r.total, catchUp: r.catchUp, units: [...by].map(([n, x]) => ({ name: n, ...x })).sort((x, y) => y.amount - x.amount), policy: r.policies.map((x) => x.name).join(', '), skipped: r.skipped, runs: past };
+    const has = await assetCells(db, sessionOf(req).me, r.lines.map((l) => l.assetId));
+    return { year: q.year, lines: r.lines.map(({ unitId, groupId: _g, beforeYear: _b, ...l }) => ({ ...l, unit: name(unitId), asset: has.get(l.assetId) ?? null })), total: r.total, catchUp: r.catchUp, units: [...by].map(([n, x]) => ({ name: n, ...x })).sort((x, y) => y.amount - x.amount), policy: r.policies.map((x) => x.name).join(', '), skipped: r.skipped, runs: past };
   });
   app.get('/api/wear/runs/:id', run, async (req): Promise<{ run: WearRunItem; lines: WearLine[] }> => {
     const id = idOf(req), [one] = await runs(db, id); if (!one) throw new AppError(404, 'Không tìm thấy lần chốt này'); const names = await unitNames(db);
-    return { run: one, lines: (await db.select({ l: wl, code: a.code, name: a.name }).from(wl).innerJoin(a, eq(a.id, wl.assetId)).where(eq(wl.runId, id)).orderBy(asc(a.code))).map(({ l, code, name }) => ({ assetId: l.assetId, code, name, unit: l.unitId ? names.get(l.unitId) ?? '' : 'Trong kho', cost: l.cost, before: l.before, catchUp: l.catchUp, amount: l.amount, after: l.after, left: l.cost - l.after, rule: l.rule, rate: l.rate, note: '' })) };
+    const l = await db.select({ l: wl, code: a.code, name: a.name }).from(wl).innerJoin(a, eq(a.id, wl.assetId)).where(eq(wl.runId, id)).orderBy(asc(a.code)), has = await assetCells(db, sessionOf(req).me, l.map((x) => x.l.assetId));
+    return { run: one, lines: l.map(({ l, code, name }) => ({ assetId: l.assetId, code, name, unit: l.unitId ? names.get(l.unitId) ?? '' : 'Trong kho', cost: l.cost, before: l.before, catchUp: l.catchUp, amount: l.amount, after: l.after, left: l.cost - l.after, rule: l.rule, rate: l.rate, note: '', asset: has.get(l.assetId) ?? null })) };
   });
   /** Chốt. Năm đã chốt vẫn chốt bổ sung được cho tài sản nhập sau. */
   app.post('/api/wear/runs', run, async (req, reply) => {

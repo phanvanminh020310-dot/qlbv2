@@ -1,20 +1,23 @@
 /** Kiểm kê: lập đợt, chốt sổ, quét mã, đối chiếu, xử lý chênh lệch, duyệt. */
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { alias } from 'drizzle-orm/pg-core';
 import { and, asc, count, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { CountScope, FinishInput, LineQuery, LinesInput, ReasonInput, ScanInput, SettleInput, StocktakeInput, ValuesQuery, type CountLine, type GridValues, type LinePage, type Me, type ScanResult, type StocktakeDetail, type StocktakeItem, type Tally, type VoucherInput } from '@qlbs/contracts';
-import { LINE_COLUMNS, codeInTag, countResult, today, VOUCHERS, type Condition } from '@qlbs/rules';
+import { codeInTag, countResult, today, VOUCHERS, type Condition } from '@qlbs/rules';
 import { record, type Entry } from '../activity/log.ts';
 import { need, sessionOf } from '../auth/plugin.ts';
 import type { Db } from '../db/client.ts';
 import * as t from '../db/schema/index.ts';
 import { assertFresh, idOf, type Tx } from '../lib/db.ts';
 import { AppError, parse } from '../lib/errors.ts';
-import { at, gridCols, gridOrder, gridValues, gridWhere, nameIn } from '../lib/grid.ts';
+import { gridOrder, gridValues, type GridCols } from '../lib/grid.ts';
 import { holdersOf, notify } from '../lib/notices.ts';
 import { can, canIn } from '../lib/reach.ts';
-import { has } from '../lib/text.ts';
+import { sendFile } from '../print/pdf.ts';
+import { gridReport, headOf, tableXlsx } from '../print/table.ts';
 import type { Settings } from '../settings/service.ts';
+import { assetCells } from './assets.ts';
+import { lineFilter, lineGrid, lineSaid, lineUnit } from './lines.ts';
 import { bookOf, counted, nextNo, scopeWhere, seesMoney, syncCounts, type LineRow, type Reader } from './store.ts';
 import { insertVoucher } from './vouchers.ts';
 
@@ -24,14 +27,6 @@ const n = (w: SQL) => sql<number>`count(*) filter (where ${w})`.mapWith(Number);
 const tally = { expected: n(sql`${sl.expected}`), checked: n(sql`${sl.expected} and ${sl.state} <> 'WAIT'`), seen: n(sql`${sl.state} = 'SEEN'`), match: n(sql`${sl.result} = 'MATCH'`), moved: n(sql`${sl.result} = 'MOVED'`), worn: n(sql`${sl.result} = 'WORN'`), missing: n(sql`${sl.result} = 'MISSING'`), extra: n(sql`${sl.result} = 'EXTRA'`), unknown: n(sql`${sl.result} = 'UNKNOWN'`) };
 const ZERO: Tally = { expected: 0, checked: 0, seen: 0, match: 0, moved: 0, worn: 0, missing: 0, extra: 0, unknown: 0 };
 const link = (id: number) => `/tai-san/kiem-ke/${id}`;
-/** Dòng thuộc khoa nào: theo sổ, hoặc nơi quét thấy nếu là tài sản thừa. */
-const has1 = at('stocktake_lines'), asset = (col: string) => sql.raw(`(select x.${col} from assets x where x.id = stocktake_lines.asset_id)`);
-const LINE_COLS = gridCols(LINE_COLUMNS, { code: sql`coalesce(${asset('code')}, stocktake_lines.code)`, name: sql`coalesce(${asset('name')}, 'Chưa có hồ sơ')`, specs: asset('specs'), serial: asset('serial'), hostname: asset('hostname'), bookUnit: sql`coalesce(${nameIn('units', 'stocktake_lines.book_unit_id')}, case when stocktake_lines.expected then 'Trong kho' end)`, bookPlace: nameIn('places', 'stocktake_lines.book_place_id'), bookCondition: has1('book_condition'),
-  unit: sql`case when stocktake_lines.state = 'SEEN' then coalesce(${nameIn('units', 'stocktake_lines.unit_id')}, 'Trong kho') end`, place: nameIn('places', 'stocktake_lines.place_id'), condition: has1('condition'), result: has1('result'), by: nameIn('people', 'stocktake_lines."by"', 'full_name'), at: has1('at'), note: has1('note'), settle: has1('settle'), voucher: nameIn('vouchers', 'stocktake_lines.voucher_id', 'code') });
-/** Người đi quét không thấy số theo sổ thì cũng không lọc được theo sổ. */
-const OPEN_COLS = Object.fromEntries(Object.entries(LINE_COLS).filter(([k]) => !LINE_COLUMNS.find((c) => c.key === k)!.book));
-export const lineUnit = sql<number | null>`case when ${sl.expected} then ${sl.bookUnitId} else ${sl.unitId} end`;
-
 export async function scopeText(db: Reader, s: CountScope): Promise<string> {
   const names = async (x: typeof units | typeof b | typeof g | typeof pl, ids: number[]) => ids.length ? (await db.select({ n: x.name }).from(x).where(inArray(x.id, ids)).orderBy(asc(x.name))).map((y) => y.n) : [], short = (l: string[]) => l.length > 4 ? `${l.slice(0, 3).join(', ')} và ${l.length - 3} mục khác` : l.join(', ');
   const [bn, un, gn, pn] = await Promise.all([names(b, s.bookIds), names(units, s.unitIds), names(g, s.groupIds), names(pl, s.placeIds)]); return [short(bn), un.length ? short(un) : 'Toàn viện', short(gn), short(pn), s.store ? un.length ? 'Gồm cả kho' : '' : 'Không gồm kho'].filter(Boolean).join(' · ');
@@ -70,7 +65,7 @@ export function registerStocktakes(app: FastifyInstance, db: Db, conf: Settings)
     const name = (i: number | null) => names.find((y) => y.id === i)?.name ?? '';
     return { ...item(x, open ? sum : { ...ZERO, seen: sum?.seen ?? 0 }, text), scope: x.scope, blind: x.blind, committee: x.committee.map((m) => ({ rank: '', position: '', role: '', signTitle: '', slot: '', ...m })), memberIds: x.memberIds, members, decisionNo: x.decisionNo, conclusion: x.conclusion, note: x.note, finishedAt: x.finishedAt?.toISOString() ?? null, createdBy: name(x.createdBy), approvedBy: name(x.approvedBy), updatedAt: x.updatedAt.toISOString(),
       units: byUnit.map((u) => ({ ...(open ? u : { ...u, ...ZERO, seen: u.seen }), name: u.name ?? 'Trong kho' })), people: people.map((y) => ({ ...y, last: (y.last as unknown as Date).toISOString() })), changed: ch!, unsettled: un!.n,
-      can: { edit: run && ['DRAFT', 'COUNTING', 'REVIEW'].includes(x.state), start: run && x.state === 'DRAFT', count: x.state === 'COUNTING' && counts(me, x), finish: run && x.state === 'COUNTING', reopen: run && x.state === 'REVIEW', settle: run && (x.state === 'REVIEW' || x.state === 'DONE'), complete: judge && x.state === 'REVIEW' && !own, cancel: run && ['COUNTING', 'REVIEW'].includes(x.state), remove: run && x.state === 'DRAFT', seeBook: open, print: open && x.state !== 'DRAFT' && seesMoney(me) }, blocked: judge && x.state === 'REVIEW' && own ? 'Bạn là người lập nên cần người khác duyệt kết quả' : '' };
+      can: { edit: run && ['DRAFT', 'COUNTING', 'REVIEW'].includes(x.state), start: run && x.state === 'DRAFT', count: x.state === 'COUNTING' && counts(me, x), finish: run && x.state === 'COUNTING', reopen: run && x.state === 'REVIEW', settle: run && (x.state === 'REVIEW' || x.state === 'DONE'), complete: judge && x.state === 'REVIEW' && !own, cancel: run && ['COUNTING', 'REVIEW'].includes(x.state), remove: run && x.state === 'DRAFT', seeBook: open, full: open && full(me, x), print: open && x.state !== 'DRAFT' && seesMoney(me) }, blocked: judge && x.state === 'REVIEW' && own ? 'Bạn là người lập nên cần người khác duyệt kết quả' : '' };
   });
 
   async function clean(tx: Tx, me: Me, x: StocktakeInput) {
@@ -99,23 +94,30 @@ export function registerStocktakes(app: FastifyInstance, db: Db, conf: Settings)
     return { message: `Đã chốt sổ ${total.toLocaleString('vi-VN')} tài sản. Có thể bắt đầu quét.` };
   });
 
-  const lineList = (r: Reader) => r.select({ l: sl, x: { code: a.code, name: a.name, serial: a.serial, hostname: a.hostname, specs: a.specs }, bu: bu.name, bp: bp.name, au: au.name, ap: ap.name, by: who.fullName, voucher: v.code }).from(sl).leftJoin(a, eq(a.id, sl.assetId)).leftJoin(bu, eq(bu.id, sl.bookUnitId)).leftJoin(bp, eq(bp.id, sl.bookPlaceId)).leftJoin(au, eq(au.id, sl.unitId)).leftJoin(ap, eq(ap.id, sl.placeId)).leftJoin(who, eq(who.id, sl.by)).leftJoin(v, eq(v.id, sl.voucherId));
+  const lineList = (r: Reader, specs: SQL<string>) => r.select({ l: sl, x: { code: a.code, name: a.name, serial: a.serial, hostname: a.hostname, specs }, bu: bu.name, bp: bp.name, au: au.name, ap: ap.name, by: who.fullName, voucher: v.code }).from(sl).leftJoin(a, eq(a.id, sl.assetId)).leftJoin(bu, eq(bu.id, sl.bookUnitId)).leftJoin(bp, eq(bp.id, sl.bookPlaceId)).leftJoin(au, eq(au.id, sl.unitId)).leftJoin(ap, eq(ap.id, sl.placeId)).leftJoin(who, eq(who.id, sl.by)).leftJoin(v, eq(v.id, sl.voucherId));
   const lineItem = ({ l, x, ...r }: Awaited<ReturnType<typeof lineList>>[number], open: boolean): CountLine => ({ id: l.id, assetId: l.assetId, code: l.assetId ? x?.code ?? l.code : l.code, name: x?.name ?? 'Chưa có hồ sơ', serial: x?.serial ?? '', hostname: x?.hostname ?? '', specs: x?.specs ?? '', expected: l.expected, bookUnitId: open ? l.bookUnitId : null, bookUnit: open ? r.bu ?? (l.expected ? 'Trong kho' : '') : '', bookPlaceId: open ? l.bookPlaceId : null, bookPlace: open ? r.bp ?? '' : '', bookCondition: open ? l.bookCondition : '',
-    state: l.state, unitId: l.unitId, unit: l.state === 'SEEN' ? r.au ?? 'Trong kho' : '', placeId: l.placeId, place: r.ap ?? '', condition: l.condition, result: open || l.state === 'SEEN' ? l.result : '', by: r.by ?? '', at: l.at?.toISOString() ?? null, note: l.note, settle: l.settle, voucherId: l.voucherId, voucher: r.voucher ?? '', sync: l.sync });
-  function lineWhere(me: Me, x: Take, q: LineQuery, open: boolean, skip = ''): SQL | undefined {
-    const show: Record<typeof q.show, SQL | undefined> = { ALL: undefined, WAIT: eq(sl.state, 'WAIT'), SEEN: eq(sl.state, 'SEEN'), DIFF: sql`${sl.result} not in ('', 'MATCH')`, MATCH: eq(sl.result, 'MATCH'), MOVED: eq(sl.result, 'MOVED'), WORN: eq(sl.result, 'WORN'), MISSING: eq(sl.result, 'MISSING'), EXTRA: eq(sl.result, 'EXTRA'), UNKNOWN: eq(sl.result, 'UNKNOWN'), CHANGED: sql`${sl.sync} <> ''` };
-    const code = codeInTag(q.q); return and(eq(sl.stocktakeId, x.id), mine(me, x), open ? undefined : eq(sl.state, 'SEEN'), q.show === 'CHANGED' ? undefined : counted, show[q.show], q.unitId === undefined ? undefined : q.unitId ? sql`${lineUnit} = ${q.unitId}` : sql`${lineUnit} is null`, q.placeId ? sql`case when ${sl.expected} then ${sl.bookPlaceId} else ${sl.placeId} end = ${q.placeId}` : undefined, code ? or(has(a.search, code), sql`fold_vi(${sl.code}) like ${`%${code.toLowerCase()}%`}`) : undefined, gridWhere(open ? LINE_COLS : OPEN_COLS, q.filter, skip));
+    state: l.state, unitId: l.unitId, unit: l.state === 'SEEN' ? r.au ?? 'Trong kho' : '', placeId: l.placeId, place: r.ap ?? '', condition: l.condition, result: open || l.state === 'SEEN' ? l.result : '', by: r.by ?? '', at: l.at?.toISOString() ?? null, note: l.note, settle: l.settle, voucherId: l.voucherId, voucher: r.voucher ?? '', sync: l.sync, asset: null });
+  /** Xem trọn hồ sơ ngay trong đợt: người có quyền xem tài sản, và các dòng họ thấy đều nằm trong phạm vi quyền đó. */
+  const full = (me: Me, x: Take) => can(me, 'asset.view') && (me.access['asset.view'] === 'ALL' || runs(me, x.scope) || reach(me, x) !== 'ALL');
+  const lineWhere = (me: Me, x: Take, q: LineQuery, open: boolean, cols: GridCols, skip = '') => and(eq(sl.stocktakeId, x.id), mine(me, x), open ? undefined : eq(sl.state, 'SEEN'), lineFilter(q, cols, skip));
+  /** Các dòng đúng phần đang xem, kèm hồ sơ từng tài sản nếu người xem có quyền. */
+  async function linesOf(req: FastifyRequest, most?: number) {
+    const id = idOf(req), q = parse(LineQuery, req.query), { me } = sessionOf(req), x = await load(db, id, me), open = seesBook(me, x), rich = open && full(me, x), grid = await lineGrid(db, me, open, rich), where = lineWhere(me, x, q, open, grid.cols);
+    const [[c], rows] = await Promise.all([db.select({ n: count() }).from(sl).leftJoin(a, eq(a.id, sl.assetId)).where(where), lineList(db, grid.specs).where(where).orderBy(...gridOrder(grid.cols, q.order, [q.show === 'SEEN' ? sql`${sl.at} desc nulls last` : sql`${bu.sortOrder} nulls first`, asc(bu.name), asc(bp.name), asc(a.code), asc(sl.id)])).limit(most ?? q.pageSize).offset(most ? 0 : (q.page - 1) * q.pageSize)]);
+    const has = rich ? await assetCells(db, me, rows.map((r) => r.l.assetId), grid.specs) : null; return { x, q, defs: grid.defs, total: c!.n, items: rows.map((r): CountLine => ({ ...lineItem(r, open), asset: has?.get(r.l.assetId ?? 0) ?? null })) };
   }
-  app.get('/api/stocktakes/:id/lines', see, async (req): Promise<LinePage> => {
-    const id = idOf(req), q = parse(LineQuery, req.query), { me } = sessionOf(req), x = await load(db, id, me), open = seesBook(me, x), where = lineWhere(me, x, q, open);
-    const [[c], rows] = await Promise.all([db.select({ n: count() }).from(sl).leftJoin(a, eq(a.id, sl.assetId)).where(where), lineList(db).where(where).orderBy(...gridOrder(open ? LINE_COLS : OPEN_COLS, q.order, [q.show === 'SEEN' ? sql`${sl.at} desc nulls last` : sql`${bu.sortOrder} nulls first`, asc(bu.name), asc(bp.name), asc(a.code), asc(sl.id)])).limit(q.pageSize).offset((q.page - 1) * q.pageSize)]); return { items: rows.map((r) => lineItem(r, open)), total: c!.n, page: q.page, pageSize: q.pageSize };
+  app.get('/api/stocktakes/:id/lines', see, async (req): Promise<LinePage> => { const { q, total, items } = await linesOf(req); return { items, total, page: q.page, pageSize: q.pageSize }; });
+  /** Tệp Excel đúng các cột đang hiện và phần đang lọc. */
+  app.get('/api/stocktakes/:id/lines/export', see, async (req, reply) => {
+    const { x, q, defs, items } = await linesOf(req, 20_000), cols = String((req.query as { cols?: unknown }).cols ?? '').split(',').flatMap((k) => defs.find((d) => d.key === k) ?? []), said = lineSaid(q, defs);
+    return sendFile(reply, 'xlsx', `Dòng kiểm kê ${x.code}`, await tableXlsx(gridReport(`Danh sách kiểm kê ${x.name}`, `${x.code}, ${items.length.toLocaleString('vi-VN')} dòng, ngày ${today().split('-').reverse().join('/')}${said ? `. Lọc: ${said}` : ''}`, cols.length ? cols : defs.filter((d) => !d.off), items), headOf(await conf.all())));
   });
   app.get('/api/stocktakes/:id/lines/values', see, async (req): Promise<GridValues> => {
-    const id = idOf(req), y = parse(ValuesQuery, req.query), q = parse(LineQuery, req.query), { me } = sessionOf(req), x = await load(db, id, me), open = seesBook(me, x);
-    return gridValues(open ? LINE_COLS : OPEN_COLS, y.col, y.find, (sel) => db.select(sel).from(sl).leftJoin(a, eq(a.id, sl.assetId)), lineWhere(me, x, q, open, y.col));
+    const id = idOf(req), y = parse(ValuesQuery, req.query), q = parse(LineQuery, req.query), { me } = sessionOf(req), x = await load(db, id, me), open = seesBook(me, x), { cols } = await lineGrid(db, me, open, open && full(me, x));
+    return gridValues(cols, y.col, y.find, (sel) => db.select(sel).from(sl).leftJoin(a, eq(a.id, sl.assetId)), lineWhere(me, x, q, open, cols, y.col));
   });
   /** Danh sách mã để quét được khi mất mạng. */
-  app.get('/api/stocktakes/:id/pack', see, async (req) => { const id = idOf(req), { me } = sessionOf(req), x = await load(db, id, me); if (x.state !== 'COUNTING' || !counts(me, x)) throw new AppError(409, 'Đợt này không đang quét'); return seesBook(me, x) ? (await lineList(db).where(and(eq(sl.stocktakeId, id), counted, mine(me, x)))).map((r) => lineItem(r, true)) : []; });
+  app.get('/api/stocktakes/:id/pack', see, async (req) => { const id = idOf(req), { me } = sessionOf(req), x = await load(db, id, me); if (x.state !== 'COUNTING' || !counts(me, x)) throw new AppError(409, 'Đợt này không đang quét'); return seesBook(me, x) ? (await lineList(db, sql<string>`assets.specs`).where(and(eq(sl.stocktakeId, id), counted, mine(me, x)))).map((r) => lineItem(r, true)) : []; });
 
   const tallyOf = async (r: Reader, id: number) => (await r.select(tally).from(sl).where(and(eq(sl.stocktakeId, id), counted)))[0]!;
   /** Nhận cả lô: quét trực tiếp gửi một mã, có mạng lại thì gửi dồn. Gửi lại không ghi hai lần. */
@@ -143,7 +145,7 @@ export function registerStocktakes(app: FastifyInstance, db: Db, conf: Settings)
       }
       return { x, out };
     });
-    const ids = [...new Set(r.out.map((y) => y.lineId).filter((y): y is number => !!y))], open = seesBook(me, r.x), [rows, sum] = await Promise.all([ids.length ? lineList(db).where(inArray(sl.id, ids)) : [], tallyOf(db, id)]), by = new Map(rows.map((y) => [y.l.id, lineItem(y, open)]));
+    const ids = [...new Set(r.out.map((y) => y.lineId).filter((y): y is number => !!y))], open = seesBook(me, r.x), [rows, sum] = await Promise.all([ids.length ? lineList(db, sql<string>`assets.specs`).where(inArray(sl.id, ids)) : [], tallyOf(db, id)]), by = new Map(rows.map((y) => [y.l.id, lineItem(y, open)]));
     return { results: r.out.map((y) => ({ clientId: y.clientId, outcome: y.outcome, line: y.lineId ? by.get(y.lineId) ?? null : null })), tally: open ? sum : { ...ZERO, seen: sum.seen } };
   });
   /** Ghi tay một hay nhiều dòng: có, không thấy, chưa kiểm, đổi nơi thấy hoặc tình trạng. */

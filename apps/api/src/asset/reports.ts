@@ -3,8 +3,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, asc, eq, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 import ExcelJS from 'exceljs';
 import { z } from 'zod';
-import { AssetInput, AssetQuery, NewAssetInput, ReportQuery, type AssetReport, type ImportResult, type Me } from '@qlbs/contracts';
-import { CONDITIONS, STATUSES, TRACKED, addDays, today, type AssetStatus, type Condition } from '@qlbs/rules';
+import { AssetInput, AssetQuery, NewAssetInput, ReportQuery, gridQuery, type AssetReport, type ImportResult, type Me } from '@qlbs/contracts';
+import { CONDITIONS, STATUSES, TRACKED, addDays, applyGrid, attachedColumns, cellOf, dayOfTime, filterText, isDay, isNumber, today, type AssetStatus, type Condition, type GridFilter } from '@qlbs/rules';
 import { record } from '../activity/log.ts';
 import { need, sessionOf } from '../auth/plugin.ts';
 import type { Db } from '../db/client.ts';
@@ -19,7 +19,7 @@ import { drawAside } from '../print/aside.ts';
 import { sendFile } from '../print/pdf.ts';
 import { headOf, tableXlsx, type Cell, type Column, gridReport } from '../print/table.ts';
 import type { Settings } from '../settings/service.ts';
-import { GONE, assetOrder, assetRows, assetWhere, createAssets, toItem, updateAsset } from './assets.ts';
+import { GONE, assetCells, assetOrder, assetRows, assetWhere, createAssets, toItem, updateAsset } from './assets.ts';
 import { assetColumns } from './columns.ts';
 import { bookById, seesMoney, syncCounts } from './store.ts';
 
@@ -30,6 +30,22 @@ const add = (rows: Record<string, Cell>[], keys: string[]) => Object.fromEntries
 const viDay = (day: string) => day.split('-').reverse().join('/');
 /** Ngày rời sổ: ngày chứng từ thanh lý hoặc báo mất đã duyệt. */
 const gone = sql<string | null>`(select min(v.day)::text from voucher_lines l join vouchers v on v.id = l.voucher_id and v.state = 'DONE' and v.kind in ('RETIRE', 'LOSE') where l.asset_id = assets.id)`, came = sql<string>`coalesce(${a.gotOn}, ${a.usedOn}, ${a.createdAt}::date)`;
+
+/** Gắn mọi ô của hồ sơ vào báo cáo từng thiết bị thành các cột ẩn sẵn. `ids` là tài sản của từng dòng, cùng thứ tự. */
+async function withAssets(db: Db, me: Me, r: AssetReport, ids: number[], skip: string[]): Promise<AssetReport> {
+  const { defs, specs } = await assetColumns(db, me), more = attachedColumns(r.columns as never, defs, skip), has = await assetCells(db, me, ids, specs);
+  const cell = (asset: object, c: (typeof more)[number]): string | number | null => { const v = cellOf({ asset }, c.key); return v === null || v === undefined ? null : c.labels ? c.labels[String(v)] ?? String(v) : c.type === 'time' ? dayOfTime(String(v)) : c.type === 'year' ? String(v) : Array.isArray(v) ? v.join(', ') : v; };
+  return { ...r, rows: r.rows.map((x, i) => { const y = has.get(ids[i]!); return y ? { ...x, ...Object.fromEntries(more.flatMap((c) => { const v = cell(y, c); return v === null || v === '' ? [] : [[c.key, v]]; })) } : x; }),
+    columns: [...r.columns, ...more.map((c) => ({ key: c.key, label: c.label, type: isDay(c.type) ? 'date' as const : c.type !== 'year' && isNumber(c.type) ? c.type as 'number' | 'money' : 'text' as const, width: Math.max(9, Math.round(c.width / 7.6)), off: true, group: c.group }))] };
+}
+export interface ReportView { filter?: GridFilter; order?: string; /** Các cột đang hiện, cách nhau dấu phẩy. Trống là các cột sẵn có. */ cols?: string }
+/** Cắt báo cáo theo đúng phần đang xem: lọc, xếp, bỏ cột ẩn, cộng lại. Quy tắc lọc là quy tắc của bảng trên màn hình. */
+export function viewReport(r: AssetReport, v: ReportView): AssetReport {
+  if (Object.keys(v.filter ?? {}).some((k) => !r.columns.some((c) => c.key === k))) throw new AppError(400, 'Có cột lọc không còn dùng. Hãy bỏ lọc rồi thử lại.');
+  const said = filterText(r.columns, v.filter), rows = said || v.order ? applyGrid(r.rows, r.columns, v.filter, v.order, (x, k) => x[k]).map((x, i) => ('stt' in x ? { ...x, stt: i + 1 } : x)) : r.rows;
+  const seen = (v.cols ?? '').split(',').flatMap((k) => r.columns.find((c) => c.key === k) ?? []), columns = seen.length ? seen : r.columns.filter((c) => !c.off), keys = Object.keys(r.total).filter((k) => columns.some((c) => c.key === k));
+  return { title: r.title, note: said ? `${r.note}. Lọc: ${said}` : r.note, columns, rows: rows.map((x) => Object.fromEntries(columns.map((c) => [c.key, x[c.key] ?? null]))), total: said ? add(rows, keys) : Object.fromEntries(keys.map((k) => [k, r.total[k]!])) };
+}
 
 export async function buildReport(db: Db, me: Me, q: ReportQuery): Promise<AssetReport> {
   const span = `Từ ${viDay(q.from)} đến ${viDay(q.to)}`, now = `Số liệu lúc lập, ngày ${viDay(today())}`, [bookName] = q.bookId ? await db.select({ n: b.name }).from(b).where(eq(b.id, q.bookId)) : [], [unitName] = q.unitId ? await db.select({ n: units.name }).from(units).where(eq(units.id, q.unitId)) : [], where = [bookName?.n, unitName?.n ?? (q.unitId === 0 ? 'Trong kho' : '')].filter(Boolean).join(', '), note = (x: string) => [x, where].filter(Boolean).join('. ');
@@ -42,7 +58,7 @@ export async function buildReport(db: Db, me: Me, q: ReportQuery): Promise<Asset
     case 'LEDGER': {
       const l = await db.select({ x: a, g: g.name, u: units.name, pl: pl.name, f: c.name }).from(a).innerJoin(g, eq(g.id, a.groupId)).leftJoin(units, eq(units.id, a.unitId)).leftJoin(pl, eq(pl.id, a.placeId)).leftJoin(c, eq(c.id, a.fundId)).where(live).orderBy(...await assetOrder(db, me)).limit(20_000);
       const rows = l.map((r, i) => ({ stt: i + 1, code: r.x.code, name: r.x.name, serial: r.x.serial, group: r.g, unit: r.u ?? 'Trong kho', place: r.pl, day: r.x.usedOn ?? r.x.gotOn, fund: r.f, status: STATUSES[r.x.status], cost: r.x.cost, worn: r.x.worn, left: r.x.cost - r.x.worn }));
-      return { title: 'Sổ tài sản', note: note(now), columns: [col('stt', 'STT', 6, 'number'), col('code', 'Mã tài sản', 17), col('name', 'Tên tài sản', 30), col('serial', 'Số máy', 16), col('group', 'Nhóm', 18), col('unit', 'Khoa, phòng', 22), col('place', 'Vị trí', 16), col('day', 'Ngày sử dụng', 12, 'date'), col('fund', 'Nguồn vốn', 14), col('status', 'Trạng thái', 13), col('cost', 'Nguyên giá', 15, 'money'), col('worn', 'Hao mòn', 15, 'money'), col('left', 'Còn lại', 15, 'money')], rows, total: add(rows, ['cost', 'worn', 'left']) };
+      return withAssets(db, me, { title: 'Sổ tài sản', note: note(now), columns: [col('stt', 'STT', 6, 'number'), col('code', 'Mã tài sản', 17), col('name', 'Tên tài sản', 30), col('serial', 'Số máy', 16), col('group', 'Nhóm', 18), col('unit', 'Khoa, phòng', 22), col('place', 'Vị trí', 16), col('day', 'Ngày sử dụng', 12, 'date'), col('fund', 'Nguồn vốn', 14), col('status', 'Trạng thái', 13), col('cost', 'Nguyên giá', 15, 'money'), col('worn', 'Hao mòn', 15, 'money'), col('left', 'Còn lại', 15, 'money')], rows, total: add(rows, ['cost', 'worn', 'left']) }, l.map((r) => r.x.id), ['code', 'name', 'serial', 'group', 'unit', 'place', 'fund', 'status', 'cost', 'worn', 'left']);
     }
     case 'UNITS': { const rows = full(await db.select({ name: sql<string>`coalesce(${units.name}, 'Trong kho')`, ...counts }).from(a).leftJoin(units, eq(units.id, a.unitId)).where(live).groupBy(units.id, units.name, units.sortOrder).orderBy(sql`${units.sortOrder} nulls first`, asc(units.name))); return { title: 'Tài sản theo khoa, phòng', note: note(now), columns: [col('name', 'Khoa, phòng', 34), ...totals], rows, total: add(rows, KEYS) }; }
     case 'GROUPS': { const rows = full(await db.select({ name: g.name, book: b.name, ...counts }).from(a).innerJoin(g, eq(g.id, a.groupId)).innerJoin(b, eq(b.id, a.bookId)).where(live).groupBy(g.id, g.name, g.sortOrder, b.name, b.sortOrder).orderBy(asc(b.sortOrder), asc(b.name), asc(g.sortOrder), asc(g.name))); return { title: 'Tài sản theo nhóm', note: note(now), columns: [col('name', 'Nhóm', 30), col('book', 'Sổ', 22), ...totals], rows, total: add(rows, KEYS) }; }
@@ -53,29 +69,35 @@ export async function buildReport(db: Db, me: Me, q: ReportQuery): Promise<Asset
     }
     case 'CHANGE_ITEMS': {
       const paper = (kinds: string) => sql<string | null>`(select string_agg(distinct v.code, ', ') from voucher_lines l join vouchers v on v.id = l.voucher_id and v.state = 'DONE' and v.kind in (${sql.raw(kinds)}) where l.asset_id = assets.id)`;
-      const l = await db.select({ code: a.code, name: a.name, hostname: a.hostname, serial: a.serial, group: g.name, unit: units.name, status: a.status, cost: a.cost, up: sql<boolean>`${up}`, down: sql<boolean>`${down}`, came: sql<string>`${came}::text`, left: sql<string>`${left}::text`, inBy: paper("'RECEIVE'"), outBy: paper("'RETIRE', 'LOSE'") }).from(a).innerJoin(g, eq(g.id, a.groupId)).leftJoin(units, eq(units.id, a.unitId)).where(and(base, sql`(${up} or ${down})`)).orderBy(asc(a.code)).limit(20_000);
-      const line = (r: (typeof l)[number], isUp: boolean) => ({ code: r.code, name: r.name, move: isUp ? 'Tăng' : r.status === 'LOST' ? 'Giảm, mất' : 'Giảm', day: isUp ? r.came : r.left, hostname: r.hostname, serial: r.serial, group: r.group, unit: r.unit ?? 'Trong kho', voucher: isUp ? r.inBy : r.outBy, n1: isUp ? 1 : null, v1: isUp ? r.cost : null, n2: isUp ? null : 1, v2: isUp ? null : r.cost });
-      const rows = l.flatMap((r) => [...(r.up ? [line(r, true)] : []), ...(r.down ? [line(r, false)] : [])]).sort((x, y) => x.day.localeCompare(y.day));
-      return { title: 'Tăng giảm từng thiết bị', note: note(`${span}. Giá trị theo nguyên giá hiện tại`), columns: [col('code', 'Mã tài sản', 17), col('name', 'Tên tài sản', 30), col('move', 'Biến động', 10), { ...col('day', 'Ngày', 12, 'date'), keep: true }, col('hostname', 'Tên máy', 14), col('serial', 'Số máy', 16), col('group', 'Nhóm', 18), col('unit', 'Khoa, phòng', 22), col('voucher', 'Chứng từ', 14), col('n1', 'Số lượng tăng', 8, 'number'), { ...col('v1', 'Nguyên giá tăng', 15, 'money'), keep: true }, col('n2', 'Số lượng giảm', 8, 'number'), { ...col('v2', 'Nguyên giá giảm', 15, 'money'), keep: true }], rows, total: add(rows, ['n1', 'v1', 'n2', 'v2']) };
+      const l = await db.select({ id: a.id, code: a.code, name: a.name, hostname: a.hostname, serial: a.serial, group: g.name, unit: units.name, status: a.status, cost: a.cost, up: sql<boolean>`${up}`, down: sql<boolean>`${down}`, came: sql<string>`${came}::text`, left: sql<string>`${left}::text`, inBy: paper("'RECEIVE'"), outBy: paper("'RETIRE', 'LOSE'") }).from(a).innerJoin(g, eq(g.id, a.groupId)).leftJoin(units, eq(units.id, a.unitId)).where(and(base, sql`(${up} or ${down})`)).orderBy(asc(a.code)).limit(20_000);
+      const line = (r: (typeof l)[number], isUp: boolean) => ({ id: r.id, code: r.code, name: r.name, move: isUp ? 'Tăng' : r.status === 'LOST' ? 'Giảm, mất' : 'Giảm', day: isUp ? r.came : r.left, hostname: r.hostname, serial: r.serial, group: r.group, unit: r.unit ?? 'Trong kho', voucher: isUp ? r.inBy : r.outBy, n1: isUp ? 1 : null, v1: isUp ? r.cost : null, n2: isUp ? null : 1, v2: isUp ? null : r.cost });
+      const all = l.flatMap((r) => [...(r.up ? [line(r, true)] : []), ...(r.down ? [line(r, false)] : [])]).sort((x, y) => x.day.localeCompare(y.day)), rows = all.map(({ id: _, ...r }) => r);
+      return withAssets(db, me, { title: 'Tăng giảm từng thiết bị', note: note(`${span}. Giá trị theo nguyên giá hiện tại`), columns: [col('code', 'Mã tài sản', 17), col('name', 'Tên tài sản', 30), col('move', 'Biến động', 10), { ...col('day', 'Ngày', 12, 'date'), keep: true }, col('hostname', 'Tên máy', 14), col('serial', 'Số máy', 16), col('group', 'Nhóm', 18), col('unit', 'Khoa, phòng', 22), col('voucher', 'Chứng từ', 14), col('n1', 'Số lượng tăng', 8, 'number'), { ...col('v1', 'Nguyên giá tăng', 15, 'money'), keep: true }, col('n2', 'Số lượng giảm', 8, 'number'), { ...col('v2', 'Nguyên giá giảm', 15, 'money'), keep: true }], rows, total: add(rows, ['n1', 'v1', 'n2', 'v2']) }, all.map((r) => r.id), ['code', 'name', 'hostname', 'serial', 'group', 'unit']);
     }
     case 'WEAR': {
       const l = await db.select({ year: wr.year, code: a.code, name: a.name, unit: units.name, l: wl }).from(wl).innerJoin(wr, and(eq(wr.id, wl.runId), eq(wr.state, 'DONE'))).innerJoin(a, eq(a.id, wl.assetId)).leftJoin(units, eq(units.id, wl.unitId)).where(and(sql`${wr.year} between ${Number(q.from.slice(0, 4))} and ${Number(q.to.slice(0, 4))}`, within(me.access['asset.view'], wl.unitId), q.bookId ? eq(a.bookId, q.bookId) : undefined, q.unitId === undefined ? undefined : q.unitId ? eq(wl.unitId, q.unitId) : isNull(wl.unitId))).orderBy(asc(wr.year), asc(a.code)).limit(50_000);
       const rows = l.map((r) => ({ year: String(r.year), code: r.code, name: r.name, unit: r.unit ?? 'Trong kho', rule: r.l.rule, rate: `${r.l.rate.toLocaleString('vi-VN')}%`, cost: r.l.cost, before: r.l.before, amount: r.l.amount + r.l.catchUp, after: r.l.after, left: r.l.cost - r.l.after })), one = q.from.slice(0, 4) === q.to.slice(0, 4);
-      return { title: 'Bảng tính hao mòn tài sản', note: note(one ? `Năm ${q.from.slice(0, 4)}` : `Từ năm ${q.from.slice(0, 4)} đến năm ${q.to.slice(0, 4)}`), columns: [col('year', 'Năm', 6), col('code', 'Mã tài sản', 17), col('name', 'Tên tài sản', 30), col('unit', 'Khoa, phòng', 22), col('rule', 'Nhóm tính hao mòn', 22), col('rate', 'Tỉ lệ', 8), col('cost', 'Nguyên giá', 15, 'money'), col('before', 'Luỹ kế trước', 15, 'money'), col('amount', 'Hao mòn trong năm', 15, 'money'), col('after', 'Luỹ kế sau', 15, 'money'), col('left', 'Còn lại', 15, 'money')], rows, total: one ? add(rows, ['cost', 'before', 'amount', 'after', 'left']) : add(rows, ['amount']) };
+      return withAssets(db, me, { title: 'Bảng tính hao mòn tài sản', note: note(one ? `Năm ${q.from.slice(0, 4)}` : `Từ năm ${q.from.slice(0, 4)} đến năm ${q.to.slice(0, 4)}`), columns: [col('year', 'Năm', 6), col('code', 'Mã tài sản', 17), col('name', 'Tên tài sản', 30), col('unit', 'Khoa, phòng', 22), col('rule', 'Nhóm tính hao mòn', 22), col('rate', 'Tỉ lệ', 8), col('cost', 'Nguyên giá', 15, 'money'), col('before', 'Luỹ kế trước', 15, 'money'), col('amount', 'Hao mòn trong năm', 15, 'money'), col('after', 'Luỹ kế sau', 15, 'money'), col('left', 'Còn lại', 15, 'money')], rows, total: one ? add(rows, ['cost', 'before', 'amount', 'after', 'left']) : add(rows, ['amount']) }, l.map((r) => r.l.assetId), ['code', 'name']);
     }
     case 'RETIRED': {
-      const { vouchers: v, voucherLines: vl } = t, l = await db.select({ day: v.day, voucher: v.code, kind: v.kind, decision: v.decisionNo, code: a.code, name: a.name, unit: units.name, cost: a.cost, worn: a.worn, amount: vl.amount }).from(vl).innerJoin(v, and(eq(v.id, vl.voucherId), eq(v.state, 'DONE'), inArray(v.kind, ['RETIRE', 'LOSE']))).innerJoin(a, eq(a.id, vl.assetId)).leftJoin(units, eq(units.id, a.unitId)).where(and(base, sql`${v.day} between ${q.from} and ${q.to}`)).orderBy(asc(v.day), asc(a.code)).limit(20_000);
-      const rows = l.map((r) => ({ ...r, kind: r.kind === 'LOSE' ? 'Báo mất' : 'Thanh lý', unit: r.unit ?? 'Kho', left: r.cost - r.worn, amount: r.kind === 'RETIRE' ? r.amount : 0 }));
-      return { title: 'Tài sản thanh lý, mất', note: note(span), columns: [col('day', 'Ngày', 11, 'date'), col('voucher', 'Chứng từ', 16), col('kind', 'Hình thức', 11), col('decision', 'Căn cứ', 18), col('code', 'Mã tài sản', 17), col('name', 'Tên tài sản', 30), col('unit', 'Khoa, phòng', 22), col('cost', 'Nguyên giá', 15, 'money'), col('left', 'Còn lại', 15, 'money'), col('amount', 'Tiền thu về', 15, 'money')], rows, total: add(rows, ['cost', 'left', 'amount']) };
+      const { vouchers: v, voucherLines: vl } = t, l = await db.select({ id: a.id, day: v.day, voucher: v.code, kind: v.kind, decision: v.decisionNo, code: a.code, name: a.name, unit: units.name, cost: a.cost, worn: a.worn, amount: vl.amount }).from(vl).innerJoin(v, and(eq(v.id, vl.voucherId), eq(v.state, 'DONE'), inArray(v.kind, ['RETIRE', 'LOSE']))).innerJoin(a, eq(a.id, vl.assetId)).leftJoin(units, eq(units.id, a.unitId)).where(and(base, sql`${v.day} between ${q.from} and ${q.to}`)).orderBy(asc(v.day), asc(a.code)).limit(20_000);
+      const rows = l.map(({ id: _, ...r }) => ({ ...r, kind: r.kind === 'LOSE' ? 'Báo mất' : 'Thanh lý', unit: r.unit ?? 'Kho', left: r.cost - r.worn, amount: r.kind === 'RETIRE' ? r.amount : 0 }));
+      return withAssets(db, me, { title: 'Tài sản thanh lý, mất', note: note(span), columns: [col('day', 'Ngày', 11, 'date'), col('voucher', 'Chứng từ', 16), col('kind', 'Hình thức', 11), col('decision', 'Căn cứ', 18), col('code', 'Mã tài sản', 17), col('name', 'Tên tài sản', 30), col('unit', 'Khoa, phòng', 22), col('cost', 'Nguyên giá', 15, 'money'), col('left', 'Còn lại', 15, 'money'), col('amount', 'Tiền thu về', 15, 'money')], rows, total: add(rows, ['cost', 'left', 'amount']) }, l.map((r) => r.id), ['code', 'name', 'unit', 'cost', 'left']);
     }
   }
 }
 
-/** Các trang của tệp Excel. Hai báo cáo tăng giảm có trang toàn viện rồi từng khoa; đang xem một khoa thì chỉ một trang. */
-export async function reportSheets(db: Db, me: Me, q: ReportQuery): Promise<{ name: string; report: AssetReport }[]> {
-  const all = await buildReport(db, me, q); if (!q.kind.startsWith('CHANGE') || q.unitId !== undefined) return [{ name: all.title, report: all }];
+/** Các trang của tệp Excel, theo đúng phần đang lọc. Hai báo cáo tăng giảm có trang toàn viện rồi từng khoa; đang xem một khoa thì chỉ một trang. */
+export async function reportSheets(db: Db, me: Me, q: ReportQuery, v: ReportView = {}): Promise<{ name: string; report: AssetReport }[]> {
+  const raw = await buildReport(db, me, q), all = viewReport(raw, v); if (!q.kind.startsWith('CHANGE') || q.unitId !== undefined) return [{ name: all.title, report: all }];
   const l = await db.selectDistinct({ id: a.unitId, name: units.name, order: units.sortOrder }).from(a).leftJoin(units, eq(units.id, a.unitId)).where(and(isNull(a.deletedAt), within(me.access['asset.view'], a.unitId), q.bookId ? eq(a.bookId, q.bookId) : undefined)).orderBy(sql`${units.sortOrder} nulls last`, asc(units.name)), pages = [{ name: me.access['asset.view'] === 'ALL' ? 'Toàn viện' : 'Tổng hợp', report: all }];
-  for (const u of l) { const r = await buildReport(db, me, { ...q, unitId: u.id ?? 0 }); if (r.rows.length) pages.push({ name: u.name ?? 'Trong kho', report: { ...r, columns: r.columns.filter((x) => x.key !== 'unit') } }); }
+  const cols = all.columns.filter((c) => c.key !== 'unit').map((c) => c.key).join(), groups = new Set(viewReport(raw, { ...v, cols: 'name' }).rows.map((r) => r.name)), said = filterText(raw.columns, v.filter);
+  for (const u of l) {
+    const name = u.name ?? 'Trong kho', items = q.kind === 'CHANGE_ITEMS';
+    // Báo cáo theo nhóm thì lọc theo số liệu toàn viện, rồi từng khoa giữ đúng các nhóm đó để cộng lại vẫn khớp.
+    const one = items ? { ...raw, note: `${raw.note}${q.bookId ? ',' : '.'} ${name}`, rows: raw.rows.filter((r) => r.unit === name) } : await buildReport(db, me, { ...q, unitId: u.id ?? 0 }), part = items ? one : { ...one, rows: one.rows.filter((r) => groups.has(r.name)) };
+    const r = viewReport({ ...part, total: add(part.rows, Object.keys(one.total)) }, { ...v, cols, ...(items ? {} : { filter: undefined }) }); if (r.rows.length) pages.push({ name, report: items || !said ? r : { ...r, note: `${r.note}. Lọc: ${said}` } });
+  }
   return pages;
 }
 
@@ -96,9 +118,9 @@ class Undo extends Error {}
 export function registerAssetReports(app: FastifyInstance, db: Db, conf: Settings) {
   const run = { preHandler: need('asset.edit', 'asset.approve', 'asset.finance') };
   app.get('/api/assets/report', run, async (req, reply) => {
-    const { as, ...q } = parse(z.intersection(ReportQuery, z.object({ as: z.enum(['json', 'xlsx', 'pdf']).default('json') })), req.query), { me } = sessionOf(req);
-    if (as === 'xlsx') { const l = await reportSheets(db, me, q); return sendFile(reply, as, l[0]!.report.title, await drawAside('tableXlsx', l.reduce((n, x) => n + x.report.rows.length, 0), l, headOf(await conf.all()), today())); }
-    const r = await buildReport(db, me, q); if (as === 'json') return r; if ( r.rows.length > 5000) throw new AppError(400, 'Báo cáo quá dài để in. Hãy chọn một khoa hoặc một sổ, hoặc tải Excel.');
+    const { as, cols, filter, order, ...q } = parse(z.intersection(ReportQuery, z.object({ as: z.enum(['json', 'xlsx', 'pdf']).default('json'), cols: z.string().max(4000).optional(), ...gridQuery })), req.query), { me } = sessionOf(req);
+    if (as === 'xlsx') { const l = await reportSheets(db, me, q, { cols, filter, order }); return sendFile(reply, as, l[0]!.report.title, await drawAside('tableXlsx', l.reduce((n, x) => n + x.report.rows.length, 0), l, headOf(await conf.all()), today())); }
+    const all = await buildReport(db, me, q); if (as === 'json') return all; const r = viewReport(all, { cols, filter, order }); if (r.rows.length > 5000) throw new AppError(400, 'Báo cáo quá dài để in. Hãy lọc bớt, chọn một khoa hoặc một sổ, hoặc tải Excel.');
     return sendFile(reply, as, r.title, await drawAside('table', r.rows.length, r, headOf(await conf.all()), today()));
   });
   /** Có `cols` thì ra đúng các cột đang xem trên bảng; không có thì ra tệp đầy đủ, sửa xong nhập lại được. */

@@ -1,7 +1,7 @@
 /** Lọc và sắp xếp theo từng cột như Excel. Máy chủ và trình duyệt dùng chung quy tắc này để hai nơi luôn hiểu giống nhau. */
 
-/** text chữ tự do · pick chọn trong danh sách có sẵn · list một ô nhiều giá trị · date ngày · time ngày kèm giờ */
-export type ColType = 'text' | 'pick' | 'list' | 'number' | 'money' | 'date' | 'time';
+/** year số năm, viết liền không ngăn hàng nghìn · text chữ tự do · pick chọn trong danh sách có sẵn · list một ô nhiều giá trị · date ngày · time ngày kèm giờ */
+export type ColType = 'text' | 'pick' | 'list' | 'number' | 'money' | 'year' | 'date' | 'time';
 export const FILTER_OPS = ['has', 'hasNot', 'starts', 'ends', 'eq', 'ne', 'ge', 'le', 'between', 'empty', 'filled'] as const;
 export type FilterOp = (typeof FILTER_OPS)[number];
 /** `op` là điều kiện; `in` là các giá trị được chọn; `no` là các giá trị bị bỏ ra. Ô trống là chuỗi rỗng. Ngày chọn được cả năm (2024) hoặc cả tháng (2024-03). */
@@ -12,10 +12,10 @@ export type CellValue = string | number | null | undefined | string[];
 /** Một cột của danh sách. Khai một lần, dùng cho bảng trên màn hình, bộ lọc ở máy chủ và tệp Excel. */
 export interface ColumnDef { key: string; label: string; type: ColType; /** Độ rộng lúc đầu, tính bằng điểm ảnh. */ width: number; /** Lúc đầu không hiện, người dùng tự thêm. */ off?: boolean; /** Tên nhóm trong bảng chọn cột. */ group?: string; /** Tên hiện ra của từng mã, theo thứ tự muốn xếp. */ labels?: Record<string, string>; /** Có dòng cộng ở cuối bảng. */ sum?: boolean; /** Chữ dài, gần như mỗi dòng mỗi khác: chỉ lọc theo điều kiện, không bày danh sách giá trị. */ long?: boolean }
 
-/** Giá trị của một ô. Cột có tên dạng `x.ten` lấy từ phần ô riêng của dòng đó. */
-export const cellOf = (row: object, key: string): CellValue => { const r = row as Record<string, unknown>; return (key.startsWith('x.') ? (r.extra as Record<string, unknown> | undefined)?.[key.slice(2)] : r[key]) as CellValue; };
+/** Giá trị của một ô. Cột có tên dạng `x.ten` lấy từ phần ô riêng của dòng đó, `a.ten` lấy từ hồ sơ tài sản đi kèm dòng. */
+export const cellOf = (row: object, key: string): CellValue => { const r = row as Record<string, unknown>; if (key.startsWith('a.')) return r.asset ? cellOf(r.asset, key.slice(2)) : undefined; return (key.startsWith('x.') ? (r.extra as Record<string, unknown> | undefined)?.[key.slice(2)] : r[key]) as CellValue; };
 
-export const isNumber = (t: ColType) => t === 'number' || t === 'money';
+export const isNumber = (t: ColType) => t === 'number' || t === 'money' || t === 'year';
 export const isDay = (t: ColType) => t === 'date' || t === 'time';
 const TEXT_OPS: Partial<Record<FilterOp, string>> = { has: 'Có chứa', hasNot: 'Không chứa', starts: 'Bắt đầu bằng', ends: 'Kết thúc bằng', eq: 'Đúng bằng', ne: 'Khác', empty: 'Để trống', filled: 'Có dữ liệu' };
 const NUMBER_OPS: Partial<Record<FilterOp, string>> = { ge: 'Từ mức này trở lên', le: 'Đến mức này trở xuống', between: 'Trong khoảng', eq: 'Đúng bằng', ne: 'Khác', empty: 'Để trống', filled: 'Có dữ liệu' };
@@ -71,13 +71,15 @@ export function compareCells(x: CellValue, y: CellValue, type: ColType, down = f
 
 const dmy = (d: string) => d.split('-').reverse().join('/'), vn = (n: string) => Number(n).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
 /** Tên hiện ra của một giá trị trong danh sách lọc. */
-export const valueLabel = (v: string, type: ColType, labels?: Record<string, string>) => (v === '' ? 'Trống' : labels?.[v] ?? (isNumber(type) ? vn(v) : isDay(type) ? (v.length === 4 ? `Năm ${v}` : v.length === 7 ? `Tháng ${dmy(v)}` : dmy(v)) : v));
+export const valueLabel = (v: string, type: ColType, labels?: Record<string, string>) => (v === '' ? 'Trống' : labels?.[v] ?? (type === 'year' ? v : isNumber(type) ? vn(v) : isDay(type) ? (v.length === 4 ? `Năm ${v}` : v.length === 7 ? `Tháng ${dmy(v)}` : dmy(v)) : v));
 /** Nói lại bộ lọc bằng lời, để hiện trên thẻ phía trên bảng. */
 export function describeFilter(raw: ColFilter, type: ColType, labels?: Record<string, string>, most = 2): string {
-  const f = usable(raw, type); if (!f) return ''; const v = (x: string) => (isNumber(type) ? vn(x) : isDay(type) ? dmy(x) : `"${x}"`), out: string[] = [], some = (l: string[]) => { const s = l.slice(0, most).map((x) => valueLabel(x, type, labels)).join(', '); return l.length > most ? `${s} và ${l.length - most} mục khác` : s; };
+  const f = usable(raw, type); if (!f) return ''; const v = (x: string) => (type === 'year' ? x : isNumber(type) ? vn(x) : isDay(type) ? dmy(x) : `"${x}"`), out: string[] = [], some = (l: string[]) => { const s = l.slice(0, most).map((x) => valueLabel(x, type, labels)).join(', '); return l.length > most ? `${s} và ${l.length - most} mục khác` : s; };
   if (f.op) out.push(f.op === 'empty' ? 'để trống' : f.op === 'filled' ? 'có dữ liệu' : f.op === 'between' ? (f.a === undefined ? `đến ${v(f.b!)}` : f.b === undefined ? `từ ${v(f.a)}` : `từ ${v(f.a)} đến ${v(f.b)}`) : `${{ has: 'chứa', hasNot: 'không chứa', starts: 'bắt đầu bằng', ends: 'kết thúc bằng', eq: '=', ne: 'khác', ge: 'từ', le: 'đến' }[f.op]} ${v(f.a!)}`);
   if (f.in) out.push(f.in.length ? some(f.in) : 'không chọn mục nào'); if (f.no) out.push(`trừ ${some(f.no)}`); return out.join('; ');
 }
+/** Nói lại cả bộ lọc của một bảng, để ghi trên bản in và nút in. */
+export const filterText = (defs: ColumnDef[], filter: GridFilter | undefined, most = 6): string => Object.entries(filter ?? {}).flatMap(([k, f]) => { const d = defs.find((c) => c.key === k), s = d && describeFilter(f, d.type, d.labels, most); return s ? [`${d.label}: ${s}`] : []; }).join('; ');
 
 /** Lọc và xếp một danh sách đã tải hết về trình duyệt. Cho cùng kết quả như máy chủ làm với danh sách lớn. */
 export function applyGrid<T extends object>(rows: T[], defs: ColumnDef[], filter: GridFilter | undefined, order?: string, value: (r: T, key: string) => CellValue = cellOf, skip = ''): T[] {
