@@ -22,13 +22,13 @@ afterAll(() => x.close());
 it('so tên: bỏ qua hoa thường, khoảng trắng, chỗ đặt dấu nhưng không bỏ dấu', () => {
   expect(nameKey(' Đỗ  HOÀ ')).toBe(nameKey('đỗ hòa')); expect(nameKey('Nguyễn Thuỷ')).toBe(nameKey('Nguyễn Thủy')); expect(nameKey('Hoa')).not.toBe(nameKey('Hoà')); expect(nameKey('Trần Thị Mơ')).not.toBe(nameKey('Trần Thị Mở')); expect(nameKey('Đan')).not.toBe(nameKey('Dan'));
 });
-it('đọc thử rồi lưu: tính theo tỷ lệ mới, gắn đúng người, không tự ghép tên trùng', async () => {
-  const data = await file([MOT, HAI, QUY]), a = await send(noi, data, 0); expect(a.code, JSON.stringify(a.body)).toBe(200); expect(a.body.blocks).toEqual([{ unit: 'Khoa Nội', month: '2026-09', rows: 3, base: 3_100_000, replace: false }]);
-  expect(a.body.unknown).toEqual([{ name: 'Trần Trùng', count: 1, why: 'Có 2 người cùng tên' }, { name: 'Người Lạ', count: 1, why: 'Không có trong danh sách nhân sự' }]); expect(await sums(noi, 'from=2026-09')).toEqual([]);
+it('đọc thử rồi lưu: tính theo tỷ lệ mới, gắn đúng người, tên trùng thì theo khoa của vị trí', async () => {
+  const data = await file([MOT, HAI, QUY]), a = await send(noi, data, 0); expect(a.code, JSON.stringify(a.body)).toBe(200); expect(a.body.blocks).toEqual([{ unit: 'Khoa Nội', month: '2026-09', rows: 3, base: 3_100_000, replace: false, stop: '' }]);
+  expect(a.body.matched).toEqual([{ name: 'Trần Trùng', unit: 'Khoa Nội', count: 1 }]); expect(a.body.unknown).toEqual([{ name: 'Người Lạ', count: 1, why: 'Không có trong danh sách nhân sự' }]); expect(await sums(noi, 'from=2026-09')).toEqual([]);
   expect((await send(noi, data, 1)).body.message).toBe('Đã lưu 3 ca của 1 bảng khoa, tháng'); const [y] = await sums(noi, 'from=2026-09'); expect(y).toMatchObject({ unit: 'Khoa Nội', rows: 3, cases: 0, base: 3_100_000, official: false, groups: ['Siêu âm', 'Mổ yêu cầu', 'Xông gội'] });
   expect(y!.people).toEqual([
     { name: 'Nguyễn Thị Hoa', staffCode: 'M61', unit: 'Khoa Nội', known: true, total: 410_000, by: [150_000, 260_000, 0] }, { name: 'Phạm Dược', staffCode: 'M64', unit: 'Khoa Dược', known: true, total: 100_000, by: [0, 100_000, 0] },
-    { name: 'Trần Trùng', staffCode: '', unit: '', known: false, total: 60_000, by: [0, 60_000, 0] }, { name: 'Lê Văn Túy', staffCode: 'M62', unit: 'Khoa Nội', known: true, total: 50_000, by: [50_000, 0, 0] }, { name: 'Người Lạ', staffCode: '', unit: '', known: false, total: 20_000, by: [0, 20_000, 0] }]);
+    { name: 'Trần Trùng', staffCode: 'M63', unit: 'Khoa Nội', known: true, total: 60_000, by: [0, 60_000, 0] }, { name: 'Lê Văn Túy', staffCode: 'M62', unit: 'Khoa Nội', known: true, total: 50_000, by: [50_000, 0, 0] }, { name: 'Người Lạ', staffCode: '', unit: '', known: false, total: 20_000, by: [0, 20_000, 0] }]);
   expect([y!.unnamedBy, y!.fundBy, y!.funds]).toEqual([[50_000, 60_000, 0], [50_000, 100_000, 30_000], [{ name: 'Khoa Nội', amount: 140_000 }, { name: 'Khoa Dược', amount: 40_000 }]]);
   // Chia hết 100%: người có tên, chưa ghi tên, quỹ khoa và phần ngoài khối điều trị.
   expect(y!.named + y!.unnamed + [...y!.funds, ...y!.outer].reduce((n, z) => n + z.amount, 0)).toBe(y!.base);
@@ -52,6 +52,13 @@ it('sửa tỷ lệ thì bảng tính lại; phiếu hoàn tất vào cùng bả
   expect((await sums(noi, 'from=2026-09'))[0]!.cases).toBe(0); const { updatedAt } = (await x.call(noi, 'GET', `/pttt/cases/${id}`)).body; expect((await x.call(noi, 'POST', `/pttt/cases/${id}/done`, { updatedAt })).code).toBe(200);
   const [y] = await sums(noi, 'from=2026-09'); expect(y).toMatchObject({ rows: 1, cases: 1, base: 2_000_000, groups: ['Siêu âm', 'Kỹ thuật lập phiếu'] }); expect(y!.people.find((p) => p.staffCode === 'M61')!.by).toEqual([160_000, 50_000]);
   expect((await x.call(duoc, 'DELETE', `/pttt/sheets/${y!.sheetId}`)).code).toBe(403); expect((await x.call(noi, 'DELETE', `/pttt/sheets/${y!.sheetId}`)).code).toBe(200); expect((await sums(noi, 'from=2026-09'))[0]).toMatchObject({ rows: 0, cases: 1, sheetId: null });
+});
+it('tên trùng: theo khoa của vị trí, theo mã ghi trong ngoặc, không đủ căn cứ thì để theo tên', async () => {
+  await x.db.insert(t.people).values([[71, 1, 'Đỗ Cùng'], [72, 1, 'Đỗ Cùng'], [73, 2, 'Đỗ Cùng']].map(([id, unitId, fullName]) => ({ id: id as number, unitId: unitId as number, fullName: fullName as string, staffCode: `M${id}` })));
+  const row = (a: string, b: string, c: string | null = null) => ['Khoa Nội', '12/2026', 'Mổ yêu cầu', '', '', '', 1_000_000, null, 'Khoa Dược', null, null, a, b, c], data = await file([row('Trần Trùng', 'Đỗ Cùng', 'Trần Trùng'), row('Trần Trùng (m65)', 'Đỗ Cùng (M72)', 'Đỗ Cùng'), row('Đỗ Cùng (M71)', 'Trần Trùng (M61)')]);
+  const { body } = await send(noi, data, 1); expect(body.matched).toEqual([{ name: 'Đỗ Cùng', unit: 'Khoa Dược', count: 1 }, { name: 'Trần Trùng', unit: 'Khoa Nội', count: 1 }, { name: 'Trần Trùng', unit: 'Khoa Dược', count: 1 }]);
+  expect(body.unknown).toEqual([{ name: 'Đỗ Cùng', count: 1, why: 'Có 3 người cùng tên' }, { name: 'Trần Trùng (M61)', count: 1, why: 'Không có người tên này mang mã "M61"' }]);
+  const [y] = await sums(noi, 'from=2026-12'); expect(y!.people.map((p) => p.name).sort()).toEqual(['Trần Trùng (Khoa Nội)', 'Trần Trùng (Khoa Dược)', 'Đỗ Cùng (Khoa Nội, M71)', 'Đỗ Cùng (Khoa Nội, M72)', 'Đỗ Cùng (Khoa Dược)', 'Đỗ Cùng (chưa khớp nhân sự)', 'Trần Trùng (M61)'].sort());
 });
 it('tệp mẫu tải về nhập lại được', async () => {
   const r = await x.app.inject({ method: 'GET', url: '/api/pttt/sheets/template', cookies: noi }), wb = new ExcelJS.Workbook(); await wb.xlsx.load(r.rawPayload as unknown as ArrayBuffer); expect((wb.worksheets[0]!.getRow(1).values as string[]).slice(1)).toEqual(HEADS); wb.worksheets[0]!.addRow(MOT); expect((await send(noi, Buffer.from(await wb.xlsx.writeBuffer()), 0)).body.errors).toEqual([]);

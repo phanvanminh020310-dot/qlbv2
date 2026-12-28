@@ -34,8 +34,10 @@ export const NAV: NavModule[] = [
     { to: '/benh-an', label: 'Phiếu sửa hồ sơ', ready: true },
     { to: '/benh-an/quy-trinh', label: 'Quy trình ký', need: ['record.setup'], ready: true, setup: true }] },
   { id: 'pttt', label: 'PT/TT', icon: Stethoscope, about: 'Phiếu phẫu thuật, thủ thuật và tiền chia cho ê-kíp', items: [
-    { to: '/pttt', label: 'Phiếu PT/TT', need: ['pttt.view', 'pttt.entry'], ready: true },
-    { to: '/pttt/tong-hop', label: 'Tổng hợp theo khoa', need: ['pttt.view', 'pttt.entry'], ready: true },
+    { to: '/pttt', label: 'Phiếu PT/TT', need: ['pttt.view', 'pttt.entry', 'pttt.review'], ready: true },
+    { to: '/pttt/tong-hop', label: 'Tổng hợp theo khoa', need: ['pttt.view', 'pttt.entry', 'pttt.review'], ready: true },
+    { to: '/pttt/duyet', label: 'Duyệt', need: ['pttt.review'], ready: true },
+    { to: '/pttt/bang-chi', label: 'Bảng chi', need: ['pttt.pay', 'pttt.close', 'pttt.reopen'], ready: true },
     { to: '/pttt/tinh-thu', label: 'Tính thử', need: ['pttt.view', 'pttt.entry', 'pttt.setup'], ready: true },
     { to: '/pttt/danh-muc', label: 'Danh mục kỹ thuật', need: ['pttt.view', 'pttt.entry', 'pttt.setup'], ready: true },
     { to: '/pttt/ty-le', label: 'Tỷ lệ chia', need: ['pttt.view', 'pttt.setup'], ready: true, setup: true }] },
@@ -60,9 +62,9 @@ export const NAV: NavModule[] = [
 export const can = (me: Me, p: Permission) => me.access[p] !== undefined;
 export const canSee = (me: Me, i: NavItem) => !i.need || i.need.some((p) => can(me, p)) || !!i.also?.(me);
 export const navFor = (me: Me) => NAV.map((m) => ({ ...m, items: m.items.filter((i) => canSee(me, i)) })).filter((m) => m.items.length);
-/** Trang con như /tai-san/kiem-ke/12 thuộc mục của trang cha. */
+/** Trang con như /tai-san/kiem-ke/12 hay /pttt/lap-phieu thuộc mục của trang cha. */
 export function locate(path: string) {
-  const p = path.replace(/\/+$/, '').replace(/\/\d+(\/.*)?$/, '') || '/';
+  const p = path.replace(/\/+$/, '').replace(/\/(\d+|lap-phieu)(\/.*)?$/, '') || '/';
   for (const module of NAV) for (const item of module.items) if (item.to === p) return { module, item };
   return null;
 }
