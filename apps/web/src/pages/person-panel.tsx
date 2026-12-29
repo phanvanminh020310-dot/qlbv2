@@ -67,7 +67,7 @@ export function PersonPanel({ id, onEdit, onDone }: { id: number; onEdit: (p: Pe
   return (
     <>
       <Part title="Hồ sơ" action={p.canEdit && <Button onClick={() => onEdit(p)}><Pencil size={15} aria-hidden />Sửa</Button>}>
-        <Facts rows={[['Mã nhân viên', p.staffCode], ['Đơn vị', p.unitName || 'Chưa có'], ['Chức danh', nameOf(0, p.professionId)], ['Chức vụ', p.positionIds.map((x) => nameOf(1, x)).filter(Boolean).join(', ')], ['Loại nhân viên', nameOf(2, p.employeeTypeId)], ['Điện thoại', p.phone && <a className="text-chinh-chu underline-offset-2 hover:underline" href={`tel:${p.phone}`}>{p.phone}</a>], ['Thư điện tử', p.email], ['Ghi chú', p.note], ['Tình trạng', !p.active && <Tag tone="gap">Đã nghỉ việc</Tag>],
+        <Facts rows={[['Mã nhân viên', p.staffCode], ['Đơn vị', p.unitName || 'Chưa có'], ['Bắt đầu làm việc', p.startedOn && dmy(p.startedOn)], ['Chức danh', nameOf(0, p.professionId)], ['Chức vụ', p.positionIds.map((x) => nameOf(1, x)).filter(Boolean).join(', ')], ['Loại nhân viên', nameOf(2, p.employeeTypeId)], ['Điện thoại', p.phone && <a className="text-chinh-chu underline-offset-2 hover:underline" href={`tel:${p.phone}`}>{p.phone}</a>], ['Thư điện tử', p.email], ['Ghi chú', p.note], ['Tình trạng', !p.active && <Tag tone="gap">Đã nghỉ việc</Tag>],
           ['Từng ở', p.units.length > 1 && <ul>{p.units.map((u) => <li key={u.from}>{u.name} <span className="text-mo">{u.from === '1900-01-01' ? 'từ đầu' : `từ ${dmy(u.from)}`}</span></li>)}</ul>]]} />
       </Part>
       <Part title="Quyền" action={p.canGrant && <Button onClick={() => setGrant('new')}><Plus size={15} aria-hidden />Giao thêm</Button>}>

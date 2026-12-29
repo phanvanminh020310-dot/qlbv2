@@ -26,6 +26,8 @@ export type GrantItem = z.infer<typeof GrantItem>;
 export const PersonDetail = z.object({
   id: z.number(), staffCode: z.string(), fullName: z.string(), professionId: z.number().nullable(), employeeTypeId: z.number().nullable(), unitId: z.number().nullable(), unitName: z.string(), positionIds: z.array(z.number()),
   phone: z.string(), email: z.string(), note: z.string(), active: z.boolean(), deleted: z.boolean(), createdAt: z.string(), updatedAt: z.string(),
+  /** Ngày bắt đầu làm việc: mốc đơn vị đầu tiên; người cũ từ đầu thì null. Chấm công chỉ tính từ ngày này. */
+  startedOn: z.string().nullable(),
   account: z.object({ username: z.string(), state: AccountState, lockedUntil: z.string().nullable(), lastSignInAt: z.string().nullable(), sessions: z.number(), passwordChange: z.enum(['NONE', 'ADVISED', 'REQUIRED']) }).nullable(),
   isSuperAdmin: z.boolean(), access: z.record(z.string(), Reach), grants: z.array(GrantItem), face: z.object({ enrolledAt: z.string(), updatedAt: z.string() }).nullable(),
   units: z.array(z.object({ name: z.string(), from: z.string() })), canEdit: z.boolean(), canAccount: z.boolean(), canGrant: z.boolean(), canFace: z.boolean(),
@@ -35,7 +37,7 @@ const username = need('tên đăng nhập', 64).toLowerCase().regex(/^\S*$/, 'T�
 export const PersonInput = z.object({
   staffCode: text(64).regex(/^[A-Za-z0-9._-]*$/, 'Chỉ gồm chữ, số, dấu chấm, gạch ngang hoặc gạch dưới'), fullName: need('họ tên', 150), professionId: id.nullable(), employeeTypeId: id.nullable(), unitId: id.nullable(), positionIds: z.array(id).max(20),
   phone: text(50), email: text(150).refine((v) => !v || z.email().safeParse(v).success, 'Thư điện tử chưa đúng'), note: text(1000), active: z.boolean(),
-  /** Ngày bắt đầu ở đơn vị mới; chỉ dùng khi đổi đơn vị. */
+  /** Ngày bắt đầu làm việc khi thêm người mới hoặc sửa lại ngày bắt đầu; khi đổi đơn vị là ngày bắt đầu ở đơn vị mới. */
   unitFrom: Day.optional(), updatedAt: seen,
 });
 export type PersonInput = z.infer<typeof PersonInput>;

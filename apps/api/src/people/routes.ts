@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
-import { and, asc, count, desc, eq, exists, gt, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql, type SQL } from 'drizzle-orm';
 import { MoveQuery, NewPersonInput, PeopleQuery, PersonInput, ValuesQuery, type AccountState, type GridValues, type Me, type MovePreview, type PeoplePage, type PersonDetail, type PersonName } from '@qlbs/contracts';
-import { PEOPLE_COLUMNS, PERMISSIONS, outranks, type Permission } from '@qlbs/rules';
+import { PEOPLE_COLUMNS, PERMISSIONS, monthOf, outranks, type Permission } from '@qlbs/rules';
 import { diff, record } from '../activity/log.ts';
 import { need, sessionOf } from '../auth/plugin.ts';
 import { hashPassword, temporaryPassword, usernameIs, type AuthService } from '../auth/service.ts';
@@ -11,7 +11,7 @@ import { assertFresh, idOf, pgCode, type Tx } from '../lib/db.ts';
 import { AppError, parse } from '../lib/errors.ts';
 import { at, gridCols, gridOrder, gridValues, gridWhere, nameIn } from '../lib/grid.ts';
 import { can, canIn, within } from '../lib/reach.ts';
-import { has, plain, today } from '../lib/text.ts';
+import { dmy, has, plain, today } from '../lib/text.ts';
 import { carryMarks, previewMove } from '../time/move.ts';
 import { keepOneSuper, lockPerson, moveUnit, unitNames, uniq } from './service.ts';
 
@@ -90,6 +90,7 @@ export function registerPeople(app: FastifyInstance, db: Db, auth: AuthService) 
     return {
       id, staffCode: x.staffCode, fullName: x.fullName, professionId: x.professionId, employeeTypeId: x.employeeTypeId, unitId: x.unitId, unitName: r.unitName ?? '', positionIds: uniq(pos.map((y) => y.id)), phone: x.phone, email: x.email, note: x.note,
       active: x.active, deleted: !!x.deletedAt, createdAt: x.createdAt.toISOString(), updatedAt: x.updatedAt.toISOString(),
+      startedOn: history.length && history.at(-1)!.from > '1900-01-01' ? history.at(-1)!.from : null,
       account: r.a && { username: r.a.username, state: stateOf(r.a), lockedUntil: stateOf(r.a) === 'PAUSED' ? r.a.lockedUntil!.toISOString() : null, lastSignInAt: r.a.lastSignInAt?.toISOString() ?? null, sessions: ses?.n ?? 0, passwordChange: r.a.passwordChange },
       isSuperAdmin: holder.isSuperAdmin, access: holder.access, face: r.face?.enrolledAt ? { enrolledAt: r.face.enrolledAt.toISOString(), updatedAt: r.face.updatedAt.toISOString() } : null, units: history,
       grants: gr.map(({ g: y, role, by: who }) => ({ id: y.id, roleId: y.roleId, permission: y.permission, name: role ?? PERMISSIONS[y.permission as Permission]?.label ?? y.permission!, scope: y.scope, unitIds: y.unitIds, units: y.unitIds.map((u) => names.get(u) ?? `#${u}`), expiresAt: y.expiresAt?.toISOString() ?? null, expired: !!y.expiresAt && y.expiresAt <= new Date(), reason: y.reason, grantedBy: who ?? '', createdAt: y.createdAt.toISOString() })),
@@ -106,6 +107,7 @@ export function registerPeople(app: FastifyInstance, db: Db, auth: AuthService) 
   app.post('/api/people', { preHandler: need('people.edit') }, async (req, reply) => {
     const { me } = sessionOf(req), v = parse(NewPersonInput, req.body), password = v.username ? temporaryPassword() : undefined, passwordHash = password && await hashPassword(password);
     const id = await db.transaction(async (tx) => {
+      if (v.unitFrom && !v.unitId) throw new AppError(400, 'Chọn đơn vị để ghi ngày bắt đầu làm việc', { unitId: 'Chọn đơn vị để ghi ngày bắt đầu làm việc' });
       await check(tx, me, v, { unitId: null, professionId: null, employeeTypeId: null, positionIds: [] });
       if (v.username && !canIn(me, 'people.account', v.unitId)) throw new AppError(403, 'Bạn chưa được giao quyền mở tài khoản', { username: 'Bạn chưa được giao quyền mở tài khoản' });
       if (v.username && (await tx.select({ id: a.personId }).from(a).where(usernameIs(v.username)).limit(1)).length) throw new AppError(409, TAKEN, { username: TAKEN });
@@ -129,9 +131,28 @@ export function registerPeople(app: FastifyInstance, db: Db, auth: AuthService) 
       // Vai trò "khoa mình" đi theo khoa, nên tự chuyển khoa cũng là tự mở rộng quyền.
       if (id === me.id && !me.isSuperAdmin && v.unitId !== old.unitId) throw new AppError(403, 'Bạn không thể tự đổi đơn vị của mình. Hãy nhờ người quản trị khác.');
       if (id === me.id && !v.active) throw new AppError(400, 'Bạn không thể tự đánh dấu mình đã nghỉ việc');
-      const d = diff(await readable(tx, { ...old, positionIds }), await readable(tx, { ...row(v), positionIds: v.positionIds })); if (!d.changed) return;
+      // Sửa lại ngày bắt đầu làm việc: mốc đơn vị đầu tiên là mốc vào làm, trước mốc đó không tính công và không chấm được.
+      // Chỉ sửa mốc đầu, không đụng các mốc chuyển khoa sau; đã có dấu chấm trước ngày mới hoặc bảng tháng đã nộp/khoá thì chặn.
+      const history = await tx.select().from(t.personUnits).where(eq(t.personUnits.personId, id)).orderBy(asc(t.personUnits.fromDay)), first = history[0];
+      const oldStarted = first && first.fromDay > '1900-01-01' ? first.fromDay : null;
+      let startFix: string | null = null;
+      if (v.unitId === old.unitId && v.unitFrom && v.unitFrom !== oldStarted) {
+        const stop = (m: string) => new AppError(400, m, { unitFrom: m });
+        if (!old.unitId) throw new AppError(400, 'Chọn đơn vị để ghi ngày bắt đầu làm việc', { unitId: 'Chọn đơn vị để ghi ngày bắt đầu làm việc' });
+        if (first && !oldStarted) throw stop('Người này đã làm việc từ trước khi phần mềm ghi mốc vào làm, không sửa ngày bắt đầu ở đây được');
+        if (history[1] && v.unitFrom >= history[1].fromDay) throw stop(`Ngày bắt đầu phải trước lần chuyển đơn vị đầu tiên (${dmy(history[1].fromDay)})`);
+        const [marked] = await tx.select({ day: t.timeMarks.day }).from(t.timeMarks).where(and(eq(t.timeMarks.personId, id), lt(t.timeMarks.day, v.unitFrom))).limit(1);
+        const [noted] = marked ? [] : await tx.select({ day: t.timeNotes.day }).from(t.timeNotes).where(and(eq(t.timeNotes.personId, id), lt(t.timeNotes.day, v.unitFrom))).limit(1);
+        if (marked || noted) throw stop(`Đã có dấu chấm công hoặc ghi chú ngày ${dmy((marked ?? noted)!.day)}, trước ngày bắt đầu mới. Hãy bỏ dấu đó trước, hoặc chọn ngày bắt đầu sớm hơn.`);
+        const lo = monthOf(oldStarted && oldStarted < v.unitFrom ? oldStarted : v.unitFrom), hi = monthOf(oldStarted && oldStarted > v.unitFrom ? oldStarted : v.unitFrom);
+        const shut = await tx.select({ month: t.timeMonths.month, state: t.timeMonths.state }).from(t.timeMonths).where(and(eq(t.timeMonths.unitId, first?.unitId ?? old.unitId), gte(t.timeMonths.month, lo), lte(t.timeMonths.month, hi), ne(t.timeMonths.state, 'OPEN'))).limit(1);
+        if (shut.length) throw stop(`Bảng chấm công tháng ${shut[0]!.month.slice(5)}/${shut[0]!.month.slice(0, 4)} đã ${shut[0]!.state === 'LOCKED' ? 'khoá' : 'nộp'}. Hãy mở khoá hoặc trả lại bảng trước khi sửa ngày bắt đầu.`);
+        startFix = v.unitFrom;
+      }
+      const d = diff({ ...await readable(tx, { ...old, positionIds }), startedOn: oldStarted ? dmy(oldStarted) : '' }, { ...await readable(tx, { ...row(v), positionIds: v.positionIds }), startedOn: startFix ? dmy(startFix) : oldStarted ? dmy(oldStarted) : '' }); if (!d.changed) return;
       if (holder.isSuperAdmin && old.active && !v.active) await keepOneSuper(tx, id);
       if (v.unitId && v.unitId !== old.unitId) { const day = v.unitFrom ?? today(); await moveUnit(tx, id, me.id, old.unitId, v.unitId, day); carried = await carryMarks(tx, req, v.fullName, { personId: id, from: old.unitId, to: v.unitId, day }); }
+      if (startFix) { if (first) await tx.update(t.personUnits).set({ fromDay: startFix }).where(and(eq(t.personUnits.personId, id), eq(t.personUnits.fromDay, first.fromDay))); else await tx.insert(t.personUnits).values({ personId: id, unitId: old.unitId!, fromDay: startFix, createdBy: me.id }); }
       await tx.update(p).set({ ...row(v), updatedAt: new Date() }).where(eq(p.id, id));
       await setPositions(tx, id, v.positionIds);
       if (old.active && !v.active) await tx.delete(sessions).where(eq(sessions.personId, id));

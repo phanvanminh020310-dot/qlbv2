@@ -68,6 +68,19 @@ describe('chuyển khoa mang theo dấu đã chấm', () => {
     const id = await person('Hà Kiều', { [f]: ['P'] }); await s.db.insert(t.personUnits).values([{ personId: id, fromDay: '1900-01-01', unitId: 1 }, { personId: id, fromDay: b, unitId: 2 }]); await s.db.update(t.people).set({ unitId: 2 }).where(eq(t.people.id, id));
     const r = await put(duoc, 2, [{ personId: id, day: f, codes: ['P'], was: [] }]); expect(r.code).toBe(409); expect(r.body.message).toMatch(/^Khoa Nội đã chấm P ngày/);
   });
+  it('nhân viên mới bắt đầu giữa tháng: công chỉ tính từ ngày bắt đầu, ngày trước đó không chấm được, sửa lại ngày bắt đầu được', async () => {
+    const start = work[10]!, truoc = work[9]!;
+    const r = await s.call(sa, 'POST', '/people', { staffCode: '', fullName: 'Người Mới Giữa Tháng', professionId: null, employeeTypeId: null, unitId: 1, positionIds: [], phone: '', email: '', note: '', active: true, unitFrom: start });
+    expect(r.code).toBe(201); const id = r.body.id as number;
+    expect((await s.call(sa, 'GET', `/people/${id}`)).body.startedOn).toBe(start);
+    const x = await row(id, 1); expect(x.values.CONG).toBe(work.filter((d) => d >= start).length); expect(x.member).not.toContain(truoc); expect(x.member).toContain(start);
+    expect((await put(noi, 1, [{ personId: id, day: truoc, codes: ['P'] }])).code).toBe(409);
+    expect((await put(noi, 1, [{ personId: id, day: start, codes: ['P'] }])).code).toBe(200); expect((await row(id, 1)).values.CONG).toBe(work.filter((d) => d >= start).length - 1);
+    // Sửa ngày bắt đầu lùi qua ngày đã chấm thì bị chặn; sửa sớm hơn một ngày làm việc thì công tăng đúng một.
+    const editStart = async (unitFrom: string) => { const { staffCode, fullName, professionId, employeeTypeId, unitId, positionIds, phone, email, note, active, updatedAt } = (await s.call(sa, 'GET', `/people/${id}`)).body; return s.call(sa, 'PUT', `/people/${id}`, { staffCode, fullName, professionId, employeeTypeId, unitId, positionIds, phone, email, note, active, updatedAt, unitFrom }); };
+    expect((await editStart(work[11]!)).code).toBe(400); expect((await s.call(sa, 'GET', `/people/${id}`)).body.startedOn).toBe(start);
+    expect((await editStart(truoc)).code).toBe(200); expect((await row(id, 1)).values.CONG).toBe(work.filter((d) => d >= truoc).length - 1);
+  });
   it('xem trước chỉ dành cho người được sửa nhân sự', async () => {
     const id = await person('Lưu Ly'); expect((await s.call(noi, 'GET', `/people/${id}/move?unitId=2`)).code).toBe(403); expect((await s.call(sa, 'GET', `/people/${id}/move`)).code).toBe(400); expect((await s.call(sa, 'GET', '/people/99999/move?unitId=2')).code).toBe(404);
   });

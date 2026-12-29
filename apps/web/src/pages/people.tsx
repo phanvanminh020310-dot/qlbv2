@@ -3,7 +3,7 @@ import { useNavigate, useSearch } from '@tanstack/react-router';
 import { UserPlus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { NewPersonInput, PeopleQuery, PersonInput, type PersonDetail, type PersonItem } from '@qlbs/contracts';
-import { PEOPLE_COLUMNS, dm } from '@qlbs/rules';
+import { PEOPLE_COLUMNS, dm, today } from '@qlbs/rules';
 import { ServerGrid } from '../components/grid/server.tsx';
 import { FormSheet, Sheet } from '../components/sheet.tsx';
 import { Split } from '../components/side.tsx';
@@ -36,8 +36,8 @@ function PersonForm({ person, onClose, onSaved }: { person: PersonDetail | null;
   if (!units || !titles || !positions || !types) return <Sheet title={title} open onClose={onClose}><Loading label="Đang tải danh mục" /></Sheet>;
   const reach = me.access['people.edit'], allowed = units.filter((u) => u.id === person?.unitId || (u.active && (reach === 'ALL' || reach?.includes(u.id))));
   const initial: PersonInput & { username?: string } = person
-    ? { staffCode: person.staffCode, fullName: person.fullName, professionId: person.professionId, employeeTypeId: person.employeeTypeId, unitId: person.unitId, positionIds: person.positionIds, phone: person.phone, email: person.email, note: person.note, active: person.active, updatedAt: person.updatedAt }
-    : { staffCode: '', fullName: '', professionId: null, employeeTypeId: null, unitId: reach === 'ALL' ? null : allowed[0]?.id ?? null, positionIds: [], phone: '', email: '', note: '', active: true, username: account ? '' : undefined };
+    ? { staffCode: person.staffCode, fullName: person.fullName, professionId: person.professionId, employeeTypeId: person.employeeTypeId, unitId: person.unitId, positionIds: person.positionIds, phone: person.phone, email: person.email, note: person.note, active: person.active, unitFrom: person.startedOn ?? undefined, updatedAt: person.updatedAt }
+    : { staffCode: '', fullName: '', professionId: null, employeeTypeId: null, unitId: reach === 'ALL' ? null : allowed[0]?.id ?? null, positionIds: [], phone: '', email: '', note: '', active: true, unitFrom: today(), username: account ? '' : undefined };
   const num = (v: string) => Number(v) || null, moved = person && person.unitId !== null;
   return (
     <FormSheet title={title} note={person ? undefined : 'Hồ sơ trước, tài khoản và quyền giao sau cũng được'} initial={initial} schema={person ? PersonInput : NewPersonInput} path={person ? `/people/${person.id}` : '/people'} method={person ? 'PUT' : 'POST'} save={person ? 'Lưu' : 'Thêm người'} onClose={onClose} onSaved={onSaved}>
@@ -47,11 +47,10 @@ function PersonForm({ person, onClose, onSaved }: { person: PersonDetail | null;
             <div className="sm:col-span-2"><Field label="Họ tên" value={v.fullName} onChange={(e) => set({ fullName: e.target.value })} error={err.fullName} autoComplete="off" /></div>
             <Field label="Mã nhân viên" value={v.staffCode} onChange={(e) => set({ staffCode: e.target.value })} error={err.staffCode} autoComplete="off" />
             <Pick label="Chức danh" value={v.professionId ?? ''} onChange={(e) => set({ professionId: num(e.target.value) })} error={err.professionId}><option value="">Chưa khai báo</option>{titles.filter((x) => x.active || x.id === person?.professionId).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Pick>
-            <Pick label="Đơn vị" value={v.unitId ?? ''} onChange={(e) => set({ unitId: num(e.target.value), unitFrom: undefined })} error={err.unitId}><option value="">Chưa chọn</option>{allowed.map((u) => <option key={u.id} value={u.id}>{'\u2003'.repeat(u.depth)}{u.name}</option>)}</Pick>
-            {v.unitId && v.unitId !== (person?.unitId ?? null) ? <Field label={moved ? 'Làm ở đơn vị mới từ ngày' : 'Bắt đầu làm từ ngày'} type="date" value={v.unitFrom ?? ''} onChange={(e) => set({ unitFrom: e.target.value || undefined })} error={err.unitFrom} hint={moved ? 'Để trống là từ hôm nay. Công trước ngày này vẫn tính cho đơn vị cũ.' : 'Để trống là từ hôm nay'} />
-              : <Pick label="Loại nhân viên" value={v.employeeTypeId ?? ''} onChange={(e) => set({ employeeTypeId: num(e.target.value) })} error={err.employeeTypeId}><option value="">Chưa khai báo</option>{types.filter((x) => x.active || x.id === person?.employeeTypeId).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Pick>}
+            <Pick label="Đơn vị" value={v.unitId ?? ''} onChange={(e) => { const unitId = num(e.target.value); set({ unitId, unitFrom: !person ? v.unitFrom : unitId === person.unitId ? person.startedOn ?? undefined : undefined }); }} error={err.unitId}><option value="">Chưa chọn</option>{allowed.map((u) => <option key={u.id} value={u.id}>{'\u2003'.repeat(u.depth)}{u.name}</option>)}</Pick>
+            {(!person || person.startedOn || (v.unitId && v.unitId !== person.unitId)) && <Field label={person && moved && v.unitId !== person.unitId ? 'Làm ở đơn vị mới từ ngày' : 'Ngày bắt đầu làm việc'} type="date" value={v.unitFrom ?? ''} onChange={(e) => set({ unitFrom: e.target.value || undefined })} error={err.unitFrom} hint={person && moved && v.unitId !== person.unitId ? 'Để trống là từ hôm nay. Công trước ngày này vẫn tính cho đơn vị cũ.' : 'Chấm công tính từ ngày này; ngày trước đó không tính công và không chấm được'} />}
+            <Pick label="Loại nhân viên" value={v.employeeTypeId ?? ''} onChange={(e) => set({ employeeTypeId: num(e.target.value) })} error={err.employeeTypeId}><option value="">Chưa khai báo</option>{types.filter((x) => x.active || x.id === person?.employeeTypeId).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Pick>
             {person && v.unitId !== null && v.unitId !== person.unitId && <div className="empty:hidden sm:col-span-2"><MoveNote id={person.id} unitId={v.unitId} from={v.unitFrom} /></div>}
-            {v.unitId !== null && v.unitId !== (person?.unitId ?? null) && <Pick label="Loại nhân viên" value={v.employeeTypeId ?? ''} onChange={(e) => set({ employeeTypeId: num(e.target.value) })} error={err.employeeTypeId}><option value="">Chưa khai báo</option>{types.filter((x) => x.active || x.id === person?.employeeTypeId).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</Pick>}
             <Field label="Điện thoại" type="tel" value={v.phone} onChange={(e) => set({ phone: e.target.value })} error={err.phone} autoComplete="off" />
             <Field label="Thư điện tử" type="email" value={v.email} onChange={(e) => set({ email: e.target.value })} error={err.email} autoComplete="off" />
             <div className="sm:col-span-2"><Field label="Ghi chú" value={v.note} onChange={(e) => set({ note: e.target.value })} error={err.note} /></div>
