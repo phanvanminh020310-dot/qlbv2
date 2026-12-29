@@ -115,7 +115,7 @@ export const ReasonInput = z.object({ reason: need('lý do', 500) });
 
 export const CountScope = z.object({ bookIds: ids.default([]), groupIds: ids.default([]), unitIds: ids.default([]), placeIds: ids.default([]), store: z.boolean().default(true) });
 export type CountScope = z.infer<typeof CountScope>;
-export const CommitteeMember = z.object({ personId: id.optional(), name: need('họ tên', 120), rank: text(40).default(''), position: text(120).default(''), role: text(120).default(''), signTitle: text(120).default(''), slot: text(40).default('') });
+export const CommitteeMember = z.object({ personId: id.optional(), name: need('họ tên', 120), rank: text(40).default(''), position: text(120).default(''), role: text(120).default(''), signTitle: text(120).default(''), slot: text(40).default(''), showName: z.boolean().default(true) });
 export const StocktakeInput = z.object({ name: need('tên đợt kiểm kê', 200), scope: CountScope, plannedOn: Day.nullable(), blind: z.boolean().default(false), committee: z.array(CommitteeMember).max(30).default([]), memberIds: z.array(id).max(200).default([]), decisionNo: text(200).default(''), conclusion: text(3000).default(''), note: text(1000).default(''), updatedAt: seen });
 export type StocktakeInput = z.infer<typeof StocktakeInput>;
 export const StocktakeState = z.enum(['DRAFT', 'COUNTING', 'REVIEW', 'DONE', 'CANCELLED']);

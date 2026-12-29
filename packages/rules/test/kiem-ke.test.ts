@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SUMMARY_KEYS, summarize, type CountedItem } from '../src/index.ts';
+import { SUMMARY_KEYS, signatures, summarize, type CountedItem } from '../src/index.ts';
 
 const one = (n: number, more: Partial<CountedItem> = {}): CountedItem => ({ modelId: 5, modelCode: 'M5', modelName: 'Máy tính HP', modelGroup: '', modelPrice: 0, groupCode: '01', groupName: 'Máy tính', name: `Máy ${n}`, unit: 'Cái', qty: 1, cost: 1_000_000 * n, expected: true, found: true, result: 'MATCH', added: false, condition: 'GOOD', bookCondition: 'GOOD', grade: null, bookStatus: 'USED', settle: '', ...more });
 const own = (n: number, note = '') => ({ own: { code: `CNTT-MT-00000${n}`, detail: `SN ${n}`, note, price: 1_000_000 * n } });
@@ -16,5 +16,15 @@ describe('bản in kiểm kê', () => {
   it('tài sản đã giảm cũng đứng dòng riêng ở bản chi tiết', () => {
     const gone = { modelId: 5, modelCode: 'M5', modelName: 'Máy tính HP', modelGroup: '', modelPrice: 0, groupCode: '01', groupName: 'Máy tính', name: 'Máy 9', unit: 'Cái', qty: 1, ...own(9, 'Thanh lý, TL-1') }, { sections, total } = summarize([{ ...one(1), ...own(1) }], [gone], false);
     expect(sections.flatMap((s) => s.rows).map((r) => [r.code, r.note])).toEqual([['CNTT-MT-000001', ''], ['CNTT-MT-000009', 'Thanh lý, TL-1']]); expect(total).toEqual(summarize([one(1)], [{ ...gone, own: undefined }], false).total);
+  });
+  it('người ký chọn ẩn tên thì bản in giữ vị trí ký, không in tên; vai trò tự thêm giữ nguyên chữ', () => {
+    const signs = signatures([
+      { name: 'Nguyễn Văn A', rank: 'T1', role: 'Uỷ viên', signTitle: 'PHỤ TRÁCH CNTT', slot: 'it', showName: false },
+      { name: 'Trần Thị B', role: 'Kiểm soát chất lượng', signTitle: 'BAN KIỂM SOÁT', slot: 'ban_kiem_soat' },
+    ], 'Người lập', 'Thủ trưởng');
+    expect(signs).toEqual([
+      { title: 'PHỤ TRÁCH CNTT', names: [] },
+      { title: 'BAN KIỂM SOÁT', names: ['Trần Thị B'] },
+    ]);
   });
 });

@@ -19,9 +19,6 @@ export interface StocktakePrint {
   sections: SummarySection[];
   total: SummaryNumbers;
   signatures: { title: string; names: string[] }[];
-  /** Phụ lục từng chiếc: thiết bị Thừa/ngoài sổ, bổ sung trong đợt, hồ sơ đã xoá trong đợt */
-  appendix?: { code: string; name: string; serial: string; department: string; checkedBy: string; note: string }[];
-  appendixTitle?: string;
   /** Mỗi tài sản một dòng: cột Mã số rộng hơn để đủ mã tài sản. */
   detail?: boolean;
   emptyText?: string;
@@ -162,28 +159,6 @@ function page(input: StocktakePrint) {
       margin: [60, 8, 0, 0],
       unbreakable: true,
     },
-    ...(input.appendix?.length
-      ? [{
-          stack: [
-            { text: input.appendixTitle ?? 'PHỤ LỤC: THIẾT BỊ THỪA / NGOÀI SỔ SÁCH, BỔ SUNG, HỒ SƠ ĐÃ XOÁ VÀ NGOÀI PHẠM VI TRONG ĐỢT', bold: true, fontSize: 11, alignment: 'center', margin: [0, 14, 0, 4] },
-            {
-              fontSize: 8.5,
-              table: {
-                headerRows: 1,
-                widths: [24, 90, '*', 110, 130, 110, 170],
-                body: [
-                  ['TT', 'Mã tài sản', 'Tên tài sản', 'Serial', 'Khoa/phòng thực tế', 'Người kiểm', 'Ghi chú'].map((t) => ({ text: t, bold: true, alignment: 'center' })),
-                  ...input.appendix.map((r, i) => [
-                    { text: String(i + 1), alignment: 'center' }, { text: r.code }, { text: r.name }, { text: r.serial },
-                    { text: r.department || 'Kho / chưa cấp phát' }, { text: r.checkedBy }, { text: r.note },
-                  ]),
-                ],
-              },
-              layout: { paddingLeft: () => 3, paddingRight: () => 3, paddingTop: () => 2, paddingBottom: () => 2, hLineWidth: () => 0.6, vLineWidth: () => 0.6 },
-            },
-          ],
-        }]
-      : []),
     {
       stack: [{ text: input.placeDateText, italics: true, fontSize: 10.5, margin: [20, 8, 0, 4] }, ...sigRows],
       unbreakable: true,

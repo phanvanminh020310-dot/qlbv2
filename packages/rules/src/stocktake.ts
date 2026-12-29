@@ -47,7 +47,7 @@ export function summarize(items: CountedItem[], gone: What[] = [], byBook = fals
   });
   return { sections: out, total: add(zero(), out) };
 }
-export interface CommitteeMember { personId?: number; name: string; rank?: string; position?: string; role?: string; signTitle?: string; slot?: string }
+export interface CommitteeMember { personId?: number; name: string; rank?: string; position?: string; role?: string; signTitle?: string; slot?: string; /** false: giữ vị trí ký trên biên bản nhưng không in tên người ký. Dữ liệu cũ không có trường này thì vẫn hiện tên. */ showName?: boolean }
 const SLOT = /^[a-z][a-z0-9_]{0,39}$/, CHAIR = /chủ tịch|trưởng ban/i;
 /** Năm vị trí ký của mẫu bảng tổng hợp. */
 export const SIGN_SLOTS = [{ key: 'secretary', title: 'THƯ KÝ TỔ KIỂM KÊ', role: 'Thư ký' }, { key: 'team', title: 'TỔ KIỂM KÊ', role: 'Uỷ viên' }, { key: 'finance', title: 'BAN TÀI CHÍNH', role: 'Uỷ viên' }, { key: 'it', title: 'PHỤ TRÁCH CNTT', role: 'Uỷ viên' }, { key: 'chair', title: 'CHỦ TỊCH HĐKK', role: 'Chủ tịch hội đồng' }] as const;
@@ -58,7 +58,7 @@ export function signatures(committee: CommitteeMember[], creator: string, approv
     const name = m.name?.trim(); if (!name) continue;
     const slot = SIGN_SLOTS.find((s) => s.key === m.slot), title = (m.signTitle || slot?.title || m.role || m.position || 'Thành viên').trim().replace(/\s+/g, ' '), own = !!m.slot && SLOT.test(m.slot), key = own ? `k:${m.slot}` : title.toLowerCase();
     const chair = own ? (slot ? slot.key === 'chair' : CHAIR.test(title)) || CHAIR.test(m.role ?? '') : CHAIR.test(`${title} ${m.role ?? ''}`), g = groups.get(key) ?? { title, names: [], chair: false };
-    g.chair ||= chair; g.names.push([m.rank?.trim(), name].filter(Boolean).join(' ')); groups.set(key, g);
+    g.chair ||= chair; if (m.showName !== false) g.names.push([m.rank?.trim(), name].filter(Boolean).join(' ')); groups.set(key, g);
   }
   const l = [...groups.values()]; if (!l.length) return [{ title: 'Người lập', names: [creator] }, { title: 'Thủ trưởng đơn vị', names: [approver] }];
   return [...l.filter((g) => !g.chair), ...l.filter((g) => g.chair)].map(({ title, names }) => ({ title, names }));

@@ -73,8 +73,7 @@ export function registerAssetPrint(app: FastifyInstance, db: Db, conf: Settings)
       gone.filter((r) => !only || r.x.unitId === only.id).map((r) => ({ ...what(r.x, r.m, r.g), ...(each ? { name: r.full } : {}), ...own(r.x.code, r.x.serial, at(only ? '' : r.u, r.pl), [`${r.kind === 'LOSE' ? 'Báo mất' : 'Thanh lý'}, ${r.voucher}`], r.x.cost, r.x.quantity) })), byBook);
       return {
         parentOrgName: head.parent, hospitalName: head.hospital, title: `${diff ? 'BIÊN BẢN KIỂM KÊ CHÊNH LỆCH' : each ? 'BIÊN BẢN KIỂM KÊ CHI TIẾT' : 'BẢNG TỔNG HỢP KIỂM KÊ'} ${named}`, subtitle: `${x.name} (${x.code})${only ? ` — ${only.n}` : ''}`, scopeText: [scope, only && `Khoa in: ${only.n}`, said && `Lọc: ${said}`, each && x.decisionNo && `Căn cứ: ${x.decisionNo}`].filter(Boolean).join(' · '), snapshotDate: day, placeDateText: placeText, draft: x.state !== 'DONE', valueByBook: byBook, ...sum, signatures: signs,
-        ...(each ? { detail: true, conclusion: x.conclusion, appendixTitle: 'PHỤ LỤC: HỒ SƠ ĐÃ XOÁ VÀ NGOÀI PHẠM VI TRONG ĐỢT' } : {}), ...(said ? { emptyText: 'Không có tài sản nào khớp phần đang lọc' } : diff ? { emptyText: 'Không có tài sản chênh lệch' } : {}),
-        appendix: diff ? [] : mine.filter((r) => (each ? r.l.sync === 'DELETED' || r.l.sync === 'OUT' : !r.l.expected || r.l.sync !== '')).map((r) => ({ code: codeOf(r), name: nameOf(r), serial: r.x?.serial ?? '', department: r.au ?? '', checkedBy: r.by ?? '', note: r.l.sync === 'DELETED' ? 'Hồ sơ tài sản đã bị xoá trong đợt kiểm kê — không tính vào tổng' : r.l.sync === 'OUT' ? 'Hồ sơ đã ra khỏi phạm vi trong đợt kiểm kê — không tính vào tổng' : r.l.sync === 'ADDED' ? 'Bổ sung trong đợt (thêm mới sau khi chốt sổ)' : 'Thừa — ngoài sổ sách đợt này' })),
+        ...(each ? { detail: true, conclusion: x.conclusion } : {}), ...(said ? { emptyText: 'Không có tài sản nào khớp phần đang lọc' } : diff ? { emptyText: 'Không có tài sản chênh lệch' } : {}),
       };
     };
     /** Hai trang số liệu kèm bản Excel chi tiết, để lọc và tra ai kiểm, lúc nào. */
@@ -89,7 +88,7 @@ export function registerAssetPrint(app: FastifyInstance, db: Db, conf: Settings)
     };
     const file = `${diff ? 'Kiểm kê chênh lệch' : each ? 'Kiểm kê chi tiết' : 'Tổng hợp kiểm kê'} ${x.code}${pick.length ? ' theo khoa' : ''}${said ? ' phần đang lọc' : ''}`, size = (l: StocktakePrint[]) => l.reduce((n, y) => n + y.sections.reduce((k, c) => k + c.rows.length + 1, 0), 0);
     if (xlsx) {
-      const parts = picked.map((u) => ({ name: u.n, page: table(u) })), pages = pick.length ? parts : [{ name: x.scope.unitIds.length ? 'Cả đợt' : 'Toàn viện', page: table(null) }, ...parts.filter((y) => y.page.sections.length || y.page.appendix?.length)];
+      const parts = picked.map((u) => ({ name: u.n, page: table(u) })), pages = pick.length ? parts : [{ name: x.scope.unitIds.length ? 'Cả đợt' : 'Toàn viện', page: table(null) }, ...parts.filter((y) => y.page.sections.length)];
       return sendFile(reply, 'xlsx', file, await drawAside('stocktakeXlsx', size(pages.map((y) => y.page)), pages, each && !diff ? lists() : [], head));
     }
     const [one, ...more] = picked.length ? picked.map(table) : [table(null)]; return sendFile(reply, 'pdf', file, await drawAside('stocktake', size([one!, ...more]), one!, ...more));

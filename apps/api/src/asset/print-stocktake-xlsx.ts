@@ -56,13 +56,6 @@ export function addStocktake(wb: ExcelJS.Workbook, name: string, x: StocktakePri
   say('Thành tiền:', { formula: `${letter(COST)}${total}`, result: x.total.realCost }, { bold: true }).numFmt = `#,##0" đồng${x.valueByBook ? ' (tạm tính theo sổ sách — đợt chưa quét kiểm kê)' : ''}"`;
   const words = `${moneyWords(x.total.realCost)}.`; say('Bằng chữ:', words, { italic: true }, words); if (x.conclusion) say('Kết luận:', x.conclusion, {}, x.conclusion); whole.push([total, at]);
 
-  if (x.appendix?.length) {
-    const parts: [number, number, string][] = [[1, 1, 'TT'], [2, 3, 'Mã tài sản'], [4, 9, 'Tên tài sản'], [10, 11, 'Serial'], [12, 16, 'Khoa/phòng thực tế'], [17, 20, 'Người kiểm'], [21, COLS, 'Ghi chú']];
-    const add = (l: string[], bold: boolean) => { at += 1; parts.forEach(([a, b], i) => put(at, a, b, i || bold ? l[i]! : Number(l[i]), { size: 8.5, bold }, { horizontal: bold || !i ? 'center' : 'left' })); frame(at); ws.getRow(at).height = Math.max(...parts.map(([a, b], i) => lines(l[i]!, 8.5, wide(a, b)))) * 11.4 + 4; };
-    at += 1; ws.getRow(at).height = 8; whole.push([at, at + 3]); line(x.appendixTitle ?? 'PHỤ LỤC: THIẾT BỊ THỪA / NGOÀI SỔ SÁCH, BỔ SUNG, HỒ SƠ ĐÃ XOÁ VÀ NGOÀI PHẠM VI TRONG ĐỢT', { bold: true }); add(parts.map((p) => p[2]), true);
-    x.appendix.forEach((r, i) => add([String(i + 1), r.code, r.name, r.serial, r.department || 'Kho / chưa cấp phát', r.checkedBy, r.note], false));
-  }
-
   at += 1; const dated = at; put(at, 2, COLS, x.placeDateText, { italic: true, size: 10.5 }, { horizontal: 'left' }); ws.getRow(at).height = 22;
   // Khối ký: mỗi hàng tối đa sáu người, chia đều theo bề rộng trang giấy.
   const signs = x.signatures, each = signs.length <= 6 ? Math.max(1, signs.length) : Math.ceil(signs.length / Math.ceil(signs.length / 6)), all = wide(1, COLS);
