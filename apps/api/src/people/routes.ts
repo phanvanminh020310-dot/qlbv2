@@ -139,7 +139,7 @@ export function registerPeople(app: FastifyInstance, db: Db, auth: AuthService) 
       if (v.unitId === old.unitId && v.unitFrom && v.unitFrom !== oldStarted) {
         const stop = (m: string) => new AppError(400, m, { unitFrom: m });
         if (!old.unitId) throw new AppError(400, 'Chọn đơn vị để ghi ngày bắt đầu làm việc', { unitId: 'Chọn đơn vị để ghi ngày bắt đầu làm việc' });
-        if (first && !oldStarted) throw stop('Người này đã làm việc từ trước khi phần mềm ghi mốc vào làm, không sửa ngày bắt đầu ở đây được');
+        // Người cũ mốc nền 1900 (chưa ghi ngày bắt đầu thật) cũng nhập được ở đây; các chặn dưới giữ dữ liệu đã chấm không bị đổi ngược.
         if (history[1] && v.unitFrom >= history[1].fromDay) throw stop(`Ngày bắt đầu phải trước lần chuyển đơn vị đầu tiên (${dmy(history[1].fromDay)})`);
         const [marked] = await tx.select({ day: t.timeMarks.day }).from(t.timeMarks).where(and(eq(t.timeMarks.personId, id), lt(t.timeMarks.day, v.unitFrom))).limit(1);
         const [noted] = marked ? [] : await tx.select({ day: t.timeNotes.day }).from(t.timeNotes).where(and(eq(t.timeNotes.personId, id), lt(t.timeNotes.day, v.unitFrom))).limit(1);

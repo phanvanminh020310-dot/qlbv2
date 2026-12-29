@@ -81,6 +81,34 @@ describe('chuyển khoa mang theo dấu đã chấm', () => {
     expect((await editStart(work[11]!)).code).toBe(400); expect((await s.call(sa, 'GET', `/people/${id}`)).body.startedOn).toBe(start);
     expect((await editStart(truoc)).code).toBe(200); expect((await row(id, 1)).values.CONG).toBe(work.filter((d) => d >= truoc).length - 1);
   });
+  it('nhân viên cũ chưa ghi ngày bắt đầu: nhập được ngày bắt đầu, có dấu chấm trước ngày đó hoặc bảng đã nộp thì chặn và không đổi gì', async () => {
+    const start = work[10]!, editStart = async (id: number, unitFrom: string) => { const { staffCode, fullName, professionId, employeeTypeId, unitId, positionIds, phone, email, note, active, updatedAt } = (await s.call(sa, 'GET', `/people/${id}`)).body; return s.call(sa, 'PUT', `/people/${id}`, { staffCode, fullName, professionId, employeeTypeId, unitId, positionIds, phone, email, note, active, updatedAt, unitFrom }); };
+    // Mốc nền "từ đầu" như dữ liệu chuyển từ bản cũ: chưa có ngày bắt đầu thật.
+    const cu = await person('Người Cũ Chưa Ghi Ngày'); await s.db.insert(t.personUnits).values({ personId: cu, fromDay: '1900-01-01', unitId: 1 });
+    expect((await s.call(sa, 'GET', `/people/${cu}`)).body.startedOn).toBeNull(); expect((await row(cu, 1)).values.CONG).toBe(work.length);
+    expect((await editStart(cu, start)).code).toBe(200); expect((await s.call(sa, 'GET', `/people/${cu}`)).body.startedOn).toBe(start);
+    expect((await row(cu, 1)).values.CONG).toBe(work.filter((d) => d >= start).length);
+    // Mở form rồi lưu mà không nhập ngày bắt đầu thì không ghi đè mốc cũ, chấm công giữ nguyên.
+    const coDau = await person('Người Cũ Đã Chấm', { [a]: ['P'] }); await s.db.insert(t.personUnits).values({ personId: coDau, fromDay: '1900-01-01', unitId: 1 });
+    const congTruoc = (await row(coDau, 1)).values.CONG;
+    const { staffCode, fullName, professionId, employeeTypeId, unitId, positionIds, email, note, active, updatedAt } = (await s.call(sa, 'GET', `/people/${coDau}`)).body;
+    expect((await s.call(sa, 'PUT', `/people/${coDau}`, { staffCode, fullName, professionId, employeeTypeId, unitId, positionIds, phone: '0900000000', email, note, active, updatedAt })).code).toBe(200);
+    expect((await s.call(sa, 'GET', `/people/${coDau}`)).body.startedOn).toBeNull();
+    expect((await s.db.select().from(t.personUnits).where(eq(t.personUnits.personId, coDau))).map((x) => x.fromDay)).toEqual(['1900-01-01']);
+    expect((await row(coDau, 1)).values.CONG).toBe(congTruoc); expect((await row(coDau, 1)).marks).toEqual({ [a]: ['P'] });
+    // Đã có dấu chấm trước ngày bắt đầu mới thì chặn, ngày cũ giữ nguyên.
+    const r1 = await editStart(coDau, start); expect(r1.code).toBe(400); expect(r1.body.fields.unitFrom).toContain('trước ngày bắt đầu mới');
+    expect((await s.call(sa, 'GET', `/people/${coDau}`)).body.startedOn).toBeNull();
+    // Bảng tháng đã nộp thì chặn, trả lại bảng rồi mới nhập được.
+    const chuaCham = await person('Người Cũ Bảng Đã Nộp'); await s.db.insert(t.personUnits).values({ personId: chuaCham, fromDay: '1900-01-01', unitId: 1 });
+    expect((await state(1, M, 'send')).code).toBe(200); const r2 = await editStart(chuaCham, start); expect(r2.code).toBe(400); expect(r2.body.fields.unitFrom).toContain('đã nộp');
+    expect((await s.call(sa, 'GET', `/people/${chuaCham}`)).body.startedOn).toBeNull();
+    expect((await state(1, M, 'return')).code).toBe(200); expect((await editStart(chuaCham, start)).code).toBe(200);
+    // Ngày bắt đầu không được nằm sau lần chuyển đơn vị đầu tiên.
+    const daChuyen = await person('Người Cũ Đã Chuyển'); await s.db.insert(t.personUnits).values([{ personId: daChuyen, fromDay: '1900-01-01', unitId: 1 }, { personId: daChuyen, fromDay: b, unitId: 2 }]); await s.db.update(t.people).set({ unitId: 2 }).where(eq(t.people.id, daChuyen));
+    const r3 = await editStart(daChuyen, c); expect(r3.code).toBe(400); expect(r3.body.fields.unitFrom).toContain('trước lần chuyển đơn vị đầu tiên');
+    expect((await s.call(sa, 'GET', `/people/${daChuyen}`)).body.startedOn).toBeNull();
+  });
   it('xem trước chỉ dành cho người được sửa nhân sự', async () => {
     const id = await person('Lưu Ly'); expect((await s.call(noi, 'GET', `/people/${id}/move?unitId=2`)).code).toBe(403); expect((await s.call(sa, 'GET', `/people/${id}/move`)).code).toBe(400); expect((await s.call(sa, 'GET', '/people/99999/move?unitId=2')).code).toBe(404);
   });
