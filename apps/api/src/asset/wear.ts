@@ -10,6 +10,7 @@ import * as t from '../db/schema/index.ts';
 import { assertFresh, idOf, type Tx } from '../lib/db.ts';
 import { AppError, parse } from '../lib/errors.ts';
 import { assetCells } from './assets.ts';
+import { FULL_NAME } from './columns.ts';
 import { syncCounts, type AssetRow, type Reader } from './store.ts';
 
 const { assets: a, assetGroups: g, assetBooks: b, wearPolicies: wp, wearRuns: wr, wearLines: wl, units, people: p } = t;
@@ -46,11 +47,11 @@ export function registerWear(app: FastifyInstance, db: Db) {
     const [r, names, past] = await Promise.all([compute(db, q.year, q.bookId ?? null), unitNames(db), runs(db)]), by = new Map<string, { count: number; amount: number; catchUp: number }>(); const name = (id: number | null) => id ? names.get(id) ?? '' : 'Trong kho';
     for (const l of r.lines) { const k = name(l.unitId), x = by.get(k) ?? { count: 0, amount: 0, catchUp: 0 }; x.count++; x.amount += l.amount; x.catchUp += l.catchUp; by.set(k, x); }
     const has = await assetCells(db, sessionOf(req).me, r.lines.map((l) => l.assetId));
-    return { year: q.year, lines: r.lines.map(({ unitId, groupId: _g, beforeYear: _b, ...l }) => ({ ...l, unit: name(unitId), asset: has.get(l.assetId) ?? null })), total: r.total, catchUp: r.catchUp, units: [...by].map(([n, x]) => ({ name: n, ...x })).sort((x, y) => y.amount - x.amount), policy: r.policies.map((x) => x.name).join(', '), skipped: r.skipped, runs: past };
+    return { year: q.year, lines: r.lines.map(({ unitId, groupId: _g, beforeYear: _b, ...l }) => ({ ...l, name: String(has.get(l.assetId)?.name ?? l.name), unit: name(unitId), asset: has.get(l.assetId) ?? null })), total: r.total, catchUp: r.catchUp, units: [...by].map(([n, x]) => ({ name: n, ...x })).sort((x, y) => y.amount - x.amount), policy: r.policies.map((x) => x.name).join(', '), skipped: r.skipped, runs: past };
   });
   app.get('/api/wear/runs/:id', run, async (req): Promise<{ run: WearRunItem; lines: WearLine[] }> => {
     const id = idOf(req), [one] = await runs(db, id); if (!one) throw new AppError(404, 'Không tìm thấy lần chốt này'); const names = await unitNames(db);
-    const l = await db.select({ l: wl, code: a.code, name: a.name }).from(wl).innerJoin(a, eq(a.id, wl.assetId)).where(eq(wl.runId, id)).orderBy(asc(a.code)), has = await assetCells(db, sessionOf(req).me, l.map((x) => x.l.assetId));
+    const l = await db.select({ l: wl, code: a.code, name: FULL_NAME }).from(wl).innerJoin(a, eq(a.id, wl.assetId)).where(eq(wl.runId, id)).orderBy(asc(a.code)), has = await assetCells(db, sessionOf(req).me, l.map((x) => x.l.assetId));
     return { run: one, lines: l.map(({ l, code, name }) => ({ assetId: l.assetId, code, name, unit: l.unitId ? names.get(l.unitId) ?? '' : 'Trong kho', cost: l.cost, before: l.before, catchUp: l.catchUp, amount: l.amount, after: l.after, left: l.cost - l.after, rule: l.rule, rate: l.rate, note: '', asset: has.get(l.assetId) ?? null })) };
   });
   /** Chốt. Năm đã chốt vẫn chốt bổ sung được cho tài sản nhập sau. */

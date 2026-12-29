@@ -5,7 +5,7 @@ import { LINE_COLUMNS, LINE_HAS, LINE_SHOWS, attachedColumns, codeInTag, filterT
 import { assets as a, stocktakeLines as sl } from '../db/schema/index.ts';
 import { at, gridCols, gridWhere, nameIn, type GridCols } from '../lib/grid.ts';
 import { has } from '../lib/text.ts';
-import { assetColumns } from './columns.ts';
+import { FULL_NAME, assetColumns } from './columns.ts';
 import { counted, type Reader } from './store.ts';
 
 const own1 = at('stocktake_lines'), asset = (col: string) => sql.raw(`(select x.${col} from assets x where x.id = stocktake_lines.asset_id)`);
@@ -20,7 +20,7 @@ export async function lineGrid(db: Reader, me: Me, open: boolean, full: boolean)
   const own = await assetColumns(db, me), base = LINE_COLUMNS.filter((c) => open || !c.book), extra = open && full ? attachedColumns(LINE_COLUMNS, own.defs, LINE_HAS) : [], from = (k: string) => own.cols[k.slice(2)]!, name = (table: string, col: string) => nameIn(table, `assets.${col}`);
   const same = Object.fromEntries(LINE_HAS.map((k) => [k, own.cols[k]!])), book: GridCols = { bookUnit: { type: 'text', sql: sql`coalesce(${name('units', 'unit_id')}, 'Trong kho')` }, bookPlace: { type: 'text', sql: name('places', 'place_id') }, bookCondition: own.cols.condition! };
   return { defs: [...base, ...extra], specs: own.specs, gone: { ...same, ...book, ...Object.fromEntries(extra.map((c) => [c.key, from(c.key)])) },
-    cols: { ...Object.fromEntries(base.map((c) => [c.key, LINE_COLS[c.key]!])), specs: { type: 'text', sql: sql`case when ${isNotNull(a.id)} then ${own.specs} end` }, ...Object.fromEntries(extra.map((c) => [c.key, { ...from(c.key), sql: sql`case when ${isNotNull(a.id)} then ${from(c.key).sql} end` }])) } };
+    cols: { ...Object.fromEntries(base.map((c) => [c.key, LINE_COLS[c.key]!])), name: { type: 'text', sql: sql`case when ${isNotNull(a.id)} then ${FULL_NAME} else 'Chưa có hồ sơ' end` }, specs: { type: 'text', sql: sql`case when ${isNotNull(a.id)} then ${own.specs} end` }, ...Object.fromEntries(extra.map((c) => [c.key, { ...from(c.key), sql: sql`case when ${isNotNull(a.id)} then ${from(c.key).sql} end` }])) } };
 }
 /** Câu hỏi phải có sẵn bảng `assets` ghép theo dòng. */
 export function lineFilter(q: Pick<LineQuery, 'q' | 'show' | 'unitId' | 'placeId' | 'filter'>, cols: GridCols, skip = ''): SQL | undefined {

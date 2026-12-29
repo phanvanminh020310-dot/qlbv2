@@ -18,6 +18,7 @@ import { gridReport, headOf, tableXlsx } from '../print/table.ts';
 import type { Settings } from '../settings/service.ts';
 import { assetCells } from './assets.ts';
 import { lineFilter, lineGrid, lineSaid, lineUnit } from './lines.ts';
+import { FULL_NAME } from './columns.ts';
 import { bookOf, counted, nextNo, scopeWhere, seesMoney, syncCounts, type LineRow, type Reader } from './store.ts';
 import { insertVoucher } from './vouchers.ts';
 
@@ -94,7 +95,7 @@ export function registerStocktakes(app: FastifyInstance, db: Db, conf: Settings)
     return { message: `Đã chốt sổ ${total.toLocaleString('vi-VN')} tài sản. Có thể bắt đầu quét.` };
   });
 
-  const lineList = (r: Reader, specs: SQL<string>) => r.select({ l: sl, x: { code: a.code, name: a.name, serial: a.serial, hostname: a.hostname, specs }, bu: bu.name, bp: bp.name, au: au.name, ap: ap.name, by: who.fullName, voucher: v.code }).from(sl).leftJoin(a, eq(a.id, sl.assetId)).leftJoin(bu, eq(bu.id, sl.bookUnitId)).leftJoin(bp, eq(bp.id, sl.bookPlaceId)).leftJoin(au, eq(au.id, sl.unitId)).leftJoin(ap, eq(ap.id, sl.placeId)).leftJoin(who, eq(who.id, sl.by)).leftJoin(v, eq(v.id, sl.voucherId));
+  const lineList = (r: Reader, specs: SQL<string>) => r.select({ l: sl, x: { code: a.code, name: FULL_NAME, serial: a.serial, hostname: a.hostname, specs }, bu: bu.name, bp: bp.name, au: au.name, ap: ap.name, by: who.fullName, voucher: v.code }).from(sl).leftJoin(a, eq(a.id, sl.assetId)).leftJoin(bu, eq(bu.id, sl.bookUnitId)).leftJoin(bp, eq(bp.id, sl.bookPlaceId)).leftJoin(au, eq(au.id, sl.unitId)).leftJoin(ap, eq(ap.id, sl.placeId)).leftJoin(who, eq(who.id, sl.by)).leftJoin(v, eq(v.id, sl.voucherId));
   const lineItem = ({ l, x, ...r }: Awaited<ReturnType<typeof lineList>>[number], open: boolean): CountLine => ({ id: l.id, assetId: l.assetId, code: l.assetId ? x?.code ?? l.code : l.code, name: x?.name ?? 'Chưa có hồ sơ', serial: x?.serial ?? '', hostname: x?.hostname ?? '', specs: x?.specs ?? '', expected: l.expected, bookUnitId: open ? l.bookUnitId : null, bookUnit: open ? r.bu ?? (l.expected ? 'Trong kho' : '') : '', bookPlaceId: open ? l.bookPlaceId : null, bookPlace: open ? r.bp ?? '' : '', bookCondition: open ? l.bookCondition : '',
     state: l.state, unitId: l.unitId, unit: l.state === 'SEEN' ? r.au ?? 'Trong kho' : '', placeId: l.placeId, place: r.ap ?? '', condition: l.condition, result: open || l.state === 'SEEN' ? l.result : '', by: r.by ?? '', at: l.at?.toISOString() ?? null, note: l.note, settle: l.settle, voucherId: l.voucherId, voucher: r.voucher ?? '', sync: l.sync, asset: null });
   /** Xem trọn hồ sơ ngay trong đợt: người có quyền xem tài sản, và các dòng họ thấy đều nằm trong phạm vi quyền đó. */

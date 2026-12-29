@@ -49,7 +49,7 @@ describe('giá trị để chọn', () => {
     const f: GridFilter = { status: { in: ['USED'] }, unit: { in: ['Khoa Nội'] } }, v = await values('status', { filter: f }), want = new Map<string, number>(); for (const r of all.filter((i) => i.unit === 'Khoa Nội')) want.set(String(r.status), (want.get(String(r.status)) ?? 0) + 1);
     expect(new Map(v.items.map((i) => [i.value, i.count]))).toEqual(want);
   });
-  it('tìm không cần gõ dấu', async () => expect((await values('name', { find: 'may' })).items.map((i) => i.value).sort()).toEqual(['MÁY QUÉT_1', 'Máy tính để bàn', 'máy in Canon'].sort()));
+  it('tìm không cần gõ dấu', async () => expect((await values('name', { find: 'may' })).items.map((i) => i.value).sort()).toEqual([...new Set(all.map((i) => String(i.name)).filter((n) => /^máy /i.test(n)))].sort()));
   it.each(['name', 'specs', 'status', 'gotOn', 'countedAt', 'madeYear', 'x.ram', 'x.lease'])('%s: trình duyệt tự đếm ra giống máy chủ', async (key) => { const d = defs.find((c) => c.key === key)!, flat = (l: { value: string; count: number }[]) => l.map((i) => `${i.value}=${i.count}`).sort(); expect(flat((await values(key)).items)).toEqual(flat(columnValues(all, d))); });
   it('ngày gom theo tháng, số bỏ số 0 thừa', async () => { expect((await values('gotOn')).items.every((i) => i.value === '' || /^\d{4}-\d\d$/.test(i.value))).toBe(true); expect((await values('cost')).items.map((i) => i.value)).toContain('1500000.5'); });
 });
@@ -61,7 +61,7 @@ describe('chặn', () => {
 it('Excel ra đúng các cột đang xem, đúng thứ tự, đúng phần đã lọc', async () => {
   const r = await x.app.inject({ method: 'GET', url: `/api${url('/assets/export', { cols: 'code,x.ram,cost,status', filter: { name: { op: 'has', a: 'canon' } } })}`, cookies: boss }); expect(r.statusCode).toBe(200);
   const wb = new ExcelJS.Workbook(); await wb.xlsx.load(r.rawPayload as never); const rows: string[][] = []; wb.worksheets[0]!.eachRow((w) => { rows.push((w.values as unknown[]).slice(1).map((v) => String(v ?? ''))); }); const top = rows.findIndex((w) => w[0] === 'Mã');
-  expect(rows[top]).toEqual(['Mã', 'RAM', 'Nguyên giá', 'Trạng thái']); expect(rows.length - top - 2).toBe(all.filter((i) => i.name === 'máy in Canon').length); expect(rows.at(-1)![0]).toBe('Cộng');
+  expect(rows[top]).toEqual(['Mã', 'RAM', 'Nguyên giá', 'Trạng thái']); expect(rows.length - top - 2).toBe(all.filter((i) => String(i.name).startsWith('máy in Canon')).length); expect(rows.at(-1)![0]).toBe('Cộng');
 });
 describe('cách bày bảng', () => {
   it('mỗi người một kiểu, về mặc định được, người có quyền đặt kiểu chung', async () => {

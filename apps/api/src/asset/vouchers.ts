@@ -15,6 +15,7 @@ import { holdersOf, notify } from '../lib/notices.ts';
 import { can, canIn, within } from '../lib/reach.ts';
 import { has } from '../lib/text.ts';
 import type { Settings } from '../settings/service.ts';
+import { FULL_NAME } from './columns.ts';
 import { checkPlace, checkUnit, nextNo, notFuture, seesMoney, syncCounts, type AssetRow, type Reader } from './store.ts';
 
 const { assets: a, assetBooks: b, assetDues: d, places: pl, units, people: p, suppliers: s, vouchers: v, voucherLines: vl, wearLines: wl, wearRuns: wr } = t;
@@ -59,7 +60,7 @@ async function tellApprovers(tx: Tx, me: Me, x: Voucher) {
   await notify(tx, ids, { area: 'asset', title: `${VOUCHERS[x.kind].label} ${x.code} chờ duyệt`, body: `${me.fullName} lập. ${x.reason}`, link: link(x.id) }, me.id);
 }
 
-const has1 = at('vouchers'), FIRST = sql<string>`coalesce((select y.code || ' ' || y.name from voucher_lines x join assets y on y.id = x.asset_id where x.voucher_id = vouchers.id order by x.position limit 1), '')`, COUNT = sql<number>`(select count(*) from voucher_lines x where x.voucher_id = vouchers.id)`, AMOUNT = sql<number>`(select coalesce(sum(x.amount), 0) from voucher_lines x where x.voucher_id = vouchers.id)`;
+const has1 = at('vouchers'), FIRST = sql<string>`coalesce((select assets.code || ' ' || ${FULL_NAME} from voucher_lines x join assets on assets.id = x.asset_id where x.voucher_id = vouchers.id order by x.position limit 1), '')`, COUNT = sql<number>`(select count(*) from voucher_lines x where x.voucher_id = vouchers.id)`, AMOUNT = sql<number>`(select coalesce(sum(x.amount), 0) from voucher_lines x where x.voucher_id = vouchers.id)`;
 const COLS = gridCols(VOUCHER_COLUMNS, { code: has1('code'), day: has1('day'), kind: has1('kind'), first: FIRST, count: COUNT, toUnit: nameIn('units', 'vouchers.to_unit_id'), toPlace: nameIn('places', 'vouchers.to_place_id'), toHolder: nameIn('people', 'vouchers.to_holder_id', 'full_name'), reason: has1('reason'), supplier: nameIn('suppliers', 'vouchers.supplier_id'), decisionNo: has1('decision_no'), amount: sql`nullif(${AMOUNT}, 0)`, book: nameIn('asset_books', 'vouchers.book_id'), createdBy: nameIn('people', 'vouchers.created_by', 'full_name'), state: has1('state'), decidedBy: nameIn('people', 'vouchers.decided_by', 'full_name'), decidedAt: has1('decided_at') }), { amount: _amount, ...NO_MONEY } = COLS;
 
 export function registerVouchers(app: FastifyInstance, db: Db, conf: Settings) {
@@ -80,10 +81,10 @@ export function registerVouchers(app: FastifyInstance, db: Db, conf: Settings) {
   app.get('/api/vouchers/values', view, async (req): Promise<GridValues> => { const y = parse(ValuesQuery, req.query), q = parse(VoucherQuery, req.query), { me } = sessionOf(req); return gridValues(colsOf(me), y.col, y.find, (sel) => db.select(sel).from(v), listWhere(me, q, y.col)); });
   app.get('/api/vouchers/:id', view, async (req): Promise<VoucherDetail> => {
     const id = idOf(req), { me } = sessionOf(req), self = await conf.get<boolean>('asset.selfApprove'), [r] = await list(db).where(and(eq(v.id, id), seen(me))); if (!r) throw new AppError(404, 'Không tìm thấy chứng từ này'); const money = seesMoney(me), x = r.v;
-    const lines = await db.select({ l: vl, x: a, unit: units.name, place: pl.name }).from(vl).innerJoin(a, eq(a.id, vl.assetId)).leftJoin(units, sql`${units.id} = ${fromUnit}`).leftJoin(pl, eq(pl.id, sql`coalesce((${vl.before}->>'placeId')::int, case when ${vl.before} ? 'placeId' then null else ${a.placeId} end)`)).where(eq(vl.voucherId, id)).orderBy(asc(vl.position));
+    const lines = await db.select({ l: vl, x: a, name: FULL_NAME, unit: units.name, place: pl.name }).from(vl).innerJoin(a, eq(a.id, vl.assetId)).leftJoin(units, sql`${units.id} = ${fromUnit}`).leftJoin(pl, eq(pl.id, sql`coalesce((${vl.before}->>'placeId')::int, case when ${vl.before} ? 'placeId' then null else ${a.placeId} end)`)).where(eq(vl.voucherId, id)).orderBy(asc(vl.position));
     const whole = (perm: 'asset.edit' | 'asset.approve') => can(me, perm) && lines.every((l) => canIn(me, perm, l.x.unitId)), mine = whole('asset.edit'), judge = whole('asset.approve'), own = x.createdBy === me.id && !me.isSuperAdmin && !self, open = x.state === 'DRAFT' || x.state === 'REJECTED';
     return { ...item(r, money), bookId: x.bookId, book: r.book, toUnitId: x.toUnitId, toPlaceId: x.toPlaceId, toHolderId: x.toHolderId, supplierId: x.supplierId, toPlace: r.place ?? '', toHolder: r.holder ?? '', supplier: r.supplier ?? '', decisionNo: x.decisionNo, note: x.note, createdAt: x.createdAt.toISOString(), sentAt: x.sentAt?.toISOString() ?? null, decidedAt: x.decidedAt?.toISOString() ?? null, decision: x.decision, updatedAt: x.updatedAt.toISOString(), stocktakeId: x.stocktakeId,
-      lines: lines.map(({ l, x: y, unit, place }) => ({ assetId: y.id, code: y.code, name: y.name, serial: y.serial, fromUnit: unit ?? 'Trong kho', fromPlace: place ?? '', status: y.status, amount: money ? l.amount : 0, condition: l.condition, note: l.note })),
+      lines: lines.map(({ l, x: y, name, unit, place }) => ({ assetId: y.id, code: y.code, name, serial: y.serial, fromUnit: unit ?? 'Trong kho', fromPlace: place ?? '', status: y.status, amount: money ? l.amount : 0, condition: l.condition, note: l.note })),
       can: { edit: mine && open, send: mine && open, decide: judge && x.state === 'SENT' && !own, undo: judge && x.state === 'DONE', remove: mine && open }, blocked: judge && x.state === 'SENT' && own ? 'Bạn là người lập nên cần người khác duyệt' : '' };
   });
 

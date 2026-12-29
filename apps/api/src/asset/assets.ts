@@ -14,7 +14,7 @@ import { AppError, parse } from '../lib/errors.ts';
 import { gridOrder, gridValues, gridWhere } from '../lib/grid.ts';
 import { can, canIn, within } from '../lib/reach.ts';
 import { has } from '../lib/text.ts';
-import { assetColumns } from './columns.ts';
+import { FULL_NAME, assetColumns } from './columns.ts';
 import { bookById, checkPlace, checkUnit, mustIn, nextCodes, notFuture, seesMoney, syncCounts, treeOf, under, type AssetRow, type Reader } from './store.ts';
 import { loadWear, wearAsset, wearDate } from './wear.ts';
 
@@ -27,7 +27,7 @@ export async function assetWhere(db: Reader, me: Me, q: AssetQuery, skip = ''): 
   const show = q.status ? undefined : q.show === 'GONE' ? inArray(a.status, [...GONE]) : inArray(a.status, TRACKED);
   return and(byCols, isNull(a.deletedAt), within(me.access['asset.view'], a.unitId, { col: a.holderId, id: me.id }), show, q.status ? eq(a.status, q.status) : undefined, q.condition ? eq(a.condition, q.condition) : undefined, q.bookId ? eq(a.bookId, q.bookId) : undefined, groups ? inArray(a.groupId, groups) : undefined,
     q.unitId === undefined ? undefined : q.unitId ? eq(a.unitId, q.unitId) : isNull(a.unitId), q.placeId ? eq(a.placeId, q.placeId) : undefined, q.modelId ? eq(a.modelId, q.modelId) : undefined,
-    q.show === 'FLAW' ? or(eq(a.cost, 0), and(eq(a.status, 'USED'), isNull(a.unitId)), sql`(${a.usedOn} is null and ${a.status} = 'USED')`, sql`exists (select 1 from places x where x.id = ${a.placeId} and x.unit_id <> ${a.unitId})`) : undefined, text ? or(has(a.search, text), has(sql`fold_vi(assets.specs)` as never, text), sql`exists (select 1 from people x where x.id = ${a.holderId} and ${has(sql`x.search` as never, text)})`) : undefined);
+    q.show === 'FLAW' ? or(eq(a.cost, 0), and(eq(a.status, 'USED'), isNull(a.unitId)), sql`(${a.usedOn} is null and ${a.status} = 'USED')`, sql`exists (select 1 from places x where x.id = ${a.placeId} and x.unit_id <> ${a.unitId})`) : undefined, text ? or(has(a.search, text), has(sql`fold_vi(assets.specs)` as never, text), has(sql`fold_vi(${FULL_NAME})` as never, text), sql`exists (select 1 from people x where x.id = ${a.holderId} and ${has(sql`x.search` as never, text)})`) : undefined);
 }
 /** Thứ tự sẵn có là theo khoa rồi vị trí; người dùng chọn cột nào thì theo cột đó trước. */
 export async function assetOrder(db: Reader, me: Me, order?: string): Promise<SQL[]> { const normal = [sql`${units.sortOrder} nulls last`, asc(units.name), asc(pl.name), asc(g.sortOrder), asc(a.code)]; return order ? gridOrder((await assetColumns(db, me)).cols, order, normal) : normal; }
@@ -72,9 +72,9 @@ export async function updateAsset(tx: Tx, req: FastifyRequest, id: number, x: As
 }
 
 /** Đủ thông tin hiện ra của tài sản, dùng cho danh sách và Excel. */
-export const assetRows = (db: Reader, specs: SQL<string>) => db.select({ x: a, specs, book: b.name, group: g.name, model: m.name, unit: units.name, place: pl.name, holder: p.fullName, fund: c.name, supplier: s.name, left, dueOn: soonest }).from(a).innerJoin(b, eq(b.id, a.bookId)).innerJoin(g, eq(g.id, a.groupId)).leftJoin(m, eq(m.id, a.modelId)).leftJoin(units, eq(units.id, a.unitId)).leftJoin(pl, eq(pl.id, a.placeId)).leftJoin(p, eq(p.id, a.holderId)).leftJoin(c, eq(c.id, a.fundId)).leftJoin(s, eq(s.id, a.supplierId));
+export const assetRows = (db: Reader, specs: SQL<string>) => db.select({ x: a, name: FULL_NAME, specs, book: b.name, group: g.name, model: m.name, unit: units.name, place: pl.name, holder: p.fullName, fund: c.name, supplier: s.name, left, dueOn: soonest }).from(a).innerJoin(b, eq(b.id, a.bookId)).innerJoin(g, eq(g.id, a.groupId)).leftJoin(m, eq(m.id, a.modelId)).leftJoin(units, eq(units.id, a.unitId)).leftJoin(pl, eq(pl.id, a.placeId)).leftJoin(p, eq(p.id, a.holderId)).leftJoin(c, eq(c.id, a.fundId)).leftJoin(s, eq(s.id, a.supplierId));
 type Row = Awaited<ReturnType<typeof assetRows>>[number];
-export const toItem = (r: Row, money: boolean): AssetItem => ({ id: r.x.id, code: r.x.code, name: r.x.name, hostname: r.x.hostname, serial: r.x.serial, model: r.model ?? r.x.modelName, group: r.group, bookId: r.x.bookId, unitId: r.x.unitId, unit: r.unit ?? (r.x.status === 'STORED' ? 'Trong kho' : 'Chưa giao'), place: r.place ?? '', holder: r.holder ?? '', status: r.x.status, condition: r.x.condition, usedOn: r.x.usedOn, cost: money ? r.x.cost : null, left: money ? r.left : null, worn: money ? r.x.worn : null, dueOn: r.dueOn,
+export const toItem = (r: Row, money: boolean): AssetItem => ({ id: r.x.id, code: r.x.code, name: r.name, hostname: r.x.hostname, serial: r.x.serial, model: r.model ?? r.x.modelName, group: r.group, bookId: r.x.bookId, unitId: r.x.unitId, unit: r.unit ?? (r.x.status === 'STORED' ? 'Trong kho' : 'Chưa giao'), place: r.place ?? '', holder: r.holder ?? '', status: r.x.status, condition: r.x.condition, usedOn: r.x.usedOn, cost: money ? r.x.cost : null, left: money ? r.left : null, worn: money ? r.x.worn : null, dueOn: r.dueOn,
   specs: r.specs, book: r.book, unitName: r.x.unitName, quantity: r.x.quantity, grade: r.x.grade, rate: r.x.rate, lifeMonths: r.x.lifeMonths, wornYear: r.x.wornYear || null, maker: r.x.maker, madeIn: r.x.madeIn, madeYear: r.x.madeYear, gotOn: r.x.gotOn, fund: r.fund ?? '', supplier: r.supplier ?? '', papers: r.x.papers, countedAt: r.x.countedAt?.toISOString() ?? null, note: r.x.note, createdAt: r.x.createdAt.toISOString(), updatedAt: r.x.updatedAt.toISOString(), extra: Object.fromEntries(Object.entries(r.x.extra).map(([k, v]) => [k, String(v ?? '')])) });
 
 /** Hồ sơ gắn kèm các dòng của bảng khác. Bỏ ô trống cho gọn; người không được xem tiền thì không có các ô tiền. */
@@ -114,16 +114,16 @@ export function registerAssets(app: FastifyInstance, db: Db) {
   });
   app.get('/api/assets/dues', view, async (req): Promise<DueItem[]> => {
     const q = parse(DueQuery, req.query), { me } = sessionOf(req), now = today();
-    const l = await db.select({ x: a, d, unit: units.name, place: pl.name }).from(d).innerJoin(a, eq(a.id, d.assetId)).leftJoin(units, eq(units.id, a.unitId)).leftJoin(pl, eq(pl.id, a.placeId))
+    const l = await db.select({ x: a, name: FULL_NAME, d, unit: units.name, place: pl.name }).from(d).innerJoin(a, eq(a.id, d.assetId)).leftJoin(units, eq(units.id, a.unitId)).leftJoin(pl, eq(pl.id, a.placeId))
       .where(and(isNotNull(d.dueOn), lte(d.dueOn, addDays(now, q.days)), q.kind ? eq(d.kind, q.kind) : undefined, q.unitId ? eq(a.unitId, q.unitId) : undefined, isNull(a.deletedAt), inArray(a.status, TRACKED), within(me.access['asset.view'], a.unitId, { col: a.holderId, id: me.id }))).orderBy(asc(d.dueOn), asc(a.code)).limit(1000);
-    const has = await assetCells(db, me, l.map((r) => r.x.id)); return l.map((r) => ({ asset: has.get(r.x.id) ?? null, assetId: r.x.id, code: r.x.code, name: r.x.name, bookId: r.x.bookId, unitId: r.x.unitId, unit: r.unit ?? '', place: r.place ?? '', kind: r.d.kind, dueOn: r.d.dueOn!, lastOn: r.d.lastOn, everyMonths: r.d.everyMonths, daysLeft: r.d.dueOn! >= now ? daysBetween(now, r.d.dueOn!).length - 1 : 1 - daysBetween(r.d.dueOn!, now).length }));
+    const has = await assetCells(db, me, l.map((r) => r.x.id)); return l.map((r) => ({ asset: has.get(r.x.id) ?? null, assetId: r.x.id, code: r.x.code, name: r.name, bookId: r.x.bookId, unitId: r.x.unitId, unit: r.unit ?? '', place: r.place ?? '', kind: r.d.kind, dueOn: r.d.dueOn!, lastOn: r.d.lastOn, everyMonths: r.d.everyMonths, daysLeft: r.d.dueOn! >= now ? daysBetween(now, r.d.dueOn!).length - 1 : 1 - daysBetween(r.d.dueOn!, now).length }));
   });
 
   app.get('/api/assets/:id', view, async (req): Promise<AssetDetail> => {
     const id = idOf(req), { me } = sessionOf(req), [r] = await assetRows(db, sql<string>`assets.specs`).where(and(eq(a.id, id), isNull(a.deletedAt))); if (!r) throw new AppError(404, 'Không tìm thấy tài sản này'); const x = r.x; mustIn(me, 'asset.view', x); const money = seesMoney(me);
     const [[book], [fund], [supplier], dues, vs, wear, kin, takes, w] = await Promise.all([db.select().from(b).where(eq(b.id, x.bookId)), db.select({ n: c.name }).from(c).where(eq(c.id, x.fundId ?? 0)), db.select({ n: s.name }).from(s).where(eq(s.id, x.supplierId ?? 0)), db.select().from(d).where(eq(d.assetId, id)),
       db.select({ v, l: vl }).from(vl).innerJoin(v, eq(v.id, vl.voucherId)).where(eq(vl.assetId, id)).orderBy(desc(v.day), desc(v.id)).limit(60), db.select({ year: wr.year, amount: wl.amount, catchUp: wl.catchUp, after: wl.after }).from(wl).innerJoin(wr, and(eq(wr.id, wl.runId), eq(wr.state, 'DONE'))).where(eq(wl.assetId, id)).orderBy(desc(wr.year)),
-      x.hostname ? db.select({ id: a.id, code: a.code, name: a.name }).from(a).where(and(isNull(a.deletedAt), ne(a.id, id), sql`lower(${a.hostname}) = lower(${x.hostname})`, x.unitId ? eq(a.unitId, x.unitId) : isNull(a.unitId))).orderBy(asc(a.code)).limit(12) : [],
+      x.hostname ? db.select({ id: a.id, code: a.code, name: FULL_NAME }).from(a).where(and(isNull(a.deletedAt), ne(a.id, id), sql`lower(${a.hostname}) = lower(${x.hostname})`, x.unitId ? eq(a.unitId, x.unitId) : isNull(a.unitId))).orderBy(asc(a.code)).limit(12) : [],
       db.select({ name: st.name }).from(sl).innerJoin(st, and(eq(st.id, sl.stocktakeId), eq(st.state, 'COUNTING'))).where(and(eq(sl.assetId, id), sql`${sl.sync} not in ('OUT', 'DELETED')`)).limit(1), money ? loadWear(db) : null]);
     const start = wearDate(x), thisYear = Number(today().slice(0, 4)), tracked = TRACKED.includes(x.status), use = w && start && x.cost > 0 && tracked && w.nature.get(x.groupId) !== 'TOOL' ? wearAsset(x, start, w) : null, rule = use ? w!.book.terms(use, thisYear) : null, small = use ? w!.book.belowThreshold(use, thisYear) : false, mine = canIn(me, 'asset.edit', x.unitId);
     return {
