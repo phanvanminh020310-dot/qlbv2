@@ -53,7 +53,7 @@ describe('giao và xử lý', () => {
     expect((await list(doc2)).items.map((i: { code: string }) => i.code)).toEqual(['C3']); expect((await x.call(doc2, 'GET', `/claims/${a}`)).code).toBe(404); expect((await x.call(other, 'GET', '/claims')).code).toBe(403);
   });
   it('lượt chưa giao thì không chuyển sang đang sửa', async () => { const [d2] = await x.db.select().from(t.claims).where(eq(t.claims.code, 'D2')); expect((await move(desk, 'CONFIRM', [d2!.id])).code).toBe(409); });
-  it('không giao cho người chưa có quyền sửa lỗi', async () => { const [p] = await x.db.insert(t.people).values({ fullName: 'Không Quyền' }).returning(); const r = await x.call(desk, 'POST', '/claims/assign', { ids: [a], personId: p!.id }); expect([r.code, r.body.fields.personId]).toEqual([400, 'Chưa có quyền']); });
+  it('không giao cho người đã nghỉ việc', async () => { const [p] = await x.db.insert(t.people).values({ fullName: 'Đã Nghỉ', active: false }).returning(); const r = await x.call(desk, 'POST', '/claims/assign', { ids: [a], personId: p!.id }); expect([r.code, r.body.fields.personId]).toEqual([400, 'Chọn người khác']); });
   it('bác sĩ sửa xong ngay được, không tự đối chiếu hay trả lại', async () => {
     expect((await move(doc2, 'FIX', [a])).code).toBe(404); expect((await move(doc1, 'FIX', [a])).code).toBe(200); expect((await move(doc1, 'CLOSE', [a])).code).toBe(409); expect((await move(doc1, 'BACK', [a], 'nhầm')).code).toBe(409);
     const d = (await x.call(desk, 'GET', `/claims/${a}`)).body; expect([d.state, d.steps.map((s: { label: string }) => s.label)]).toEqual(['FIXED', ['Giao', 'Nhận sửa', 'Sửa xong']]); expect(d.names.I10).toBe('Tăng huyết áp vô căn'); expect((await x.call(desk, 'GET', '/notices')).body.items[0].title).toBe('Nguyễn Văn An đã sửa xong 1 lượt BHYT');
@@ -76,6 +76,44 @@ describe('giao và xử lý', () => {
     expect((await list(desk, 'state=ALL&q=t7')).items.map((i: { code: string }) => i.code)).toEqual(['B2']); const r = await x.app.inject({ url: '/api/claims/export?state=ALL', cookies: desk }); expect(r.statusCode).toBe(200); const wb = new ExcelJS.Workbook(); await wb.xlsx.load(r.rawPayload as unknown as ArrayBuffer); expect(wb.worksheets[0]!.rowCount).toBeGreaterThan(8);
   });
   it('nhật ký đọc được', async () => { const r = (await x.call(boss, 'GET', '/activities?area=claim')).body; expect(r.items.length).toBeGreaterThan(5); });
+});
+
+describe('giao cho mọi nhân viên đang làm việc', () => {
+  it('danh sách gồm cả người chưa có quyền, trừ người nghỉ việc và hồ sơ đã xoá', async () => {
+    await x.db.insert(t.people).values([{ fullName: 'Vũ Chưa Quyền', unitId: 2 }, { fullName: 'Đã Xoá', deletedAt: new Date() }]);
+    const names = (await x.call(desk, 'GET', '/claims/people')).body.map((p: { name: string }) => p.name);
+    expect(names).toContain('Vũ Chưa Quyền'); expect(names).toContain('Bùi Hữu Nam'); expect(names).not.toContain('Đã Nghỉ'); expect(names).not.toContain('Đã Xoá');
+  });
+  it('giao cho người chưa có quyền thì tự cấp duy nhất sửa việc của mình, ghi nhật ký, không thấy việc người khác', async () => {
+    const [p] = await x.db.insert(t.people).values({ fullName: 'Phạm Mới Nhận', unitId: 2 }).returning(), [q] = await x.db.insert(t.people).values({ fullName: 'Chưa Được Giao', unitId: 2 }).returning();
+    await x.db.insert(t.accounts).values({ personId: p!.id, username: 'moinhan', passwordHash });
+    const [batch] = await x.db.insert(t.claimBatches).values({ name: 'Đợt giao mới' }).returning();
+    const rows = await x.db.insert(t.claims).values([{ batchId: batch!.id, code: 'M1' }, { batchId: batch!.id, code: 'M2' }, { batchId: batch!.id, code: 'M3', assigneeId: 31 }]).returning();
+    const me = (await x.login('moinhan')).cookie;
+    expect((await x.call(me, 'GET', '/claims')).code).toBe(403);
+    const r = await x.call(desk, 'POST', '/claims/assign', { ids: [rows[0]!.id], personId: p!.id }); expect(r.code, JSON.stringify(r.body)).toBe(200);
+    const grants = await x.db.select().from(t.grants).where(eq(t.grants.personId, p!.id));
+    expect(grants.map((g) => [g.permission, g.scope, g.unitIds, g.expiresAt, g.grantedBy])).toEqual([['claim.fix', 'SELF', [], null, 30]]);
+    expect(await x.db.select().from(t.grants).where(eq(t.grants.personId, q!.id))).toEqual([]);
+    const access = (await x.call(me, 'GET', '/auth/me')).body.access; expect(Object.keys(access)).toEqual(['claim.fix']); expect(access['claim.fix']).toEqual([]);
+    expect((await list(me, 'state=ALL')).items.map((i: { code: string }) => i.code)).toEqual(['M1']);
+    expect((await x.call(me, 'GET', `/claims/${rows[2]!.id}`)).code).toBe(404);
+    expect((await x.call(me, 'POST', '/claims/assign', { ids: [rows[1]!.id], personId: p!.id })).code).toBe(403);
+    const log = (await x.call(boss, 'GET', '/activities?area=account')).body.items;
+    expect(log.some((i: { summary: string }) => i.summary.includes('Tự cấp') && i.summary.includes('Phạm Mới Nhận'))).toBe(true);
+    // Giao lần nữa không cấp trùng, không ghi nhật ký cấp quyền lần hai.
+    expect((await x.call(desk, 'POST', '/claims/assign', { ids: [rows[1]!.id], personId: p!.id })).code).toBe(200);
+    expect((await x.db.select().from(t.grants).where(eq(t.grants.personId, p!.id))).length).toBe(1);
+    expect((await x.call(boss, 'GET', '/activities?area=account')).body.items.filter((i: { summary: string }) => i.summary.includes('Tự cấp') && i.summary.includes('Phạm Mới Nhận')).length).toBe(1);
+  });
+  it('quyền sửa lỗi đã hết hạn thì giao việc cấp lại phạm vi việc của mình', async () => {
+    const [p] = await x.db.insert(t.people).values({ fullName: 'Hết Hạn Quyền', unitId: 1 }).returning();
+    await x.db.insert(t.grants).values({ personId: p!.id, permission: 'claim.fix', scope: 'ALL', expiresAt: new Date(Date.now() - 86_400_000) });
+    const [batch] = await x.db.insert(t.claimBatches).values({ name: 'Đợt hết hạn' }).returning(), [row] = await x.db.insert(t.claims).values({ batchId: batch!.id, code: 'H1' }).returning();
+    expect((await x.call(desk, 'POST', '/claims/assign', { ids: [row!.id], personId: p!.id })).code).toBe(200);
+    const grants = await x.db.select().from(t.grants).where(eq(t.grants.personId, p!.id));
+    expect(grants.map((g) => [g.permission, g.scope, g.expiresAt])).toEqual([['claim.fix', 'SELF', null]]);
+  });
 });
 
 describe('mã bệnh', () => {

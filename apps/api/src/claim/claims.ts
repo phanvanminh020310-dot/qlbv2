@@ -58,10 +58,9 @@ export function registerClaims(app: FastifyInstance, db: Db, conf: Settings) {
     return sendFile(reply, 'xlsx', `Lỗi BHYT ${dmy(today()).replaceAll('/', '-')}`, await tableXlsx({ title: 'Lỗi giám định BHYT', note: `${vn(new Set(rows.map((r) => r.c.id)).size)} lượt khám, ${vn(rows.length)} dòng lỗi`, total: {}, columns: [text('code', 'Mã lượt khám', 18), text('batch', 'Đợt', 24), text('state', 'Trạng thái', 15), text('assignee', 'Người sửa', 22), text('error', 'Loại lỗi', 26), text('drugCode', 'Mã thuốc', 11), text('substance', 'Hoạt chất', 28), text('drugName', 'Tên thuốc', 28), text('dxHave', 'Mã bệnh đang ghi', 20), text('dxRule', 'Mã bệnh theo quy định', 40), text('detail', 'Mô tả', 30), text('keep', 'Ý kiến không phải lỗi', 28), text('note', 'Ghi chú', 28)],
       rows: rows.map(({ c: x, batch, assignee, i }) => ({ code: x.code, batch, state: CLAIM_STATES[x.state], assignee, error: i.error, drugCode: i.drugCode, substance: i.substance, drugName: i.drugName, dxHave: i.dxHave, dxRule: i.dxRule, detail: i.detail, keep: i.reason, note: x.note })) }, headOf(await conf.all())));
   });
-  /** Bác sĩ hay sửa lỗi đứng trước để chọn nhanh, kèm số lượt đang giữ. */
+  /** Mọi nhân viên đang làm việc để giao, kèm số lượt đang giữ. Chưa có quyền sửa lỗi thì lúc giao mới tự cấp. */
   app.get('/api/claims/people', run, async () => {
-    const [fix, busy] = await Promise.all([fixers(db, ['claim.fix']), db.select({ id: c.assigneeId, n: count() }).from(c).where(inArray(c.state, ['OPEN', 'CONFIRMED'])).groupBy(c.assigneeId)]), ids = [...fix], held = new Map(busy.map((x) => [x.id, x.n]));
-    if (!ids.length) return []; const rows = await db.select({ id: p.id, name: p.fullName, unit: sql<string>`coalesce((select u.name from units u where u.id = people.unit_id), '')` }).from(p).where(and(inArray(p.id, ids), eq(p.active, true), isNull(p.deletedAt))).orderBy(asc(p.fullName), asc(p.id));
+    const [rows, busy] = await Promise.all([db.select({ id: p.id, name: p.fullName, unit: sql<string>`coalesce((select u.name from units u where u.id = people.unit_id), '')` }).from(p).where(and(eq(p.active, true), isNull(p.deletedAt))).orderBy(asc(p.fullName), asc(p.id)), db.select({ id: c.assigneeId, n: count() }).from(c).where(inArray(c.state, ['OPEN', 'CONFIRMED'])).groupBy(c.assigneeId)]), held = new Map(busy.map((x) => [x.id, x.n]));
     return rows.map((x) => ({ ...x, held: held.get(x.id) ?? 0 }));
   });
 
@@ -87,11 +86,20 @@ export function registerClaims(app: FastifyInstance, db: Db, conf: Settings) {
   app.post('/api/claims/assign', run, async (req) => {
     const y = parse(ClaimAssign, req.body), { me } = sessionOf(req);
     return db.transaction(async (tx) => {
-      const [who] = y.personId ? await tx.select().from(p).where(and(eq(p.id, y.personId), eq(p.active, true), isNull(p.deletedAt))) : []; if (y.personId && !who) throw new AppError(400, 'Người này không còn làm việc', { personId: 'Chọn người khác' });
-      if (who && !(await fixers(tx, ['claim.fix', 'claim.run'])).has(who.id)) throw new AppError(400, `${who.fullName} chưa có quyền sửa lỗi BHYT. Hãy cấp quyền ở trang Nhân sự trước.`, { personId: 'Chưa có quyền' });
+      // Khoá hồ sơ người nhận để hai lần giao cùng lúc không cấp quyền trùng.
+      const [who] = y.personId ? await tx.select().from(p).where(and(eq(p.id, y.personId), eq(p.active, true), isNull(p.deletedAt))).for('update') : []; if (y.personId && !who) throw new AppError(400, 'Người này không còn làm việc', { personId: 'Chọn người khác' });
       const all = await picked(tx, me, y), rows = all.filter((x) => x.state !== 'CLOSED' && x.state !== 'FIXED' && x.assigneeId !== y.personId); if (!rows.length) throw new AppError(400, who ? `Các lượt này đã giao cho ${who.fullName} hoặc đã sửa xong` : 'Các lượt này chưa giao cho ai hoặc đã sửa xong');
+      // Giao thật mới cấp, và chỉ quyền sửa lỗi của chính mình; chưa được giao thì không thêm quyền gì.
+      let granted = false;
+      if (who && !(await fixers(tx, ['claim.fix', 'claim.run'])).has(who.id)) {
+        const set = { scope: 'SELF' as const, unitIds: [] as number[], expiresAt: null, reason: 'Tự cấp khi giao lỗi BHYT', grantedBy: me.id };
+        const [old] = await tx.select().from(g).where(and(eq(g.personId, who.id), eq(g.permission, 'claim.fix')));
+        if (old) await tx.update(g).set(set).where(eq(g.id, old.id)); else await tx.insert(g).values({ personId: who.id, permission: 'claim.fix', ...set });
+        granted = true;
+      }
       const at = new Date(); await tx.update(c).set({ assigneeId: y.personId, assignedAt: y.personId ? at : null, assignedBy: y.personId ? me.id : null, updatedAt: at }).where(inArray(c.id, rows.map((x) => x.id)));
-      await record(tx, req, ...rows.map((x) => ({ area: 'claim' as const, action: who ? 'ASSIGN' : 'UNASSIGN', entity: 'claim', entityId: x.id, summary: who ? `Giao lượt ${x.code} cho ${who.fullName}` : `Bỏ giao lượt ${x.code}`, before: { assigneeId: x.assigneeId }, after: { assigneeId: y.personId } })));
+      await record(tx, req, ...rows.map((x) => ({ area: 'claim' as const, action: who ? 'ASSIGN' : 'UNASSIGN', entity: 'claim', entityId: x.id, summary: who ? `Giao lượt ${x.code} cho ${who.fullName}` : `Bỏ giao lượt ${x.code}`, before: { assigneeId: x.assigneeId }, after: { assigneeId: y.personId } })),
+        ...(granted && who ? [{ area: 'account' as const, action: 'GRANT', entity: 'person', entityId: who.id, summary: `Tự cấp "Sửa lỗi được giao cho mình" cho ${who.fullName}: phần của chính mình, khi giao lỗi BHYT`, unitId: who.unitId }] : []));
       if (who) await notify(tx, [who.id], { area: 'claim', title: `Bạn được giao ${vn(rows.length)} lượt BHYT cần sửa`, body: rows.slice(0, 5).map((x) => x.code).join(', ') + (rows.length > 5 ? ` và ${vn(rows.length - 5)} lượt khác` : ''), link: '/bhyt' }, me.id);
       const left = all.length - rows.length; return { message: `${who ? `Đã giao ${vn(rows.length)} lượt cho ${who.fullName}` : `Đã bỏ giao ${vn(rows.length)} lượt`}${left ? `. ${vn(left)} lượt giữ nguyên vì đã giao đúng người hoặc đã sửa xong.` : ''}` };
     });
