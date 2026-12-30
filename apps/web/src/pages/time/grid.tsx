@@ -10,14 +10,14 @@ import type { MarkCell, TimeEdit, ValueCell } from './edit.tsx';
 type Day = TimeSheet['days'][number];
 type Col = { kind: 'day'; day: Day } | { kind: 'value'; col: TimeColumnItem };
 interface Sel { r: number; c: number; r0: number; c0: number }
-interface Box { left: number; top: number; width: number; height: number; text: string }
+interface Box { id: number; left: number; top: number; width: number; height: number; text: string; note?: string; num?: boolean; pick?: boolean }
 export const mayEdit = (x: TimeSheet, r: TimeRow, d: Day) => x.canEdit && !d.locked && (!r.member || r.member.includes(d.day) || !!r.marks[d.day]);
 const LEFT = 'sticky left-0 z-10 bg-mat', wide = (c: TimeColumnItem) => (c.kind === 'TEXT' ? 'min-w-64' : c.id < 0 ? 'min-w-9' : 'min-w-15');
 
 /** Bảng công kiểu bảng tính: di chuyển bằng mũi tên, gõ thẳng ký hiệu, quét nhiều ô, chép dán được với Excel. */
 export function TimeGrid({ x, rows, edit }: { x: TimeSheet; rows: TimeRow[]; edit: TimeEdit }) {
   const sum = useMemo(() => summary(x), [x]), cols = useMemo<Col[]>(() => [...x.days.map((day) => ({ kind: 'day' as const, day })), ...sum.columns.map((col) => ({ kind: 'value' as const, col }))], [x.days, sum.columns]);
-  const [sel, setSel] = useState<Sel | null>(null), [box, setBox] = useState<Box | null>(null), [noting, setNoting] = useState(false), scroll = useRef<HTMLDivElement>(null), byCode = useMemo(() => new Map(x.codes.map((c) => [c.code, c])), [x.codes]), headRows = Math.max(2, sum.rows);
+  const [sel, setSel] = useState<Sel | null>(null), [box, setBox] = useState<Box | null>(null), [noting, setNoting] = useState(false), scroll = useRef<HTMLDivElement>(null), draft = useRef(''), boxId = useRef(0), byCode = useMemo(() => new Map(x.codes.map((c) => [c.code, c])), [x.codes]), headRows = Math.max(2, sum.rows);
   const at = sel && rows[sel.r] && cols[sel.c] ? { row: rows[sel.r]!, col: cols[sel.c]! } : null, range = sel && at ? { r1: Math.min(sel.r, sel.r0), r2: Math.min(rows.length - 1, Math.max(sel.r, sel.r0)), c1: Math.min(sel.c, sel.c0), c2: Math.max(sel.c, sel.c0) } : null;
   const cellEl = (r: number, c: number) => scroll.current?.querySelector<HTMLElement>(`[data-r="${r}"][data-c="${c}"]`);
   useEffect(() => { const s = scroll.current; if (!sel || !s) return; const el = cellEl(sel.r, sel.c); if (!el) return; const head = s.querySelector('thead')!.offsetHeight, left = s.querySelector<HTMLElement>('tbody th')?.offsetWidth ?? 0; if (el.offsetTop - head < s.scrollTop) s.scrollTop = el.offsetTop - head; else if (el.offsetTop + el.offsetHeight > s.scrollTop + s.clientHeight) s.scrollTop = el.offsetTop + el.offsetHeight - s.clientHeight; if (el.offsetLeft - left < s.scrollLeft) s.scrollLeft = el.offsetLeft - left; else if (el.offsetLeft + el.offsetWidth > s.scrollLeft + s.clientWidth) s.scrollLeft = el.offsetLeft + el.offsetWidth - s.clientWidth; }, [sel]);
@@ -30,20 +30,35 @@ export function TimeGrid({ x, rows, edit }: { x: TimeSheet; rows: TimeRow[]; edi
   /** Chữ gõ vào ô thành danh sách ký hiệu; báo ngay nếu gõ sai. */
   const read = (text: string): string[] | null => { const l = [...new Set(fold(text).toUpperCase().split(/[\s,+;]+/).filter(Boolean))], bad = l.find((c) => !byCode.has(c)); if (bad) { edit.say(`Không có ký hiệu ${bad}`); return null; } return l; };
   const move = (dr: number, dc: number, more = false) => setSel((s) => { if (!s) return { r: 0, c: 0, r0: 0, c0: 0 }; const r = Math.max(0, Math.min(rows.length - 1, s.r + dr)), c = Math.max(0, Math.min(cols.length - 1, s.c + dc)); return more ? { ...s, r, c } : { r, c, r0: r, c0: c }; });
-  const open = (text: string) => { if (!at || !sel) return; const typed = at.col.kind === 'value' ? at.col.col.kind !== 'FORMULA' && x.canEdit && !x.valuesLocked : mayEdit(x, at.row, at.col.day); if (!typed) return edit.say(at.col.kind === 'value' && at.col.col.kind === 'FORMULA' ? 'Cột này tự tính' : x.canEdit ? 'Ô này đã khoá hoặc người này chưa thuộc đơn vị' : 'Bảng này chỉ để xem'); const el = cellEl(sel.r, sel.c); if (el) setBox({ left: el.offsetLeft, top: el.offsetTop, width: el.offsetWidth, height: el.offsetHeight, text }); };
-  const now = () => (!at ? '' : at.col.kind === 'day' ? (at.row.marks[at.col.day.day] ?? []).join(' ') : String(at.row.values[at.col.col.key] ?? '').replace('.', ','));
-  const commit = (text: string, dr: number, dc: number) => {
-    if (!at || !box) return; const back = () => { setBox(null); scroll.current?.focus({ preventScroll: true }); };
-    if (at.col.kind === 'day') { const l = read(text); if (!l) return; if (range && (range.r1 !== range.r2 || range.c1 !== range.c2)) paint(l); else edit.marks([{ personId: at.row.id, day: at.col.day.day, codes: l }]); }
-    else { const c = at.col.col; if (c.kind === 'NUMBER' && text.trim() && !/^\d{1,6}([.,]\d{1,4})?$/.test(text.trim())) return edit.say(`${c.name} chỉ nhận số`); edit.values([{ personId: at.row.id, columnId: c.id, key: c.key, value: text.trim() }]); }
-    back(); move(dr, dc);
+  const editable = (row: TimeRow, col: Col) => (col.kind === 'value' ? col.col.kind !== 'FORMULA' && x.canEdit && !x.valuesLocked : mayEdit(x, row, col.day));
+  const cellText = (row: TimeRow, col: Col) => (col.kind === 'day' ? (row.marks[col.day.day] ?? []).join(' ') : String(row.values[col.col.key] ?? '').replace('.', ','));
+  /** Mở ô nhập tại một ô: nhận xét mở rộng dạng ghi chú, công số bôi sẵn số cũ để gõ đè. */
+  const openAt = (r: number, c: number, text?: string): boolean => {
+    const row = rows[r], col = cols[c]; if (!row || !col) return false;
+    if (!editable(row, col)) { edit.say(col.kind === 'value' && col.col.kind === 'FORMULA' ? 'Cột này tự tính' : x.canEdit ? 'Ô này đã khoá hoặc người này chưa thuộc đơn vị' : 'Bảng này chỉ để xem'); return false; }
+    const el = cellEl(r, c); if (!el) return false; const note = col.kind === 'value' && col.col.kind === 'TEXT' ? row.auto?.[col.col.key] ?? '' : undefined, width = note !== undefined ? Math.max(el.offsetWidth, 384) : el.offsetWidth, view = scroll.current, left = note !== undefined && view ? Math.max(0, Math.min(el.offsetLeft, view.scrollLeft + view.clientWidth - width - 8)) : el.offsetLeft;
+    setSel({ r, c, r0: r, c0: c }); draft.current = text ?? cellText(row, col);
+    setBox({ id: ++boxId.current, left, top: el.offsetTop, width, height: el.offsetHeight, text: draft.current, note, num: col.kind === 'value' && col.col.kind === 'NUMBER', pick: text === undefined });
+    return true;
+  };
+  const open = (text: string) => { if (sel) openAt(sel.r, sel.c, text); };
+  const now = () => (at ? cellText(at.row, at.col) : '');
+  const commit = (text: string, dr: number, dc: number, target?: [number, number]): boolean => {
+    if (!at || !box) return false;
+    if (at.col.kind === 'day') { const l = read(text); if (!l) return false; if (range && (range.r1 !== range.r2 || range.c1 !== range.c2)) paint(l); else edit.marks([{ personId: at.row.id, day: at.col.day.day, codes: l }]); }
+    else { const c = at.col.col; if (c.kind === 'NUMBER' && text.trim() && !/^\d{1,6}([.,]\d{1,4})?$/.test(text.trim())) { edit.say(`${c.name} chỉ nhận số`); return false; } edit.values([{ personId: at.row.id, columnId: c.id, key: c.key, value: text.trim() }]); }
+    setBox(null);
+    if (target) setSel({ r: target[0], c: target[1], r0: target[0], c0: target[1] });
+    else if (dr || dc) { const r = Math.max(0, Math.min(rows.length - 1, sel!.r + dr)), c = Math.max(0, Math.min(cols.length - 1, sel!.c + dc)), col = cols[c]; setSel({ r, c, r0: r, c0: c }); if (col?.kind === 'value' && col.col.kind === 'NUMBER' && editable(rows[r]!, col)) openAt(r, c); else scroll.current?.focus({ preventScroll: true }); }
+    else scroll.current?.focus({ preventScroll: true });
+    return true;
   };
   const keys = (e: KeyboardEvent) => {
     if (box || noting || e.target !== scroll.current) return; const d = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key], ctrl = e.ctrlKey || e.metaKey;
-    if (d) { e.preventDefault(); return move(d[0]! * (ctrl ? 999 : 1), d[1]! * (ctrl ? 999 : 1), e.shiftKey); }
-    if (e.key === 'Tab' && at) { const next = sel!.c + (e.shiftKey ? -1 : 1); if (next >= 0 && next < cols.length) { e.preventDefault(); move(0, e.shiftKey ? -1 : 1); } return; } if (e.key === 'Escape') return setSel(null); if (e.key === 'Home') { e.preventDefault(); return move(0, -999, e.shiftKey); } if (e.key === 'End') { e.preventDefault(); return move(0, 999, e.shiftKey); }
+    if (d) { e.preventDefault(); if (!ctrl && !e.shiftKey && sel) { const r = Math.max(0, Math.min(rows.length - 1, sel.r + d[0]!)), c = Math.max(0, Math.min(cols.length - 1, sel.c + d[1]!)), col = cols[c]; if (col?.kind === 'value' && col.col.kind === 'NUMBER' && editable(rows[r]!, col) && (r !== sel.r || c !== sel.c)) return void openAt(r, c); } return move(d[0]! * (ctrl ? 999 : 1), d[1]! * (ctrl ? 999 : 1), e.shiftKey); }
+    if (e.key === 'Tab' && at) { const next = sel!.c + (e.shiftKey ? -1 : 1); if (next >= 0 && next < cols.length) { e.preventDefault(); const col = cols[next]; if (col?.kind === 'value' && col.col.kind === 'NUMBER' && editable(at.row, col)) openAt(sel!.r, next); else move(0, e.shiftKey ? -1 : 1); } return; } if (e.key === 'Escape') return setSel(null); if (e.key === 'Home') { e.preventDefault(); return move(0, -999, e.shiftKey); } if (e.key === 'End') { e.preventDefault(); return move(0, 999, e.shiftKey); }
     if (ctrl && e.key.toLowerCase() === 'z') { e.preventDefault(); return edit.undo(); } if (ctrl || e.altKey || !at) return;
-    if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); return open(now()); }
+    if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); return sel ? void openAt(sel.r, sel.c) : undefined; }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); const l = inRange().filter((y) => y.col.kind === 'value' && y.col.col.kind !== 'FORMULA'); if (at.col.kind === 'day') paint([]); else if (l.length && x.canEdit && !x.valuesLocked) edit.values(l.map((y) => { const c = (y.col as Extract<Col, { kind: 'value' }>).col; return { personId: y.row.id, columnId: c.id, key: c.key, value: '' }; })); return; }
     if (e.key.length === 1 && e.key !== ' ') { e.preventDefault(); open(at.col.kind === 'day' ? e.key.toUpperCase() : e.key); }
   };
@@ -58,7 +73,7 @@ export function TimeGrid({ x, rows, edit }: { x: TimeSheet; rows: TimeRow[]; edi
   return (
     <>
       <div ref={scroll} role="grid" aria-label={`Bảng công ${x.unit.name}`} aria-rowcount={rows.length} aria-colcount={cols.length} aria-activedescendant={sel ? `o-${sel.r}-${sel.c}` : undefined} tabIndex={0} onKeyDown={keys} onCopy={copy} onPaste={paste} onFocus={(e) => { if (e.target === scroll.current && !sel && e.target.matches(':focus-visible')) move(0, 0); }}
-        onPointerDown={(e) => { if (e.button !== 0 || (e.target as HTMLElement).closest('[data-go]')) return; const p = point(e); if (!p) return; setBox(null); setNoting(false); setSel((s) => (e.shiftKey && s ? { ...s, r: p[0], c: p[1] } : { r: p[0], c: p[1], r0: p[0], c0: p[1] })); }} onPointerOver={(e) => { const p = point(e); hover(p ? String(p[1]) : undefined); if (p && e.buttons === 1 && e.pointerType === 'mouse' && sel && !box) setSel({ ...sel, r: p[0], c: p[1] }); }} onPointerLeave={() => hover(undefined)} onDoubleClick={() => open(now())}
+        onPointerDown={(e) => { if (e.button !== 0 || (e.target as HTMLElement).closest('[data-go],[data-editor]')) return; const p = point(e); if (!p) return; setNoting(false); if (box) { if (sel && p[0] === sel.r && p[1] === sel.c) return; if (!commit(draft.current, 0, 0, p)) return; } if (e.shiftKey && sel) { setBox(null); return setSel({ ...sel, r: p[0], c: p[1] }); } const col = cols[p[1]]; if (col?.kind === 'value' && col.col.kind !== 'FORMULA' && editable(rows[p[0]]!, col)) { e.preventDefault(); return void openAt(p[0], p[1]); } setBox(null); setSel({ r: p[0], c: p[1], r0: p[0], c0: p[1] }); }} onPointerOver={(e) => { const p = point(e); hover(p ? String(p[1]) : undefined); if (p && e.buttons === 1 && e.pointerType === 'mouse' && sel && !box) setSel({ ...sel, r: p[0], c: p[1] }); }} onPointerLeave={() => hover(undefined)} onDoubleClick={() => { if (!box) open(now()); }}
         className={cx('bang-cong khoi relative max-h-[calc(100dvh-20rem)] min-h-72 overflow-auto! select-none', sel ? 'outline-none' : 'focus-visible:outline-offset-0')}>
         <table className="border-separate border-spacing-0"><thead>{Array.from({ length: headRows }, (_, r) => <tr key={r} className="h-8">
           {r === 0 && <th scope="col" rowSpan={headRows} className={cx(LEFT, 'top-0 z-30 min-w-60 border-r border-b border-vien px-3 text-left text-sm font-medium text-mo')}>{rows.length} người</th>}
@@ -66,7 +81,7 @@ export function TimeGrid({ x, rows, edit }: { x: TimeSheet; rows: TimeRow[]; edi
           {sum.cells.filter((c) => c.row === r).map((c) => <SumHead key={c.item.id} c={c} rows={headRows} from={x.days.length} last={sum.rows} />)}</tr>)}</thead>
           <tbody>{rows.map((row, r) => <Row key={row.id} row={row} r={r} x={x} cols={cols} byCode={byCode} c1={range && r >= range.r1 && r <= range.r2 ? range.c1 : -1} c2={range && r >= range.r1 && r <= range.r2 ? range.c2 : -1} on={sel?.r === r ? sel.c : -1} />)}</tbody></table>
         {!rows.length && <p className="p-8 text-center text-mo">Không có ai khớp. Hãy bỏ bớt điều kiện lọc.</p>}
-        {box && <Editor key={`${sel!.r}-${sel!.c}`} box={box} list={at?.col.kind === 'day' ? x.codes.filter((c) => c.active).map((c) => [c.code, c.name] as const) : null} onDone={commit} onCancel={() => { setBox(null); scroll.current?.focus({ preventScroll: true }); }} />}
+        {box && <Editor key={`${sel!.r}-${sel!.c}`} box={box} list={at?.col.kind === 'day' ? x.codes.filter((c) => c.active).map((c) => [c.code, c.name] as const) : null} onText={(t) => { draft.current = t; }} onDone={(id, text, dr, dc) => { if (id === box.id) commit(text, dr, dc); }} onCancel={(id) => { if (id === box.id) { setBox(null); scroll.current?.focus({ preventScroll: true }); } }} />}
       </div>
       {(x.canEdit || at) && <Palette x={x} at={at} n={range ? (range.r2 - range.r1 + 1) * (range.c2 - range.c1 + 1) : 0} edit={edit} paint={(c, add) => { paint(c, add); scroll.current?.focus({ preventScroll: true }); }} noting={noting} setNoting={(v) => { setNoting(v); if (!v) scroll.current?.focus({ preventScroll: true }); }} />}
     </>
@@ -91,10 +106,15 @@ const Row = memo(function Row({ row, r, x, cols, byCode, c1, c2, on }: { row: Ti
       })}</tr>
   );
 });
-function Editor({ box, list, onDone, onCancel }: { box: Box; list: (readonly [string, string])[] | null; onDone: (text: string, dr: number, dc: number) => void; onCancel: () => void }) {
-  const [v, setV] = useState(box.text), last = v.split(/[\s,+;]+/).at(-1) ?? '', hit = list && last ? [...list.filter(([c]) => c.startsWith(fold(last).toUpperCase())), ...(last.length > 1 ? list.filter(([c, n]) => !c.startsWith(fold(last).toUpperCase()) && fold(n).includes(fold(last))) : [])].slice(0, 7) : [], done = useRef(false), finish = (dr: number, dc: number, text = v) => onDone(text, dr, dc);
-  return <div className="absolute z-20" style={{ left: box.left, top: box.top }}><input autoFocus value={v} aria-label="Nội dung ô" onChange={(e) => setV(e.target.value)} onFocus={(e) => e.target.setSelectionRange(v.length, v.length)} style={{ width: Math.max(box.width, list ? 72 : 120), height: box.height }} className={cx('rounded-sm border-2 border-chinh bg-mat px-1.5 outline-none', list && 'font-hep font-semibold uppercase')}
-    onKeyDown={(e) => { e.stopPropagation(); const go = { Enter: [1, 0], Tab: [0, e.shiftKey ? -1 : 1], ArrowDown: [1, 0], ArrowUp: [-1, 0] }[e.key]; if (go) { e.preventDefault(); done.current = true; finish(go[0]!, go[1]!); done.current = false; } else if (e.key === 'Escape') { e.preventDefault(); done.current = true; onCancel(); } }} onBlur={() => { if (!done.current) finish(0, 0); }} />
+function Editor({ box, list, onText, onDone, onCancel }: { box: Box; list: (readonly [string, string])[] | null; onText: (text: string) => void; onDone: (id: number, text: string, dr: number, dc: number) => void; onCancel: (id: number) => void }) {
+  const [v, setV] = useState(box.text), last = v.split(/[\s,+;]+/).at(-1) ?? '', hit = list && last ? [...list.filter(([c]) => c.startsWith(fold(last).toUpperCase())), ...(last.length > 1 ? list.filter(([c, n]) => !c.startsWith(fold(last).toUpperCase()) && fold(n).includes(fold(last))) : [])].slice(0, 7) : [], done = useRef(false), finish = (dr: number, dc: number, text = v) => onDone(box.id, text, dr, dc), change = (t: string) => { setV(t); onText(t); };
+  if (box.note !== undefined) return <div data-editor className="absolute z-20 rounded-md border-2 border-chinh bg-mat p-2 shadow-xl" style={{ left: box.left, top: box.top, width: box.width }} onPointerDown={(e) => e.stopPropagation()}>
+    {box.note && <p className="px-1 pb-1.5 leading-snug whitespace-pre-line">{box.note}</p>}
+    <textarea autoFocus value={v} rows={Math.min(6, Math.max(2, v.split('\n').length + 1))} aria-label="Nhận xét của khoa" placeholder="Nhập thêm nhận xét…" onChange={(e) => change(e.target.value)} onFocus={(e) => e.target.setSelectionRange(v.length, v.length)} className="w-full resize-none rounded-sm border border-vien-o bg-mat px-2 py-1.5 leading-snug outline-none focus:border-chinh"
+      onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); done.current = true; finish(1, 0); done.current = false; } else if (e.key === 'Tab') { e.preventDefault(); done.current = true; finish(0, e.shiftKey ? -1 : 1); done.current = false; } else if (e.key === 'Escape') { e.preventDefault(); done.current = true; onCancel(box.id); } }} onBlur={() => { if (!done.current) finish(0, 0); }} />
+    <p className="px-1 pt-1 text-sm text-mo">Enter để lưu, Shift+Enter xuống dòng</p></div>;
+  return <div data-editor className="absolute z-20" style={{ left: box.left, top: box.top }}><input autoFocus value={v} aria-label="Nội dung ô" inputMode={box.num ? 'decimal' : undefined} onChange={(e) => change(e.target.value)} onFocus={(e) => { if (box.pick && box.num) e.target.select(); else e.target.setSelectionRange(v.length, v.length); }} style={{ width: Math.max(box.width, list || box.num ? 72 : 120), height: box.height }} className={cx('rounded-sm border-2 border-chinh bg-mat px-1.5 outline-none', list && 'font-hep font-semibold uppercase')}
+    onKeyDown={(e) => { e.stopPropagation(); const go = { Enter: [1, 0], Tab: [0, e.shiftKey ? -1 : 1], ArrowDown: [1, 0], ArrowUp: [-1, 0], ...(box.num ? { ArrowRight: [0, 1], ArrowLeft: [0, -1] } : {}) }[e.key]; if (go) { e.preventDefault(); done.current = true; finish(go[0]!, go[1]!); done.current = false; } else if (e.key === 'Escape') { e.preventDefault(); done.current = true; onCancel(box.id); } }} onBlur={() => { if (!done.current) finish(0, 0); }} />
     {hit.length > 0 && <ul className="mt-1 w-56 rounded-md border border-vien bg-mat p-1 shadow-xl">{hit.map(([c, n]) => <li key={c}><button type="button" tabIndex={-1} onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); done.current = true; finish(1, 0, [...v.split(/[\s,+;]+/).slice(0, -1), c].join(' ')); }} className="flex w-full gap-2.5 rounded px-2 py-1 text-left hover:bg-chim"><span className="w-10 shrink-0 font-hep font-semibold">{c}</span><span className="truncate">{n}</span></button></li>)}</ul>}</div>;
 }
 function Palette({ x, at, n, edit, paint, noting, setNoting }: { x: TimeSheet; at: { row: TimeRow; col: Col } | null; n: number; edit: TimeEdit; paint: (codes: string[], add: boolean) => void; noting: boolean; setNoting: (v: boolean) => void }) {
