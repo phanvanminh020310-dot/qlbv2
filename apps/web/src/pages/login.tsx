@@ -60,7 +60,7 @@ export function LoginPage() {
               {fields.password && <p className="mt-1.5 text-sm text-gap">{fields.password}</p>}
             </div>
             <Button type="submit" kind="primary" busy={login.isPending} className="mt-1 min-h-12 w-full rounded-lg bg-[#0f766e]! hover:bg-[#115e59]!">Đăng nhập</Button>
-            <p className="text-center text-sm text-mo">Dùng tài khoản và mật khẩu đang có ở phần mềm cũ. Quên mật khẩu thì liên hệ quản trị phần mềm để đặt lại.</p>
+            <p className="text-center text-sm text-mo">Dùng tài khoản và mật khẩu do CNTT cấp, quên mật khẩu liên hệ CNTT cấp lại</p>
           </div>
         </form>
       </main>
