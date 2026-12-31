@@ -81,14 +81,13 @@ const START: Omit<PtttConfig, 'allowance'> = {
 };
 export const PTTT_START: { name: string; fromDay: string; basis: string; config: PtttConfig }[] = [
   { name: 'Mức trước 15/07/2026', fromDay: '2000-01-01', basis: 'Tỷ lệ: dự thảo quyết định 2027. Phụ cấp: Quyết định 73/2011/QĐ-TTg', config: { ...START, allowance: { main: [280_000, 125_000, 65_000, 50_000], assistant: [200_000, 90_000, 50_000, 30_000], helper: [120_000, 70_000, 30_000, 15_000], procedureFactor: 0.3 } } },
-  { name: 'Mức từ 15/07/2026', fromDay: '2026-07-15', basis: 'Tỷ lệ: dự thảo quyết định 2027. Phụ cấp: Nghị định 192/2026/NĐ-CP, Điều 4', config: { ...START, allowance: { main: [560_000, 250_000, 130_000, 100_000], assistant: [400_000, 180_000, 100_000, 60_000], helper: [240_000, 140_000, 60_000, 40_000], procedureFactor: 0.3 } } },
+  { name: 'Mức từ 15/07/2026', fromDay: '2026-07-15', basis: 'Tỷ lệ: dự thảo quyết định 2027. Phụ cấp: Thông tư 224/2026/TT-BQP', config: { ...START, allowance: { main: [560_000, 250_000, 130_000, 100_000], assistant: [400_000, 180_000, 100_000, 60_000], helper: [240_000, 140_000, 60_000, 40_000], procedureFactor: 0.3 } } },
 ];
 type Shape = { mode: PtttMode; method: PtttMethod; deptCount: number; /** Chỉ dùng với KHOAN. */ section?: string; item?: string };
 
-export const positionCount = (c: Shape) => (c.mode === 'KHOAN' || (c.mode === 'YEU_CAU' && c.method === 'QUY') ? 0 : c.deptCount === 2 ? 6 : 3);
+export const positionCount = (c: Shape) => (byPay(c.mode) || c.mode === 'KHOAN' || (c.mode === 'YEU_CAU' && c.method === 'QUY') ? 0 : c.deptCount === 2 ? 6 : 3);
 export function percentsOf(rule: PtttConfig, c: Shape): { people: (number | null)[]; funds: number[] } {
-  if (c.mode === 'PHU_CAP' || c.mode === 'CHUA_CHON') return { people: Array<null>(positionCount(c)).fill(null), funds: [] };
-  if (c.mode === 'KHOAN') return { people: [], funds: [] }; const two = c.deptCount === 2; if (c.mode === 'GOI') return two ? rule.goi.two : rule.goi.one;
+  if (byPay(c.mode) || c.mode === 'KHOAN') return { people: [], funds: [] }; const two = c.deptCount === 2; if (c.mode === 'GOI') return two ? rule.goi.two : rule.goi.one;
   return c.method === 'QUY' ? { people: [], funds: two ? rule.yeuCau.fundTwo : rule.yeuCau.fundOne } : two ? rule.yeuCau.two : rule.yeuCau.one;
 }
 /** Tiền từng phần = tiền đem chia × tỷ lệ, làm tròn đến đồng. */
@@ -105,8 +104,13 @@ export const hasAllowance = (mode: PtttMode, day = ONE_KIND_FROM) => mode === 'P
 /** `side`: 0 khoa chính, 1 khoa phối hợp. Phụ cấp tính theo loại PT/TT, chỉ cho vị trí đã có người (`filled`), không nằm trong tiền đem chia.
  *  Vị trí có `percent` null là chỉ để nhận phụ cấp. */
 export function calculate(rule: PtttConfig, c: Shape & { base: number; qty?: number; klass?: string; /** Ngày thực hiện. */ day?: string; filled?: (position: number) => boolean }) {
-  const p = percentsOf(rule, c), rate = hasAllowance(c.mode, c.day) ? allowanceRates(rule, c.klass ?? '', c.deptCount) : null, extra = (position: number) => (rate?.[position] && (!c.filled || c.filled(position)) ? rate[position]! : 0), only = c.mode === 'PHU_CAP', lines = c.mode === 'KHOAN' ? extraLines(rule, c.section ?? '', c.item ?? '') : [], qty = c.qty ?? 1;
-  const people = p.people.map((percent, position) => ({ position, role: PTTT_ROLES[position]! as string, percent, amount: percent === null ? extra(position) : cut(c.base, percent), allowance: only ? 0 : extra(position), side: position < 3 ? 0 : 1 }));
+  if (byPay(c.mode)) {
+    // Không truyền `filled` là tính thử: mỗi nhóm một người.
+    const rates = c.mode === 'PHU_CAP' ? payRates(rule, c.klass ?? '') : null, l = Array.from({ length: PAY_END - PAY_AT }, (_, i) => PAY_AT + i).filter((x) => (c.filled ? c.filled(x) : (x - PAY_AT) % PAY_SIZE === 0));
+    const people = l.map((position) => ({ position, role: payRole(position), percent: null as number | null, amount: rates?.[payGroup(position)] ?? 0, allowance: 0, side: 0 })); return { people, funds: [] as { side: number; name: string; percent: number; amount: number }[], peopleTotal: sum(people.map((x) => x.amount)), fundTotal: 0, allowanceTotal: 0 };
+  }
+  const p = percentsOf(rule, c), rate = hasAllowance(c.mode, c.day) ? allowanceRates(rule, c.klass ?? '', c.deptCount) : null, extra = (position: number) => (rate?.[position] && (!c.filled || c.filled(position)) ? rate[position]! : 0), lines = c.mode === 'KHOAN' ? extraLines(rule, c.section ?? '', c.item ?? '') : [], qty = c.qty ?? 1;
+  const people = p.people.map((percent, position) => ({ position, role: PTTT_ROLES[position]! as string, percent, amount: percent === null ? extra(position) : cut(c.base, percent), allowance: extra(position), side: position < 3 ? 0 : 1 }));
   if (rate && !people.length) for (let i = 1; i < rate.length; i++) if (rate[i]) people.push({ position: i, role: PTTT_ROLES[i]!, percent: null, amount: 0, allowance: extra(i), side: i < 3 ? 0 : 1 });
   for (const [i, x] of lines.filter((y) => y.into === 'NGUOI').entries()) people.push({ position: EXTRA_AT + i, role: x.to, percent: x.basis === 'DONG' ? 0 : x.rate, amount: extraMoney(x, c.base, qty), allowance: 0, side: 0 });
   const funds = [...p.funds.map((percent, side) => ({ side, name: '', percent, amount: cut(c.base, percent) })), ...lines.filter((y) => y.into === 'KHOA' || y.into === 'KHOA2').map((x) => ({ side: x.into === 'KHOA' ? 0 : 1, name: x.to, percent: x.basis === 'DONG' ? 0 : x.rate, amount: extraMoney(x, c.base, qty) }))];
@@ -127,8 +131,6 @@ export function requestMoney(qty: number, unitPrice: number, cost: number | null
 }
 /** Hàng phụ cấp của từng vị trí; tư vấn không có phụ cấp. */
 const LEVEL = [null, 'main', 'assistant', 'main', 'assistant', 'helper'] as const;
-/** Tên mức phụ cấp của vị trí (Người chính, Người phụ, Giúp việc); tư vấn thì trống. */
-export const allowanceName = (position: number): string => ALLOWANCE_ROWS.find(([k]) => k === LEVEL[position])?.[1] ?? '';
 /** Mức phụ cấp theo loại PT/TT cho từng vị trí; chưa rõ loại thì là null. */
 export function allowanceRates(rule: PtttConfig, klass: string, deptCount: number): number[] | null {
   const k = ['DB', '1', '2', '3'].indexOf(klass.slice(1)); if (k < 0 || !Object.hasOwn(PTTT_CLASSES, klass)) return null;
@@ -148,7 +150,18 @@ export const PTTT_SPLITS: { name: string; people: (c: PtttConfig) => number[]; f
 ];
 /** Cộng cả phần của người, của quỹ và phần ngoài khối điều trị; đúng thì bằng 100. */
 export const splitTotal = (c: PtttConfig, s: (typeof PTTT_SPLITS)[number]) => sum(s.people(c)) + sum(s.funds(c)) + sum(c.outer[s.outer].map((x) => x.percent));
-export const ALLOWANCE_ROWS = [['main', 'Người chính'], ['assistant', 'Người phụ'], ['helper', 'Giúp việc']] as const;
+export const ALLOWANCE_ROWS = [['main', 'Mổ chính, gây mê hồi sức chính, châm tê chính'], ['assistant', 'Phụ mổ, phụ gây mê hồi sức, phụ châm tê'], ['helper', 'Người giúp việc cho ca mổ']] as const;
+/** Người trên phiếu phụ cấp xếp theo ba nhóm trên, mỗi nhóm tối đa mười người, nhập cho ai thì người đó hưởng đủ mức. Vị trí là `PAY_AT + nhóm × PAY_SIZE + thứ tự`, tách hẳn vị trí ê-kíp của trọn gói và yêu cầu. */
+export const PAY_AT = 20, PAY_SIZE = 10, PAY_END = PAY_AT + ALLOWANCE_ROWS.length * PAY_SIZE;
+const PAY_ROLES = [['Mổ chính', 'Gây mê hồi sức chính', 'Châm tê chính', 'Người chính khác'], ['Phụ mổ', 'Phụ gây mê hồi sức', 'Phụ châm tê', 'Người phụ khác'], ['Người giúp việc']] as const;
+export const payGroup = (position: number) => Math.floor((position - PAY_AT) / PAY_SIZE);
+export const payRole = (position: number): string => { const l = PAY_ROLES[payGroup(position)] ?? [], i = (position - PAY_AT) % PAY_SIZE; return l[Math.min(i, l.length - 1)] ?? ''; };
+/** Phiếu xếp người theo ba nhóm phụ cấp; phiếu chưa chọn hình thức cũng vậy vì sổ phẫu thuật ghi đúng các nhóm này. */
+export const byPay = (mode: PtttMode) => mode === 'PHU_CAP' || mode === 'CHUA_CHON';
+/** Vị trí ê-kíp ứng với vị trí nào trên phiếu phụ cấp, để đổi hình thức không phải gõ lại tên. */
+export const TEAM_TO_PAY = [[1, 20], [3, 21], [2, 30], [4, 31], [5, 40]] as const;
+/** Mức phụ cấp một người của từng nhóm; chưa rõ loại thì là null. */
+export const payRates = (rule: PtttConfig, klass: string): number[] | null => { const l = allowanceRates(rule, klass, 2); return l && [l[1]!, l[2]!, l[5]!]; };
 const round2 = (n: number) => Math.round(n * 100) / 100;
 /** Kiểm tra bộ tỷ lệ người dùng nhập; đúng thì trả null. */
 export function configProblem(c: PtttConfig): string | null {
@@ -197,6 +210,8 @@ export interface Problem { text: string; field: string }
 
 /** Phiếu không ghi giờ thì `startAt` chỉ có ngày; một bên không có giờ thì so theo ngày. */
 const sameTime = (a: string, b: string) => { const n = Math.min(a.length, b.length); return a.slice(0, n) === b.slice(0, n); };
+/** Cùng một dịch vụ của cùng người bệnh mà hai phiếu hưởng hai loại tiền khác nhau. Phiếu chưa chọn hình thức thì chưa tính. */
+export const otherKind = (c: PtttSibling, d: PtttSibling) => c.id !== d.id && !!c.serviceHh && c.serviceHh === d.serviceHh && c.mode !== d.mode && c.mode !== 'CHUA_CHON' && d.mode !== 'CHUA_CHON';
 /** Mỗi ca chỉ hưởng một loại tiền, nên đã có phiếu yêu cầu hay trọn gói thì không lập thêm phiếu phụ cấp cho đúng ca đó. */
 export const isTwin = (c: PtttSibling, d: PtttSibling) => c.id !== d.id && ((!!foldKey(c.ref) && foldKey(c.ref) === foldKey(d.ref)) || (sameTime(c.startAt, d.startAt) && c.serviceHh === d.serviceHh) || (c.mode === 'GOI' && d.mode === 'GOI'));
 export const proofFits = (c: Pick<PtttDraft, 'base' | 'kcb' | 'patient'>, p: PtttProof | null) => !!p && p.amount === c.base && foldKey(p.kcb) === foldKey(c.kcb) && foldKey(p.patient) === foldKey(c.patient);
@@ -225,11 +240,14 @@ export function ptttProblem(c: PtttDraft, siblings: PtttSibling[], done: boolean
   if (c.serviceCode === PACKAGE_FEE) return no('serviceId', `${PACKAGE_FEE} là mã phụ thu, không phải dịch vụ chính. Chọn dịch vụ chính.`);
   if (c.endAt && c.endAt < c.startAt) return no('endAt', 'Giờ kết thúc trước giờ bắt đầu');
   if (c.mode === 'GOI' && others.some((x) => x.mode === 'GOI')) return no('kcb', 'Mã KCB này đã có phiếu trọn gói');
+  // So theo ngày chứ không theo giờ, để ghi lệch giờ cũng không hưởng được hai loại tiền.
+  const mixed = others.filter((x) => otherKind(c, x)), on = mixed.find((x) => x.startAt.slice(0, 10) === c.startAt.slice(0, 10)), name = (x: PtttSibling) => `phiếu ${x.ref || 'khác'} hưởng ${PTTT_MODES[x.mode][0]!.toLowerCase()}${PTTT_MODES[x.mode].slice(1)}`; if (on) return no('mode', `Dịch vụ này cùng ngày đã có ${name(on)}. Một dịch vụ chỉ hưởng một loại tiền.`);
   if (others.some((x) => isTwin(c, x))) return no('kcb', 'Người bệnh này đã có phiếu cùng dịch vụ, cùng ngày giờ. Làm nhiều lần trong ngày thì ghi số lượng, hoặc ghi giờ bắt đầu ở từng phiếu.');
   for (const x of others) for (const [f, a, b, name] of [['patient', c.patient, x.patient, 'họ tên'], ['birth', c.birth, x.birth, 'ngày sinh'], ['gender', c.gender, x.gender, 'giới tính']] as const)
     if (a && b && foldKey(a) !== foldKey(b)) return no(f, `Cùng mã KCB nhưng khác ${name} với phiếu đã có. Đối chiếu lại với HIS.`);
   if (![c.price, c.cost ?? 0, c.base, ...c.people.map((p) => p.amount)].every(dong)) return no('base', 'Số tiền phải là số đồng nguyên, không âm');
   if (!done) return null;
+  if (mixed.length && !c.note.trim()) return no('note', `Người bệnh có ${name(mixed[0]!)} cho chính dịch vụ này ở ngày khác. Nếu đúng là làm nhiều lần thì ghi lý do ở ô Ghi chú.`);
 
   if (c.mode === 'YEU_CAU') {
     if (!c.catalogPrice) return no('serviceId', 'Dịch vụ chưa có giá theo yêu cầu trong danh mục. Báo Kế hoạch tổng hợp.');
@@ -250,6 +268,7 @@ export function ptttProblem(c: PtttDraft, siblings: PtttSibling[], done: boolean
   const used = new Set<number>();
   for (const p of c.people) {
     if (!p.amount && !p.allowance) continue; if (!p.personId) return no('members', `Chưa chọn người ở vị trí ${p.role}`); if (!p.staffCode) return no('members', `${p.name} chưa có mã nhân viên trong hồ sơ nhân sự`);
+    if (used.has(p.personId) && c.mode === 'PHU_CAP') return no('members', `${p.name} được nhập hai lần. Mỗi người chỉ hưởng một mức phụ cấp trong một ca.`);
     if (used.has(p.personId) && !c.note.trim()) return no('note', 'Một người giữ nhiều vị trí, ghi căn cứ ở ô Ghi chú'); used.add(p.personId);
   }
   const open = c.people.find((p) => p.name && !p.personId); if (open) return no('members', `Sổ phẫu thuật ghi ${open.name} ở vị trí ${open.role}. Chọn đúng người, hoặc bỏ tên này.`);

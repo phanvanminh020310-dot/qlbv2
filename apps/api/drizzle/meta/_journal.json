@@ -134,6 +134,13 @@
       "when": 1798695034207,
       "tag": "0018_so_phau_thuat",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798702691889,
+      "tag": "0019_can_cu_phu_cap",
+      "breakpoints": true
     }
   ]
 }

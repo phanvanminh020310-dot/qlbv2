@@ -1,6 +1,6 @@
 /** Phẫu thuật, thủ thuật: danh mục kỹ thuật, bộ tỷ lệ, phiếu. */
 import { z } from 'zod';
-import { EXTRA_BASIS, EXTRA_INTO, PTTT_CLASSES, PTTT_METHODS, PTTT_MODES, PTTT_PAID, PTTT_STATES, configProblem, groupText, parseGroup, type ExtraBasis, type ExtraInto, type PtttConfig, type PtttMethod, type PtttMode, type PtttPaid, type PtttState } from '@qlbs/rules';
+import { EXTRA_BASIS, EXTRA_INTO, PAY_END, PTTT_CLASSES, PTTT_METHODS, PTTT_MODES, PTTT_PAID, PTTT_STATES, configProblem, groupText, parseGroup, type ExtraBasis, type ExtraInto, type PtttConfig, type PtttMethod, type PtttMode, type PtttPaid, type PtttState } from '@qlbs/rules';
 import { Day, id, need, page, paged, seen, text } from './base.ts';
 import { gridQuery } from './grid.ts';
 import { Month } from './time.ts';
@@ -60,7 +60,7 @@ export const PtttInput = z.object({
   /** Trống là chưa biết chi phí. */ cost: dong('chi phí').nullable().default(null), /** Giá thu của gói, chỉ để đối chiếu. */ packagePrice: dong('giá thu').default(0), /** Tiền chênh lệch trọn gói. */ base: dong('tiền chênh lệch').default(0),
   paid: PtttPaidId.default('CHO'), note: text(2000).default(''),
   /** Chỉ gửi ai ở vị trí nào; tiền chia và phụ cấp đều do máy chủ tính. */
-  members: z.array(z.object({ position: z.number().int().min(0).max(11), personId: id.nullable(), /** Bỏ tên ghi trong sổ phẫu thuật mà không chọn ai. */ drop: z.boolean().optional() })).max(12), updatedAt: seen,
+  members: z.array(z.object({ position: z.number().int().min(0).max(PAY_END - 1), personId: id.nullable(), /** Tên sổ phẫu thuật ghi mà chưa chọn được người; không gửi là bỏ tên đó. */ name: text(150).optional() })).max(60), updatedAt: seen,
 });
 export type PtttInput = z.infer<typeof PtttInput>;
 export const PtttMove = z.object({ updatedAt: fresh });

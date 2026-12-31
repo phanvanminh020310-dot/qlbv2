@@ -5,7 +5,7 @@ import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { z } from 'zod';
 import type { PtttBookImport } from '@qlbs/contracts';
-import { PTTT_ROLES, calculate, foldKey, fromVnMinute, isTwin, parseClass, vnMinute, type PtttSibling } from '@qlbs/rules';
+import { foldKey, fromVnMinute, isTwin, parseClass, vnMinute, type PtttSibling } from '@qlbs/rules';
 import { record } from '../activity/log.ts';
 import { need, sessionOf } from '../auth/plugin.ts';
 import type { Db } from '../db/client.ts';
@@ -82,17 +82,15 @@ export function registerPtttBook(app: FastifyInstance, db: Db) {
         const bookKey = [key, foldKey(y.service), y.at].join('|'), near = seen.get(key) ?? [], me2: PtttSibling & { bookKey: string } = { id: 0, bookKey, mode: 'CHUA_CHON', ref: '', startAt: y.at, serviceHh: s?.hh ?? '', patient: y.patient, birth: '', gender: '' };
         if (near.some((x) => x.bookKey === bookKey || (s && isTwin(me2, { ...x, id: x.id || -1 })))) { same++; continue; } if (near.some((x) => foldKey(x.patient) !== foldKey(y.patient))) { skip(`Mã KCB ${y.kcb} đã có phiếu mang họ tên khác`); continue; }
         let rule = rules.get(day); if (!rule) { rule = await ruleFor(tx, day); rules.set(day, rule); } const mode = 'CHUA_CHON' as const, klass = y.klass || (s && !s.pending ? s.klass : '');
-        // Dụng cụ viên và gây mê chỉ có chỗ ở ca hai khoa; danh mục ghi một khoa thì phần dư chuyển sang ghi chú.
-        const more = [who.sleep, who.sleep2, who.tools, who.helper].some((x) => x.typed), deptCount = s?.depts === 1 ? 1 : s?.depts === 2 || more ? 2 : 1, last = who.tools.typed ? who.tools : who.helper, seat = [null, who.main, who.second, ...(deptCount === 2 ? [who.sleep, who.sleep2, last] : [])], left = [...(deptCount === 2 ? [] : [['Gây mê chính', who.sleep], ['Gây mê phụ', who.sleep2], ['Dụng cụ viên', who.tools]] as const), ...(deptCount === 2 && last === who.helper ? [] : [['Giúp việc', who.helper]] as const)].filter(([, x]) => x.typed);
-        const partner = deptCount === 2 ? [who.sleep, who.sleep2, last].map((x) => x.one?.unitId).find((x) => x && x !== unitId && units.has(x)) ?? null : null;
+        // Sổ ghi người theo đúng ba nhóm của phiếu phụ cấp; chọn trọn gói hay yêu cầu thì trang lập phiếu chuyển sang vị trí ê-kíp.
+        const more = [who.sleep, who.sleep2, who.tools, who.helper].some((x) => x.typed), deptCount = s?.depts === 1 ? 1 : s?.depts === 2 || more ? 2 : 1, seat = ([[20, who.main], [21, who.sleep], [30, who.second], [31, who.sleep2], [40, who.tools], [41, who.helper]] as const).filter(([, x]) => x.typed);
+        const partner = deptCount === 2 ? [who.sleep, who.sleep2, who.tools, who.helper].map((x) => x.one?.unitId).find((x) => x && x !== unitId && units.has(x)) ?? null : null;
         // Sổ không ghi phiếu hưởng loại tiền nào nên chưa tính tiền; khoa chọn hình thức rồi lưu thì máy chủ mới tính.
-        const sum = calculate(rule.config, { mode, method: 'CHI_TIET', deptCount, base: 0 }), placed = new Set(sum.people.map((x) => x.position)), gone = seat.flatMap((x, i) => (x?.typed && !placed.has(i) ? [[PTTT_ROLES[i]!, x] as const] : []));
-        const note = [...gone, ...left].map(([k, x]) => `${k}: ${x.typed}`).join('; ');
-        for (const [i, x] of seat.entries()) if (x?.why && placed.has(i)) { const k = nameKey(x.typed), w = names.get(k) ?? { name: x.typed, count: 0, why: x.why }; w.count++; names.set(k, w); } if (!s) { const k = foldKey(y.service), w = lost.get(k) ?? { name: y.service, count: 0 }; w.count++; lost.set(k, w); }
+        for (const [, x] of seat) if (x.why) { const k = nameKey(x.typed), w = names.get(k) ?? { name: x.typed, count: 0, why: x.why }; w.count++; names.set(k, w); } if (!s) { const k = foldKey(y.service), w = lost.get(k) ?? { name: y.service, count: 0 }; w.count++; lost.set(k, w); }
         perUnit.set(unitId, (perUnit.get(unitId) ?? 0) + 1); seen.set(key, [...near, me2]); if (save !== '1') { rows.length++; continue; }
         rows.push({
-          x: { kcb: y.kcb, kcbKey: key, patient: y.patient, timed: true, unitId, partnerUnitId: partner, deptCount, startAt: fromVnMinute(y.at), mode, method: 'CHI_TIET', serviceId: s?.id ?? null, serviceHh: s?.hh ?? '', serviceCode: s?.code ?? '', serviceName: s?.name ?? y.service, serviceGroup: s?.groupName ?? '', klass, qty: 1, cost: null, paid: 'CHO', ruleId: rule.id, note: note && `Sổ phẫu thuật còn ghi ${note}`, bookKey, createdBy: me.id },
-          team: sum.people.map((x) => { const w = seat[x.position]; return { position: x.position, personId: w?.one?.id ?? null, staffCode: w?.one?.code ?? '', name: w?.one?.name ?? w?.typed ?? '', percent: x.percent, amount: x.amount, allowance: x.allowance }; }),
+          x: { kcb: y.kcb, kcbKey: key, patient: y.patient, timed: true, unitId, partnerUnitId: partner, deptCount, startAt: fromVnMinute(y.at), mode, method: 'CHI_TIET', serviceId: s?.id ?? null, serviceHh: s?.hh ?? '', serviceCode: s?.code ?? '', serviceName: s?.name ?? y.service, serviceGroup: s?.groupName ?? '', klass, qty: 1, cost: null, paid: 'CHO', ruleId: rule.id, bookKey, createdBy: me.id },
+          team: seat.map(([position, x]) => ({ position, personId: x.one?.id ?? null, staffCode: x.one?.code ?? '', name: x.one?.name ?? x.typed })),
         });
       }
       if (save === '1') {
