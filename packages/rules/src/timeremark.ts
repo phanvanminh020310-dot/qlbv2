@@ -1,4 +1,4 @@
-/** Nhận xét tự điền từ ký hiệu đã chấm, ví dụ "Đi phép từ ngày 06/11 - 10/11, 12/11". Hàm thuần, máy chủ và giao diện dùng chung. */
+/** Nhận xét tự điền từ ký hiệu đã chấm, ví dụ "Đi phép ngày 21/12", "Đi phép từ ngày 01/12 - 06/12". Hàm thuần, máy chủ và giao diện dùng chung. */
 import type { Mark, WorkCalendar } from './timesheet.ts';
 
 /** Cách ghi mặc định; bệnh viện sửa được trong Cấu hình. */
@@ -16,7 +16,8 @@ function saidByHand(word: string, typed: string) {
 /**
  * `days` là các ngày của tháng theo thứ tự. Chỉ các ngày lịch liên tiếp cùng ký hiệu mới gộp thành một khoảng;
  * cuối tuần, ngày lễ hay ngày trống ở giữa đều tách khoảng, không ghi như thể đã chấm các ngày đó.
- * Khoảng ghi gọn "01/12 - 04/12", ngày lẻ "09/12", các khoảng/ngày cách nhau dấu phẩy.
+ * Ngày lẻ bỏ chữ "từ": "Đi phép ngày 01/12, 04/12". Khoảng liên tiếp: "Đi phép từ ngày 01/12 - 06/12".
+ * Trộn khoảng và ngày lẻ ghi rõ từng cụm, ví dụ "Đi phép ngày 01/12, từ ngày 04/12 - 05/12, ngày 09/12".
  * Riêng HN/HN2 chỉ ghi "Đi học ngắn hạn", không thống kê ngày. Mỗi lý do một dòng, xếp theo ngày bắt đầu.
  * `cal` giữ trong chữ ký để nơi gọi không phải đổi, không còn dùng để gộp.
  */
@@ -40,8 +41,16 @@ export function autoRemark(days: string[], marks: Mark[], _cal: WorkCalendar, wo
       continue;
     }
     if (saidByHand(word, typed)) continue;
-    const parts = runs.map(([a, b]) => a === b ? dm(a) : `${dm(a)} - ${dm(b)}`);
-    out.push({ from: runs[0]![0], text: `${word} từ ngày ${parts.join(', ')}` });
+    // Cụm ngày lẻ ghi "ngày 01/12, 04/12" (không có "từ"); khoảng ghi "từ ngày 01/12 - 06/12".
+    // Khoảng đứng ngay sau khoảng trước thì gọn thành "07/12 - 08/12"; sau cụm ngày lẻ phải có lại "từ" cho rõ.
+    const parts: string[] = []; let singles: string[] = [], afterRange = false;
+    const flush = () => { if (singles.length) { parts.push(`ngày ${singles.join(', ')}`); singles = []; afterRange = false; } };
+    for (const [a, b] of runs) {
+      if (a === b) singles.push(dm(a));
+      else { flush(); parts.push(afterRange ? `${dm(a)} - ${dm(b)}` : `từ ngày ${dm(a)} - ${dm(b)}`); afterRange = true; }
+    }
+    flush();
+    out.push({ from: runs[0]![0], text: `${word} ${parts.join(', ')}` });
   }
   return out.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0)).map((x) => x.text).join('\n');
 }
