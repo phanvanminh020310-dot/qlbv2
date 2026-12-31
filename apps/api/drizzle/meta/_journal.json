@@ -127,6 +127,20 @@
       "when": 1798447300199,
       "tag": "0017_muc_va_phu_cap",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798695034207,
+      "tag": "0018_so_phau_thuat",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798702691889,
+      "tag": "0019_can_cu_phu_cap",
+      "breakpoints": true
     }
   ]
 }

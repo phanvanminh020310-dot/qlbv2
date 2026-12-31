@@ -64,9 +64,11 @@ it('trọn gói cần đúng ảnh; đổi số tiền thì phải gắn lại',
   expect((await send(`/pttt/cases/${id}/proof`, noi, PNG)).statusCode).toBe(201); expect((await move(noi, id, 'done')).code).toBe(200); expect((await get(noi, id)).peopleTotal).toBe(114_000); expect((await send(`/pttt/cases/${id}/proof`, noi, PNG)).statusCode).toBe(409);
 });
 it('phụ cấp: máy chủ tính theo loại, bỏ qua số tiền gửi lên; ca chia tiền tự có phụ cấp', async () => {
-  const id = await make(noi, { mode: 'PHU_CAP', members: [{ position: 1, personId: 62, amount: 9_000_000 }] }), y = await get(noi, id); expect([y.base, y.peopleTotal, y.fundTotal, y.cost, y.allowanceTotal]).toEqual([0, 250_000, 0, null, 0]); expect((await move(noi, id, 'done')).code).toBe(200);
+  const id = await make(noi, { mode: 'PHU_CAP', members: [{ position: 20, personId: 62, amount: 9_000_000 }] }), y = await get(noi, id); expect([y.base, y.peopleTotal, y.fundTotal, y.cost, y.allowanceTotal]).toEqual([0, 250_000, 0, null, 0]); expect((await move(noi, id, 'done')).code).toBe(200);
   const a = await get(noi, await make(noi, { method: 'QUY', members: [{ position: 1, personId: 62 }] })); expect([a.peopleTotal, a.fundTotal, a.allowanceTotal]).toEqual([0, 300_000, 250_000]); expect((await move(noi, a.id, 'done')).code).toBe(200);
-  const none = await make(noi, { mode: 'PHU_CAP', serviceId: await service({ klass: '' }) }); expect((await move(noi, none, 'done')).body.fields).toHaveProperty('klass');
+  // Danh mục chưa có loại PT/TT thì không lập được phiếu phụ cấp, dù phiếu tự ghi loại; phiếu luôn lấy loại của danh mục.
+  const ask = async (p: object) => x.call(noi, 'POST', '/pttt/cases', { kcb: 'PC1', patient: 'Người Bệnh Loại', unitId: 1, deptCount: 1, startAt: '2026-12-05', mode: 'PHU_CAP', members: [{ position: 20, personId: 62 }], ...p });
+  expect((await ask({ serviceId: await service({ klass: '' }), klass: 'PDB' })).body.fields).toHaveProperty('mode'); const own = await ask({ serviceId: await service({ klass: 'T3' }), klass: 'PDB' }); expect(own.code, own.text).toBe(201); expect((await get(noi, own.body.id)).klass).toBe('T3');
 });
 it('phiếu tiền giường: tự có số phiếu, chỉ cần ngày, vào quỹ khoa và quỹ bệnh viện; đổi mục thì phải tính lại', async () => {
   const bed = await service({ groupName: 'Mục I', klass: '', request: 0, hospital: 300_000 }), body = { mode: 'KHOAN', serviceId: bed, startAt: '2026-08-10', qty: 5, cost: 500_000, item: 'Tiền giường khối nội', members: [] }, id = await make(noi, body), y = await get(noi, id);

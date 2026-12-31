@@ -47,13 +47,13 @@ test('chia theo mục: giường, bồi dưỡng, khoản cố định', () => {
   const bad = (x: Partial<(typeof PTTT_EXTRA)[number]>, i = 0) => configProblem({ ...rule, extra: PTTT_EXTRA.map((y, j) => (j === i ? { ...y, ...x } : y)) }); expect(bad({ rate: 101 })).toContain('chưa đúng'); expect(bad({ to: ' ' })).toContain('nơi nhận'); expect(bad({ basis: 'GIA' })).toContain('cùng một thứ'); expect(bad({ into: 'VIEN' })).toContain('hai dòng'); expect(bad({ rate: 90 }, 5)).toContain('quá 100%');
 });
 test('phụ cấp tự tính theo loại, chỉ cho vị trí có người, không trừ vào tiền đem chia', () => {
-  const run = (mode: PtttMode, method: PtttMethod, klass: string, has = (_: number) => true) => calculate(rule, { mode, method, deptCount: 1, base: 1_000_000, klass, filled: has });
+  const run = (mode: PtttMode, method: PtttMethod, klass: string, has = (_: number) => true) => calculate(rule, { mode, method, deptCount: 1, base: 1_000_000, klass, day: '2026-12-31', filled: has });
   const plain = run('YEU_CAU', 'CHI_TIET', ''), a = run('YEU_CAU', 'CHI_TIET', 'P1'); expect(a.people.map((x) => x.amount)).toEqual(plain.people.map((x) => x.amount)); expect(a.people.map((x) => x.allowance)).toEqual([0, 250_000, 180_000]); expect([plain.allowanceTotal, a.allowanceTotal, a.fundTotal]).toEqual([0, 430_000, plain.fundTotal]);
   expect(run('YEU_CAU', 'CHI_TIET', 'P1', (i) => i === 1).allowanceTotal).toBe(250_000); const q = run('YEU_CAU', 'QUY', 'P1'); expect(q.people.map((x) => [x.position, x.percent, x.amount, x.allowance])).toEqual([[1, null, 0, 250_000], [2, null, 0, 180_000]]); expect([q.peopleTotal, q.fundTotal]).toEqual([0, 300_000]);
-  const p = run('PHU_CAP', 'CHI_TIET', 'P1'); expect(p.people.map((x) => x.amount)).toEqual([0, 250_000, 180_000]); expect([p.peopleTotal, p.allowanceTotal]).toEqual([430_000, 0]);
+  const p = run('PHU_CAP', 'CHI_TIET', 'P1', (i) => [20, 22, 30, 41].includes(i)); expect(p.people.map((x) => [x.role, x.amount])).toEqual([['Mổ chính', 250_000], ['Châm tê chính', 250_000], ['Phụ mổ', 180_000], ['Người giúp việc', 140_000]]); expect([p.peopleTotal, p.allowanceTotal]).toEqual([820_000, 0]);
 });
 
-const person = (position: number, personId: number | null, amount = 1000) => ({ role: `Vị trí ${position}`, allowance: 0, position, personId, staffCode: `M${personId}`, name: `Người ${personId}`, amount });
+const person = (position: number, personId: number | null, amount = 1000) => ({ role: `Vị trí ${position}`, allowance: 0, position, personId, staffCode: `M${personId}`, name: personId ? `Người ${personId}` : '', amount });
 const draft = (x: Partial<PtttDraft> = {}): PtttDraft => ({ id: 0, kcb: 'KCB1', patient: 'Người Bệnh', birth: '', gender: '', ref: '', unitId: 1, partnerUnitId: null, deptCount: 1, startAt: '2026-12-01T08:00', endAt: null, mode: 'YEU_CAU', method: 'CHI_TIET', serviceHh: '10', serviceCode: 'PT10', serviceGroup: 'DVKT 1 khoa', section: '', item: '', klass: '', lines: [], allowanceTotal: 0, catalogPrice: 1_000_000, qty: 1, price: 1_000_000, cost: 0, paid: 'TU_TRA', base: 1_000_000, note: '', people: [person(0, 1), person(1, 2), person(2, 3)], peopleTotal: 3000, ...x });
 const near = (x: Partial<PtttSibling> = {}): PtttSibling => ({ id: 9, mode: 'YEU_CAU', ref: '', startAt: '2026-12-02T08:00', serviceHh: '11', patient: 'nguoi benh', birth: '', gender: '', ...x });
 test('chống trùng và đối chiếu người bệnh', () => {
@@ -71,6 +71,19 @@ test('điều kiện hoàn tất', () => {
   const pay = { mode: 'PHU_CAP' as const, klass: 'P1', price: 0, base: 0, cost: null }; expect(done({ ...pay, people: [person(0, null, 0), person(1, 2), person(2, null, 0)], peopleTotal: 1000 })).toBe(''); expect(done({ ...pay, klass: '' })).toContain('loại PT/TT'); expect(done({ ...pay, people: [], peopleTotal: 0 })).toContain('nhận phụ cấp');
   const part = (item: string, section = 'I', x: Partial<PtttDraft> = {}): Partial<PtttDraft> => ({ mode: 'KHOAN', section, item, serviceGroup: `Mục ${section}`, lines: extraLines(rule, section, item), people: [], peopleTotal: 0, ...x }); expect(done(part('Tiền giường khối nội'))).toBe(''); expect(done(part(''))).toContain('nội dung'); expect(done(part('Giường vượt định mức'))).toContain('Chưa rõ'); expect(done(part('Tiền giường khối nội', 'I', { cost: null, base: 0 }))).toContain('chi phí'); expect(done(part('Xe chuyển bệnh', '4.6', { base: 0, cost: null, catalogPrice: 0 }))).not.toContain('lớn hơn 0');
   expect(ptttWarnings(draft({ serviceGroup: 'Mục 3.5, DVKT 1 khoa' }))).toEqual([]); expect(ptttWarnings(draft({ serviceGroup: 'Mục 3.5' }))[0]).toContain('chưa ghi'); expect(ptttWarnings(draft({ method: 'QUY', klass: 'P1' }))[0]).toContain('phụ cấp');
+});
+test('từ 01/01/2027 mỗi phiếu chỉ hưởng một loại tiền', () => {
+  const run = (mode: PtttMode, day: string, method: PtttMethod = 'CHI_TIET') => calculate(rule, { mode, method, deptCount: 1, section: 'I', item: 'Tiền giường khối nội', base: 1_000_000, klass: 'P1', day });
+  for (const mode of ['GOI', 'YEU_CAU', 'KHOAN'] as const) expect(run(mode, '2027-01-01').allowanceTotal, mode).toBe(0); expect(run('YEU_CAU', '2027-01-01T00:00', 'QUY').people).toEqual([]);
+  expect(run('YEU_CAU', '2027-01-01').peopleTotal).toBe(run('YEU_CAU', '2026-12-31').peopleTotal); expect([run('YEU_CAU', '2026-12-31T23:59').allowanceTotal, run('GOI', '2026-12-31').allowanceTotal]).toEqual([430_000, 0]);
+  expect([run('PHU_CAP', '2027-01-01').peopleTotal, run('PHU_CAP', '2027-01-01').allowanceTotal, run('PHU_CAP', '2027-01-01').fundTotal]).toEqual([570_000, 0, 0]); const none = run('CHUA_CHON', '2027-01-01'); expect([none.people.length, none.peopleTotal, none.fundTotal, none.allowanceTotal, outerShares(rule, 'CHUA_CHON', 1_000_000).length]).toEqual([3, 0, 0, 0, 0]);
+});
+test('một dịch vụ không hưởng hai loại tiền; mã KCB có nhiều phiếu dịch vụ khác nhau thì được', () => {
+  const asked = near({ serviceHh: '10', startAt: '2026-12-01T21:00', ref: 'PT1' }), pay = { mode: 'PHU_CAP' as const, startAt: '2026-12-01T08:00', klass: 'P1', price: 0, base: 0, cost: null }, field = (d: PtttDraft, s: PtttSibling, done = false) => ptttProblem(d, [s], done, null)?.field;
+  expect(ptttProblem(draft(pay), [asked], false, null)?.text).toBe('Dịch vụ này cùng ngày đã có phiếu PT1 hưởng theo yêu cầu. Một dịch vụ chỉ hưởng một loại tiền.'); expect(field(draft(pay), { ...asked, mode: 'GOI' })).toBe('mode'); expect(field(draft({ mode: 'GOI' }), { ...asked, mode: 'PHU_CAP' })).toBe('mode');
+  expect([field(draft(pay), { ...asked, serviceHh: '11' }), field(draft(pay), { ...asked, mode: 'CHUA_CHON' }), field(draft(pay), { ...asked, mode: 'PHU_CAP' })]).toEqual([undefined, undefined, undefined]);
+  const later = { ...asked, startAt: '2026-12-03' }; expect([field(draft(pay), later), field(draft(pay), later, true), field(draft({ ...pay, note: 'Làm lại lần hai' }), later, true)]).toEqual([undefined, 'note', undefined]);
+  expect(ptttProblem(draft({ ...pay, note: 'x', people: [person(20, 1), person(30, 1)] }), [], true, null)?.text).toContain('nhập hai lần');
 });
 test('đọc giá, loại và giờ', () => {
   expect(['1.234.567', '1,234,567 đ', '100000000', '', '12.5', '-5', '1234.567'].map(parseDong)).toEqual([1234567, 1234567, 100000000, 0, null, null, null]); expect(['Thủ thuật loại 2', 'pdb', '', 'loại lạ'].map(parseClass)).toEqual(['T2', 'PDB', '', null]);

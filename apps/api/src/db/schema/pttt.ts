@@ -31,15 +31,16 @@ export const ptttCases = pgTable('pttt_cases', {
   unitId: integer('unit_id').notNull().references(() => units.id), partnerUnitId: integer('partner_unit_id').references(() => units.id), deptCount: integer('dept_count').default(1).notNull(), startAt: at('start_at').notNull(), /** Không ghi giờ thì `startAt` là đầu ngày. */ timed: boolean('timed').default(true).notNull(), endAt: at('end_at'),
   mode: text('mode').$type<PtttMode>().notNull(), method: text('method').$type<PtttMethod>().default('CHI_TIET').notNull(),
   /** Kỹ thuật ghi lại như lúc lập phiếu, danh mục đổi sau cũng không ảnh hưởng. */
-  serviceId: integer('service_id').notNull().references(() => ptttServices.id), serviceHh: text('service_hh').notNull(), serviceCode: text('service_code').notNull(), serviceName: text('service_name').notNull(), serviceGroup: word('service_group'), section: word('section'), /** Nội dung của mục khi chia theo mục. */ item: word('item'), klass: word('klass'),
+  serviceId: integer('service_id').references(() => ptttServices.id), serviceHh: text('service_hh').notNull(), serviceCode: text('service_code').notNull(), serviceName: text('service_name').notNull(), serviceGroup: word('service_group'), section: word('section'), /** Nội dung của mục khi chia theo mục. */ item: word('item'), klass: word('klass'),
   qty: numeric('qty', { precision: 12, scale: 3, mode: 'number' }).default(1).notNull(), unitPrice: dong('unit_price'), price: dong('price'), /** Trống là chưa biết chi phí. */ cost: bigint('cost', { mode: 'number' }), paid: text('paid').$type<PtttPaid>().default('CHO').notNull(),
   base: dong('base'), peopleTotal: dong('people_total'), fundTotal: dong('fund_total'), /** Phụ cấp PT/TT, lấy từ Quỹ bệnh viện, không nằm trong tiền đem chia. */ allowanceTotal: dong('allowance_total'), ruleId: integer('rule_id').notNull().references(() => ptttRules.id), note: word('note'),
   /** Ảnh minh chứng nằm ở bảng `files`, gắn với đúng số tiền, mã KCB và họ tên lúc tải lên. Không đặt khoá ngoại để việc chuyển, dọn bảng `files` không vướng phân hệ này. */
   proofId: integer('proof_id'), proof: jsonb('proof').$type<{ amount: number; kcb: string; patient: string }>(),
   doneAt: at('done_at'), doneBy: integer('done_by'), approvedAt: at('approved_at'), approvedBy: integer('approved_by'), /** Lý do bị trả lại; hoàn tất lại thì xoá. */ returned: word('returned'), createdBy: integer('created_by').references(() => people.id), createdAt: now('created_at'), updatedAt: now('updated_at'), deletedAt: at('deleted_at'),
+  /** Dòng của sổ phẫu thuật mà phiếu này lập từ đó, để nhập lại sổ không ra phiếu trùng. */ bookKey: text('book_key'),
   search: folded(sql`fold_vi(kcb || ' ' || patient || ' ' || ref || ' ' || service_code || ' ' || service_name)`),
 }, (t) => [
-  uniqueIndex('pttt_cases_pack_uq').on(t.kcbKey).where(sql`${t.mode} = 'GOI' and ${t.deletedAt} is null`), index('pttt_cases_kcb_idx').on(t.kcbKey), index('pttt_cases_unit_idx').on(t.unitId, t.startAt), index('pttt_cases_partner_idx').on(t.partnerUnitId), index('pttt_cases_start_idx').on(t.startAt),
+  uniqueIndex('pttt_cases_pack_uq').on(t.kcbKey).where(sql`${t.mode} = 'GOI' and ${t.deletedAt} is null`), uniqueIndex('pttt_cases_book_uq').on(t.bookKey).where(sql`${t.deletedAt} is null`), index('pttt_cases_kcb_idx').on(t.kcbKey), index('pttt_cases_unit_idx').on(t.unitId, t.startAt), index('pttt_cases_partner_idx').on(t.partnerUnitId), index('pttt_cases_start_idx').on(t.startAt),
   index('pttt_cases_service_idx').on(t.serviceId), index('pttt_cases_rule_idx').on(t.ruleId), index('pttt_cases_search_idx').using('gin', sql`${t.search} gin_trgm_ops`), check('pttt_cases_dept', sql`${t.deptCount} in (1, 2)`),
 ]);
 
