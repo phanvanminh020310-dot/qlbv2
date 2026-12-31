@@ -5,16 +5,15 @@ import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { z } from 'zod';
 import type { PtttBookImport } from '@qlbs/contracts';
-import { PTTT_ROLES, calculate, extraBase, extraItems, extraLines, foldKey, fromVnMinute, isTwin, parseClass, requestMoney, vnMinute, type PtttSibling } from '@qlbs/rules';
+import { PTTT_ROLES, calculate, foldKey, fromVnMinute, isTwin, parseClass, vnMinute, type PtttSibling } from '@qlbs/rules';
 import { record } from '../activity/log.ts';
 import { need, sessionOf } from '../auth/plugin.ts';
 import type { Db } from '../db/client.ts';
-import { people as p, ptttCases as c, ptttFunds as f, ptttMembers as m, ptttServices as d, units as u } from '../db/schema/index.ts';
+import { people as p, ptttCases as c, ptttMembers as m, ptttServices as d, units as u } from '../db/schema/index.ts';
 import type { Tx } from '../lib/db.ts';
 import { AppError, parse } from '../lib/errors.ts';
 import { canIn } from '../lib/reach.ts';
 import { cellText } from '../lib/sheet.ts';
-import { priceOf } from './cases.ts';
 import { closedMonths, closedText, lockMonths } from './review.ts';
 import { lockRules, ruleFor } from './rules.ts';
 import { serviceOn } from './services.ts';
@@ -71,7 +70,7 @@ export function registerPtttBook(app: FastifyInstance, db: Db) {
       for (const x of await tx.select({ id: d.id, name: d.name, klass: d.klass }).from(d).where(eq(d.active, true))) { const k = foldKey(x.name); byService.set(k, [...(byService.get(k) ?? []), x]); }
       const seen = new Map<string, (PtttSibling & { bookKey: string | null })[]>(), keys = [...new Set(lines.map((x) => foldKey(x.kcb)))]; for (let i = 0; i < keys.length; i += CHUNK) for (const x of await tx.select({ id: c.id, kcbKey: c.kcbKey, bookKey: c.bookKey, mode: c.mode, ref: c.ref, startAt: c.startAt, timed: c.timed, serviceHh: c.serviceHh, patient: c.patient, birth: c.birth, gender: c.gender }).from(c).where(and(inArray(c.kcbKey, keys.slice(i, i + CHUNK)), isNull(c.deletedAt)))) seen.set(x.kcbKey, [...(seen.get(x.kcbKey) ?? []), { ...x, startAt: vnMinute(x.startAt).slice(0, x.timed ? 16 : 10) }]);
 
-      const names = new Map<string, { name: string; count: number; why: string }>(), lost = new Map<string, { name: string; count: number }>(), perUnit = new Map<number, number>(), rows: { x: typeof c.$inferInsert; team: Omit<typeof m.$inferInsert, 'caseId'>[]; funds: Omit<typeof f.$inferInsert, 'caseId'>[] }[] = []; let same = 0, other = 0, homeless = 0;
+      const names = new Map<string, { name: string; count: number; why: string }>(), lost = new Map<string, { name: string; count: number }>(), perUnit = new Map<number, number>(), rows: { x: typeof c.$inferInsert; team: Omit<typeof m.$inferInsert, 'caseId'>[] }[] = []; let same = 0, other = 0, homeless = 0;
       /** Chỉ gắn khi đúng một người mang tên đó; trùng tên thì để người dùng chọn, không đoán theo khoa. */
       const find = (typed: string) => { const l = typed ? sameName.get(nameKey(typed)) ?? [] : []; return { typed, one: l.length === 1 ? l[0]! : null, home: l.length && l.every((x) => x.unitId === l[0]!.unitId) ? l[0]!.unitId : null, why: !typed || l.length === 1 ? '' : l.length ? `Có ${l.length} người cùng tên: ${l.map((x) => [x.code, units.get(x.unitId ?? 0)].filter(Boolean).join(', ') || 'chưa có khoa').join('; ')}` : 'Không có trong danh sách nhân sự' }; };
       const serviceAt = async (id: number, day: string) => { const k = `${id} ${day}`; let x = prices.get(k); if (!x) { x = await serviceOn(tx, id, day); prices.set(k, x); } return x; };
@@ -80,19 +79,20 @@ export function registerPtttBook(app: FastifyInstance, db: Db) {
         const who = { main: find(y.team.main), second: find(y.team.second), sleep: find(y.team.sleep), sleep2: find(y.team.sleep2), tools: find(y.team.tools), helper: find(y.team.helper) }, home = who.main.home && units.has(who.main.home) ? who.main.home : null, unitId = home ?? fallback; if (!unitId) { homeless++; continue; } if (!canIn(me, 'pttt.entry', unitId)) { other++; continue; }
         // Tên đúng y trong danh mục; không có thì bỏ ghi chú trong ngoặc ở cuối, khi đó loại PT/TT cũng phải khớp.
         const full = byService.get(foldKey(y.service)) ?? [], short = full.length ? [] : (byService.get(foldKey(bare(y.service))) ?? []).filter((x) => !y.klass || !x.klass || x.klass === y.klass), hit = full.length ? full : short, s = hit.length === 1 ? await serviceAt(hit[0]!.id, day) : null;
-        const bookKey = [key, foldKey(y.service), y.at].join('|'), near = seen.get(key) ?? [], me2: PtttSibling & { bookKey: string } = { id: 0, bookKey, mode: 'YEU_CAU', ref: '', startAt: y.at, serviceHh: s?.hh ?? '', patient: y.patient, birth: '', gender: '' };
+        const bookKey = [key, foldKey(y.service), y.at].join('|'), near = seen.get(key) ?? [], me2: PtttSibling & { bookKey: string } = { id: 0, bookKey, mode: 'CHUA_CHON', ref: '', startAt: y.at, serviceHh: s?.hh ?? '', patient: y.patient, birth: '', gender: '' };
         if (near.some((x) => x.bookKey === bookKey || (s && isTwin(me2, { ...x, id: x.id || -1 })))) { same++; continue; } if (near.some((x) => foldKey(x.patient) !== foldKey(y.patient))) { skip(`Mã KCB ${y.kcb} đã có phiếu mang họ tên khác`); continue; }
-        let rule = rules.get(day); if (!rule) { rule = await ruleFor(tx, day); rules.set(day, rule); } const items = s ? extraItems(rule.config, s.section) : [], part = items.length > 0, item = items.length === 1 ? items[0]! : '', mode = part ? 'KHOAN' as const : 'YEU_CAU' as const, klass = y.klass || (s && !s.pending ? s.klass : '');
+        let rule = rules.get(day); if (!rule) { rule = await ruleFor(tx, day); rules.set(day, rule); } const mode = 'CHUA_CHON' as const, klass = y.klass || (s && !s.pending ? s.klass : '');
         // Dụng cụ viên và gây mê chỉ có chỗ ở ca hai khoa; danh mục ghi một khoa thì phần dư chuyển sang ghi chú.
-        const more = [who.sleep, who.sleep2, who.tools, who.helper].some((x) => x.typed), deptCount = part || s?.depts === 1 ? 1 : s?.depts === 2 || more ? 2 : 1, last = who.tools.typed ? who.tools : who.helper, seat = [null, who.main, who.second, ...(deptCount === 2 ? [who.sleep, who.sleep2, last] : [])], left = [...(deptCount === 2 ? [] : [['Gây mê chính', who.sleep], ['Gây mê phụ', who.sleep2], ['Dụng cụ viên', who.tools]] as const), ...(deptCount === 2 && last === who.helper ? [] : [['Giúp việc', who.helper]] as const)].filter(([, x]) => x.typed);
-        const partner = deptCount === 2 ? [who.sleep, who.sleep2, last].map((x) => x.one?.unitId).find((x) => x && x !== unitId && units.has(x)) ?? null : null, unitPrice = s ? part ? priceOf(s) : s.request : 0, money = part ? extraBase(extraLines(rule.config, s!.section, item), 1, unitPrice, null) : requestMoney(1, unitPrice, null, false), section = part ? s!.section : '';
-        const sum = calculate(rule.config, { mode, method: 'CHI_TIET', deptCount, section, item, base: money.base, qty: 1, klass, filled: (i) => !!seat[i]?.one }), placed = new Set(sum.people.map((x) => x.position)), gone = seat.flatMap((x, i) => (x?.typed && !placed.has(i) ? [[PTTT_ROLES[i]!, x] as const] : []));
+        const more = [who.sleep, who.sleep2, who.tools, who.helper].some((x) => x.typed), deptCount = s?.depts === 1 ? 1 : s?.depts === 2 || more ? 2 : 1, last = who.tools.typed ? who.tools : who.helper, seat = [null, who.main, who.second, ...(deptCount === 2 ? [who.sleep, who.sleep2, last] : [])], left = [...(deptCount === 2 ? [] : [['Gây mê chính', who.sleep], ['Gây mê phụ', who.sleep2], ['Dụng cụ viên', who.tools]] as const), ...(deptCount === 2 && last === who.helper ? [] : [['Giúp việc', who.helper]] as const)].filter(([, x]) => x.typed);
+        const partner = deptCount === 2 ? [who.sleep, who.sleep2, last].map((x) => x.one?.unitId).find((x) => x && x !== unitId && units.has(x)) ?? null : null;
+        // Sổ không ghi phiếu hưởng loại tiền nào nên chưa tính tiền; khoa chọn hình thức rồi lưu thì máy chủ mới tính.
+        const sum = calculate(rule.config, { mode, method: 'CHI_TIET', deptCount, base: 0 }), placed = new Set(sum.people.map((x) => x.position)), gone = seat.flatMap((x, i) => (x?.typed && !placed.has(i) ? [[PTTT_ROLES[i]!, x] as const] : []));
         const note = [...gone, ...left].map(([k, x]) => `${k}: ${x.typed}`).join('; ');
         for (const [i, x] of seat.entries()) if (x?.why && placed.has(i)) { const k = nameKey(x.typed), w = names.get(k) ?? { name: x.typed, count: 0, why: x.why }; w.count++; names.set(k, w); } if (!s) { const k = foldKey(y.service), w = lost.get(k) ?? { name: y.service, count: 0 }; w.count++; lost.set(k, w); }
         perUnit.set(unitId, (perUnit.get(unitId) ?? 0) + 1); seen.set(key, [...near, me2]); if (save !== '1') { rows.length++; continue; }
         rows.push({
-          x: { kcb: y.kcb, kcbKey: key, patient: y.patient, timed: true, section, item, unitId, partnerUnitId: partner, deptCount, startAt: fromVnMinute(y.at), mode, method: 'CHI_TIET', serviceId: s?.id ?? null, serviceHh: s?.hh ?? '', serviceCode: s?.code ?? '', serviceName: s?.name ?? y.service, serviceGroup: s?.groupName ?? '', klass, qty: 1, unitPrice, price: money.price, cost: null, paid: 'CHO', base: money.base, peopleTotal: sum.peopleTotal, fundTotal: sum.fundTotal, allowanceTotal: sum.allowanceTotal, ruleId: rule.id, note: note && `Sổ phẫu thuật còn ghi ${note}`, bookKey, createdBy: me.id },
-          team: sum.people.map((x) => { const w = seat[x.position]; return { position: x.position, personId: w?.one?.id ?? null, staffCode: w?.one?.code ?? '', name: w?.one?.name ?? w?.typed ?? '', percent: x.percent, amount: x.amount, allowance: x.allowance }; }), funds: sum.funds.map(({ name: _, ...x }) => ({ ...x, unitId: x.side ? partner ?? (part ? unitId : null) : unitId })),
+          x: { kcb: y.kcb, kcbKey: key, patient: y.patient, timed: true, unitId, partnerUnitId: partner, deptCount, startAt: fromVnMinute(y.at), mode, method: 'CHI_TIET', serviceId: s?.id ?? null, serviceHh: s?.hh ?? '', serviceCode: s?.code ?? '', serviceName: s?.name ?? y.service, serviceGroup: s?.groupName ?? '', klass, qty: 1, cost: null, paid: 'CHO', ruleId: rule.id, note: note && `Sổ phẫu thuật còn ghi ${note}`, bookKey, createdBy: me.id },
+          team: sum.people.map((x) => { const w = seat[x.position]; return { position: x.position, personId: w?.one?.id ?? null, staffCode: w?.one?.code ?? '', name: w?.one?.name ?? w?.typed ?? '', percent: x.percent, amount: x.amount, allowance: x.allowance }; }),
         });
       }
       if (save === '1') {
@@ -105,10 +105,10 @@ export function registerPtttBook(app: FastifyInstance, db: Db) {
   });
 }
 interface Staff { id: number; name: string; code: string; unitId: number | null }
-/** Ghi một đợt phiếu kèm ê-kíp và quỹ; số phiếu đánh theo thứ tự lập như phiếu lập tay. */
-async function put(tx: Tx, rows: { x: typeof c.$inferInsert; team: Omit<typeof m.$inferInsert, 'caseId'>[]; funds: Omit<typeof f.$inferInsert, 'caseId'>[] }[]) {
+/** Ghi một đợt phiếu kèm ê-kíp; số phiếu đánh theo thứ tự lập như phiếu lập tay. */
+async function put(tx: Tx, rows: { x: typeof c.$inferInsert; team: Omit<typeof m.$inferInsert, 'caseId'>[] }[]) {
   const made = new Map((await tx.insert(c).values(rows.map((y) => y.x)).returning({ id: c.id, key: c.bookKey })).map((y) => [y.key, y.id])), ids = [...made.values()];
   await tx.update(c).set({ ref: sql`'PT' || lpad(${c.id}::text, greatest(6, length(${c.id}::text)), '0')` }).where(inArray(c.id, ids));
-  const members = rows.flatMap((y) => y.team.map((w) => ({ ...w, caseId: made.get(y.x.bookKey!)! }))), funds = rows.flatMap((y) => y.funds.map((w) => ({ ...w, caseId: made.get(y.x.bookKey!)! })));
-  if (members.length) await tx.insert(m).values(members); if (funds.length) await tx.insert(f).values(funds);
+  const members = rows.flatMap((y) => y.team.map((w) => ({ ...w, caseId: made.get(y.x.bookKey!)! })));
+  if (members.length) await tx.insert(m).values(members);
 }

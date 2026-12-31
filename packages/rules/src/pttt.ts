@@ -3,7 +3,8 @@
 import { foldVi } from './grid.ts';
 
 /** KHOAN chia theo mục của quyết định (tiền giường, bồi dưỡng, khoản khác). PHU_CAP chỉ tính phụ cấp, dùng cho ca không chia kích cầu. */
-export const PTTT_MODES = { GOI: 'Trọn gói', YEU_CAU: 'Theo yêu cầu', KHOAN: 'Theo mục', PHU_CAP: 'Phụ cấp PT/TT' } as const;
+/** Người lập phiếu chọn phiếu hưởng loại tiền nào. CHUA_CHON là phiếu nháp nhập từ sổ phẫu thuật, sổ không ghi nên để khoa chọn. */
+export const PTTT_MODES = { GOI: 'Trọn gói', YEU_CAU: 'Theo yêu cầu', KHOAN: 'Theo mục', PHU_CAP: 'Phụ cấp PT/TT', CHUA_CHON: 'Chưa chọn' } as const;
 export type PtttMode = keyof typeof PTTT_MODES;
 /** CHI_TIET chia từng vị trí · QUY đưa cả phần của khoa vào quỹ (chỉ khoản theo yêu cầu). */
 export const PTTT_METHODS = { CHI_TIET: 'Từng vị trí', QUY: 'Quỹ khoa' } as const;
@@ -15,7 +16,7 @@ export const PTTT_PAID = { CHO: 'Chờ xác nhận', TU_TRA: 'Tự trả đủ 1
 export type PtttPaid = keyof typeof PTTT_PAID;
 /** Sáu vị trí của ê-kíp; một khoa chỉ dùng ba vị trí đầu. */
 /** Chỗ còn thiếu của phiếu nháp nhập từ sổ phẫu thuật. */
-export const PTTT_TODO: Record<string, string> = { DICH_VU: 'Dịch vụ', NGUOI: 'Người trong ê-kíp' };
+export const PTTT_TODO = { service: 'Dịch vụ', mode: 'Hình thức', people: 'Người trong ê-kíp' } as const;
 export const PTTT_ROLES = ['Tư vấn', 'Phẫu thuật, thủ thuật chính', 'Phụ phẫu thuật, thủ thuật', 'Gây mê chính, chính phối hợp', 'Phụ gây mê, phụ 1', 'KTV dụng cụ, phụ 2'] as const;
 export const PTTT_CLASSES: Record<string, string> = { PDB: 'Phẫu thuật đặc biệt', P1: 'Phẫu thuật loại 1', P2: 'Phẫu thuật loại 2', P3: 'Phẫu thuật loại 3', TDB: 'Thủ thuật đặc biệt', T1: 'Thủ thuật loại 1', T2: 'Thủ thuật loại 2', T3: 'Thủ thuật loại 3' };
 
@@ -86,7 +87,7 @@ type Shape = { mode: PtttMode; method: PtttMethod; deptCount: number; /** Chỉ 
 
 export const positionCount = (c: Shape) => (c.mode === 'KHOAN' || (c.mode === 'YEU_CAU' && c.method === 'QUY') ? 0 : c.deptCount === 2 ? 6 : 3);
 export function percentsOf(rule: PtttConfig, c: Shape): { people: (number | null)[]; funds: number[] } {
-  if (c.mode === 'PHU_CAP') return { people: Array<null>(positionCount(c)).fill(null), funds: [] };
+  if (c.mode === 'PHU_CAP' || c.mode === 'CHUA_CHON') return { people: Array<null>(positionCount(c)).fill(null), funds: [] };
   if (c.mode === 'KHOAN') return { people: [], funds: [] }; const two = c.deptCount === 2; if (c.mode === 'GOI') return two ? rule.goi.two : rule.goi.one;
   return c.method === 'QUY' ? { people: [], funds: two ? rule.yeuCau.fundTwo : rule.yeuCau.fundOne } : two ? rule.yeuCau.two : rule.yeuCau.one;
 }
@@ -97,10 +98,14 @@ const cut = (base: number, percent: number) => Math.round((base * percent) / 100
 export const EXTRA_AT = 6;
 /** Tiền một dòng theo mục. */
 const extraMoney = (x: PtttExtra, base: number, qty: number) => (x.basis === 'DONG' ? Math.round(x.rate * qty) : cut(base, x.rate));
-/** `side`: 0 khoa chính, 1 khoa phối hợp. Phụ cấp tự tính theo loại PT/TT, chỉ cho vị trí đã có người (`filled`), không nằm trong tiền đem chia.
- *  Vị trí có `percent` null là chỉ để nhận phụ cấp. Người bệnh chọn trọn gói thì ca không có phụ cấp, dù dịch vụ có loại PT/TT. */
-export function calculate(rule: PtttConfig, c: Shape & { base: number; qty?: number; klass?: string; filled?: (position: number) => boolean }) {
-  const p = percentsOf(rule, c), rate = c.mode === 'GOI' ? null : allowanceRates(rule, c.klass ?? '', c.deptCount), extra = (position: number) => (rate?.[position] && (!c.filled || c.filled(position)) ? rate[position]! : 0), only = c.mode === 'PHU_CAP', lines = c.mode === 'KHOAN' ? extraLines(rule, c.section ?? '', c.item ?? '') : [], qty = c.qty ?? 1;
+/** Từ ngày này mỗi phiếu chỉ hưởng một loại tiền, đúng loại người lập phiếu chọn; ca thực hiện trước đó thì phiếu theo yêu cầu, theo mục còn được cộng phụ cấp. */
+export const ONE_KIND_FROM = '2027-01-01';
+/** Phiếu có phụ cấp PT/TT hay không. `day` là ngày thực hiện; không ghi ngày thì tính theo cách mới. */
+export const hasAllowance = (mode: PtttMode, day = ONE_KIND_FROM) => mode === 'PHU_CAP' || ((mode === 'YEU_CAU' || mode === 'KHOAN') && day.slice(0, 10) < ONE_KIND_FROM);
+/** `side`: 0 khoa chính, 1 khoa phối hợp. Phụ cấp tính theo loại PT/TT, chỉ cho vị trí đã có người (`filled`), không nằm trong tiền đem chia.
+ *  Vị trí có `percent` null là chỉ để nhận phụ cấp. */
+export function calculate(rule: PtttConfig, c: Shape & { base: number; qty?: number; klass?: string; /** Ngày thực hiện. */ day?: string; filled?: (position: number) => boolean }) {
+  const p = percentsOf(rule, c), rate = hasAllowance(c.mode, c.day) ? allowanceRates(rule, c.klass ?? '', c.deptCount) : null, extra = (position: number) => (rate?.[position] && (!c.filled || c.filled(position)) ? rate[position]! : 0), only = c.mode === 'PHU_CAP', lines = c.mode === 'KHOAN' ? extraLines(rule, c.section ?? '', c.item ?? '') : [], qty = c.qty ?? 1;
   const people = p.people.map((percent, position) => ({ position, role: PTTT_ROLES[position]! as string, percent, amount: percent === null ? extra(position) : cut(c.base, percent), allowance: only ? 0 : extra(position), side: position < 3 ? 0 : 1 }));
   if (rate && !people.length) for (let i = 1; i < rate.length; i++) if (rate[i]) people.push({ position: i, role: PTTT_ROLES[i]!, percent: null, amount: 0, allowance: extra(i), side: i < 3 ? 0 : 1 });
   for (const [i, x] of lines.filter((y) => y.into === 'NGUOI').entries()) people.push({ position: EXTRA_AT + i, role: x.to, percent: x.basis === 'DONG' ? 0 : x.rate, amount: extraMoney(x, c.base, qty), allowance: 0, side: 0 });
@@ -109,7 +114,7 @@ export function calculate(rule: PtttConfig, c: Shape & { base: number; qty?: num
 }
 /** Phần của Quỹ bệnh viện và các ban, phòng; cộng với phần của khoa là đủ 100%. */
 export function outerShares(rule: PtttConfig, mode: PtttMode, base: number, by: { section?: string; item?: string; qty?: number } = {}): { name: string; percent: number; amount: number; hospital: boolean }[] {
-  if (mode === 'PHU_CAP') return []; if (mode === 'KHOAN') return extraLines(rule, by.section ?? '', by.item ?? '').filter((x) => x.into === 'VIEN' || x.into === 'BAN').map((x) => ({ name: x.into === 'VIEN' ? HOSPITAL : x.to, percent: x.basis === 'DONG' ? 0 : x.rate, amount: extraMoney(x, base, by.qty ?? 1), hospital: x.into === 'VIEN' }));
+  if (mode === 'PHU_CAP' || mode === 'CHUA_CHON') return []; if (mode === 'KHOAN') return extraLines(rule, by.section ?? '', by.item ?? '').filter((x) => x.into === 'VIEN' || x.into === 'BAN').map((x) => ({ name: x.into === 'VIEN' ? HOSPITAL : x.to, percent: x.basis === 'DONG' ? 0 : x.rate, amount: extraMoney(x, base, by.qty ?? 1), hospital: x.into === 'VIEN' }));
   return (mode === 'GOI' ? rule.outer.goi : rule.outer.yeuCau).map((x) => ({ name: isHospital(x.name) ? HOSPITAL : x.name, percent: x.percent, amount: cut(base, x.percent), hospital: isHospital(x.name) }));
 }
 /** Tiền đem chia của khoản theo mục: tính trên lợi nhuận thì phải biết chi phí, tính trên giá hay doanh thu thì không trừ. */
@@ -192,16 +197,16 @@ export interface Problem { text: string; field: string }
 
 /** Phiếu không ghi giờ thì `startAt` chỉ có ngày; một bên không có giờ thì so theo ngày. */
 const sameTime = (a: string, b: string) => { const n = Math.min(a.length, b.length); return a.slice(0, n) === b.slice(0, n); };
-/** Phụ cấp đã tự cộng vào mọi phiếu có loại PT/TT, nên một ca không lập thêm phiếu phụ cấp riêng. */
+/** Mỗi ca chỉ hưởng một loại tiền, nên đã có phiếu yêu cầu hay trọn gói thì không lập thêm phiếu phụ cấp cho đúng ca đó. */
 export const isTwin = (c: PtttSibling, d: PtttSibling) => c.id !== d.id && ((!!foldKey(c.ref) && foldKey(c.ref) === foldKey(d.ref)) || (sameTime(c.startAt, d.startAt) && c.serviceHh === d.serviceHh) || (c.mode === 'GOI' && d.mode === 'GOI'));
 export const proofFits = (c: Pick<PtttDraft, 'base' | 'kcb' | 'patient'>, p: PtttProof | null) => !!p && p.amount === c.base && foldKey(p.kcb) === foldKey(c.kcb) && foldKey(p.patient) === foldKey(c.patient);
 
 /** Điều cần nhắc người lập phiếu; còn điều cần nhắc thì khi hoàn tất phải ghi căn cứ ở ô Ghi chú. */
-export function ptttWarnings(c: Pick<PtttDraft, 'mode' | 'method' | 'serviceGroup' | 'deptCount' | 'catalogPrice' | 'paid' | 'cost' | 'klass' | 'allowanceTotal' | 'lines'>): string[] {
-  if (c.mode === 'PHU_CAP') return []; const w: string[] = [], { depts } = parseGroup(c.serviceGroup);
+export function ptttWarnings(c: Pick<PtttDraft, 'mode' | 'method' | 'serviceGroup' | 'deptCount' | 'catalogPrice' | 'paid' | 'cost' | 'klass' | 'allowanceTotal' | 'lines' | 'startAt'>): string[] {
+  if (c.mode === 'CHUA_CHON') return ['Chưa chọn hình thức hưởng tiền: trọn gói, theo yêu cầu hay phụ cấp.']; if (c.mode === 'PHU_CAP') return []; const w: string[] = [], { depts } = parseGroup(c.serviceGroup);
   if (noShare(c.serviceGroup)) w.push('Mã thuộc nhóm không chia kích cầu, chỉ lưu nháp được.');
   else if (c.mode === 'YEU_CAU' && depts !== c.deptCount) w.push(depts ? `Danh mục ghi dịch vụ này ${depts === 1 ? 'một khoa' : 'hai khoa'} làm, khác số khoa đang chọn.` : 'Danh mục chưa ghi dịch vụ này một khoa hay hai khoa làm.');
-  if (c.klass && !c.allowanceTotal && (c.mode === 'KHOAN' || c.method === 'QUY')) w.push('Dịch vụ có loại PT/TT nhưng chưa chọn người nên chưa có phụ cấp cho ai.');
+  if (c.klass && !c.allowanceTotal && hasAllowance(c.mode, c.startAt) && (c.mode === 'KHOAN' || c.method === 'QUY')) w.push('Dịch vụ có loại PT/TT nhưng chưa chọn người nên chưa có phụ cấp cho ai.');
   if (c.mode === 'KHOAN' && c.cost === null && c.lines.some((x) => x.basis === 'LOI_NHUAN')) w.push('Khoản này chia trên lợi nhuận. Chưa nhập chi phí nên tiền đem chia là 0.');
   if (c.mode === 'YEU_CAU') {
     if (!c.catalogPrice) w.push('Dịch vụ chưa có giá theo yêu cầu. Báo Kế hoạch tổng hợp.');
@@ -216,6 +221,7 @@ const dong = (n: number) => Number.isSafeInteger(n) && n >= 0 && n < 1e13;
 export function ptttProblem(c: PtttDraft, siblings: PtttSibling[], done: boolean, proof: PtttProof | null): Problem | null {
   const no = (field: string, text: string): Problem => ({ field, text }), others = siblings.filter((x) => x.id !== c.id);
   if (done && !c.serviceHh) return no('serviceId', 'Chưa chọn dịch vụ trong danh mục');
+  if (done && c.mode === 'CHUA_CHON') return no('mode', 'Chưa chọn hình thức: trọn gói, theo yêu cầu hay phụ cấp');
   if (c.serviceCode === PACKAGE_FEE) return no('serviceId', `${PACKAGE_FEE} là mã phụ thu, không phải dịch vụ chính. Chọn dịch vụ chính.`);
   if (c.endAt && c.endAt < c.startAt) return no('endAt', 'Giờ kết thúc trước giờ bắt đầu');
   if (c.mode === 'GOI' && others.some((x) => x.mode === 'GOI')) return no('kcb', 'Mã KCB này đã có phiếu trọn gói');

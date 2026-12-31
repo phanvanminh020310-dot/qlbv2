@@ -17,7 +17,7 @@ import type { Settings } from '../settings/service.ts';
 import { closedMonths, inMonth, lockMonths, mmyy } from './review.ts';
 import { nameKey, ruleOf, splitRow } from './summary.ts';
 
-type Kind = 'request' | 'pack' | 'other' | 'allowance'; const KIND = { YEU_CAU: 'request', GOI: 'pack', KHOAN: 'other', PHU_CAP: 'allowance' } as const, vn = (n: number) => n.toLocaleString('vi-VN');
+type Kind = 'request' | 'pack' | 'other' | 'allowance'; const KIND = { YEU_CAU: 'request', GOI: 'pack', KHOAN: 'other', PHU_CAP: 'allowance', /** Không tới được đây vì chưa chọn hình thức thì chưa hoàn tất. */ CHUA_CHON: 'other' } as const, vn = (n: number) => n.toLocaleString('vi-VN');
 const ready = inArray(c.state, ['DA_DUYET', 'DA_CHOT']), readySheet = inArray(s.state, ['DA_DUYET', 'DA_CHOT']);
 
 export async function payOf(db: Db | Tx, me: Me, month: string): Promise<PtttPay> {

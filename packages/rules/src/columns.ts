@@ -2,7 +2,7 @@
 import { VOUCHERS } from './asset.ts';
 import { CLAIM_STATES } from './claim.ts';
 import type { ColumnDef } from './grid.ts';
-import { PTTT_CLASSES, PTTT_DEPTS, PTTT_MODES, PTTT_PAID, PTTT_STATES, PTTT_TODO } from './pttt.ts';
+import { PTTT_CLASSES, PTTT_DEPTS, PTTT_MODES, PTTT_PAID, PTTT_STATES } from './pttt.ts';
 import { RECORD_STATES } from './record.ts';
 import { CONDITIONS } from './stocktake.ts';
 import { TASK_LEVELS, TASK_STATES } from './task.ts';
@@ -38,7 +38,7 @@ export const RECORD_COLUMNS: ColumnDef[] = [
   { key: 'state', label: 'Trạng thái', type: 'pick', width: 118, labels: RECORD_STATES }, { key: 'urgent', label: 'Mức độ', type: 'pick', width: 100, off: true, labels: { true: 'Gấp', false: 'Bình thường' } }, { key: 'returns', label: 'Số lần trả lại', type: 'number', width: 108, off: true }, { key: 'createdAt', label: 'Lập lúc', type: 'time', width: 146 }, { key: 'doneAt', label: 'Xong lúc', type: 'time', width: 146, off: true },
 ];
 export const PTTT_COLUMNS: ColumnDef[] = [
-  { key: 'ref', label: 'Số phiếu', type: 'text', width: 118 }, { key: 'kcb', label: 'Mã KCB', type: 'text', width: 130 }, { key: 'patient', label: 'Người bệnh', type: 'text', width: 180 }, { key: 'todo', label: 'Cần điền', type: 'pick', width: 140, labels: PTTT_TODO }, { key: 'startAt', label: 'Ngày thực hiện', type: 'time', width: 146 }, { key: 'serviceCode', label: 'Mã dịch vụ', type: 'text', width: 120, off: true }, { key: 'serviceName', label: 'Dịch vụ', type: 'text', width: 260, long: true }, { key: 'mode', label: 'Hình thức', type: 'pick', width: 130, labels: PTTT_MODES },
+  { key: 'ref', label: 'Số phiếu', type: 'text', width: 118 }, { key: 'kcb', label: 'Mã KCB', type: 'text', width: 130 }, { key: 'patient', label: 'Người bệnh', type: 'text', width: 180 }, { key: 'todo', label: 'Cần điền', type: 'list', width: 160 }, { key: 'startAt', label: 'Ngày thực hiện', type: 'time', width: 146 }, { key: 'serviceCode', label: 'Mã dịch vụ', type: 'text', width: 120, off: true }, { key: 'serviceName', label: 'Dịch vụ', type: 'text', width: 260, long: true }, { key: 'mode', label: 'Hình thức', type: 'pick', width: 130, labels: PTTT_MODES },
   { key: 'unit', label: 'Khoa chính', type: 'text', width: 160 }, { key: 'partner', label: 'Khoa phối hợp', type: 'text', width: 160, off: true }, { key: 'base', label: 'Tiền đem chia', type: 'money', width: 130 }, { key: 'peopleTotal', label: 'Cho người', type: 'money', width: 120, sum: true }, { key: 'fundTotal', label: 'Vào quỹ khoa', type: 'money', width: 120, sum: true }, { key: 'allowanceTotal', label: 'Phụ cấp', type: 'money', width: 110, sum: true },
   { key: 'state', label: 'Trạng thái', type: 'pick', width: 112, labels: PTTT_STATES }, { key: 'klass', label: 'Loại PT/TT', type: 'pick', width: 160, off: true, labels: PTTT_CLASSES }, { key: 'paid', label: 'Người bệnh trả', type: 'pick', width: 170, off: true, labels: PTTT_PAID }, { key: 'note', label: 'Ghi chú', type: 'text', width: 200, off: true, long: true }, { key: 'doneAt', label: 'Hoàn tất lúc', type: 'time', width: 146, off: true },
 ];

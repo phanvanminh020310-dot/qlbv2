@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { and, asc, count, desc, eq, inArray, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { PtttInput, PtttMove, PtttQuery, PtttReopen, ValuesQuery, type GridValues, type Me, type PtttDetail, type PtttItem, type PtttPage } from '@qlbs/contracts';
-import { EXTRA_AT, PTTT_CLASSES, PTTT_COLUMNS, PTTT_METHODS, PTTT_MODES, PTTT_PAID, PTTT_ROLES, calculate, extraBase, extraItems, extraLines, foldKey, fromVnMinute, outerShares, proofFits, ptttProblem, ptttWarnings, requestMoney, sectionName, vnMinute, type Problem, type PtttConfig, type PtttDraft, type PtttSibling } from '@qlbs/rules';
+import { EXTRA_AT, PTTT_CLASSES, PTTT_COLUMNS, PTTT_METHODS, PTTT_MODES, PTTT_PAID, PTTT_ROLES, PTTT_TODO, calculate, extraBase, extraItems, extraLines, foldKey, fromVnMinute, outerShares, proofFits, ptttProblem, ptttWarnings, requestMoney, sectionName, vnMinute, type Problem, type PtttConfig, type PtttDraft, type PtttSibling } from '@qlbs/rules';
 import { diff, record } from '../activity/log.ts';
 import { need, sessionOf } from '../auth/plugin.ts';
 import type { Db } from '../db/client.ts';
@@ -20,7 +20,7 @@ import { serviceOn } from './services.ts';
 
 type Row = typeof c.$inferSelect; type Member = Omit<typeof m.$inferSelect, 'id' | 'caseId'>;
 /** Phiếu nháp nhập từ sổ còn thiếu dịch vụ, hoặc có tên chưa gắn với ai. */
-const TODO = sql<string>`(case when pttt_cases.state <> 'NHAP' then '' when pttt_cases.service_id is null then 'DICH_VU' when exists (select 1 from pttt_members x where x.case_id = pttt_cases.id and x.person_id is null and x.name <> '') then 'NGUOI' else '' end)`;
+const TODO = sql<string[]>`(case when pttt_cases.state <> 'NHAP' then array[]::text[] else array_remove(array[case when pttt_cases.service_id is null then ${sql.raw(`'${PTTT_TODO.service}'`)} end, case when pttt_cases.mode = 'CHUA_CHON' then ${sql.raw(`'${PTTT_TODO.mode}'`)} end, case when exists (select 1 from pttt_members x where x.case_id = pttt_cases.id and x.person_id is null and x.name <> '') then ${sql.raw(`'${PTTT_TODO.people}'`)} end]::text[], null) end)`;
 const has1 = at('pttt_cases'), COLS = gridCols(PTTT_COLUMNS, { ...Object.fromEntries(['kcb', 'patient', 'mode', 'base', 'state', 'ref', 'klass', 'paid', 'note'].map((k) => [k, has1(k)])), startAt: has1('start_at'), serviceCode: has1('service_code'), serviceName: has1('service_name'), peopleTotal: has1('people_total'), fundTotal: has1('fund_total'), allowanceTotal: has1('allowance_total'), doneAt: has1('done_at'), todo: TODO, unit: nameIn('units', 'pttt_cases.unit_id'), partner: nameIn('units', 'pttt_cases.partner_unit_id') });
 const vn = (n: number) => n.toLocaleString('vi-VN'), GONE = 'Không tìm thấy phiếu này', STALE = 'Giá hoặc tỷ lệ vừa thay đổi sau khi lưu nháp. Hãy sửa phiếu, lưu lại để tính lại tiền rồi hoàn tất.';
 /** Khoa chính và khoa phối hợp cùng xem được; ngoài ra ai cũng xem được phiếu mình lập. */
@@ -51,14 +51,14 @@ const facts = (x: Omit<Row, 'id' | 'state' | 'createdAt' | 'createdBy' | 'delete
 });
 
 /** Khoản theo mục lấy giá yêu cầu; dịch vụ chỉ có viện phí (phần lớn mã giường) thì lấy viện phí. */
-export const priceOf = (s: { request: number; hospital: number }) => s.request || s.hospital;
+const priceOf = (s: { request: number; hospital: number }) => s.request || s.hospital;
 
 export const ptttTalk: TalkOf = async (db, me, id) => { const [x] = await db.select().from(c).where(and(eq(c.id, id), seen(me))); if (!x) throw new AppError(404, GONE); return { area: 'pttt', title: `phiếu PT/TT ${x.kcb}`, link: `/pttt?mo=${id}`, write: true, people: [x.createdBy, x.doneBy] }; };
 
 export function registerPttt(app: FastifyInstance, db: Db) {
   const see = { preHandler: need('pttt.view', 'pttt.entry', 'pttt.review') }, edit = { preHandler: need('pttt.entry') };
   const where = (me: Me, q: PtttQuery, skip = '') => { const [y, n] = (q.month ?? '').split('-').map(Number), next = n === 12 ? `${y! + 1}-01` : `${y}-${String((n ?? 0) + 1).padStart(2, '0')}`; return and(seen(me), has(c.search, q.q), q.state ? eq(c.state, q.state) : undefined, q.unitId ? or(eq(c.unitId, q.unitId), eq(c.partnerUnitId, q.unitId)) : undefined, q.month ? sql`${c.startAt} >= ${dayStart(`${q.month}-01`).toISOString()}::timestamptz and ${c.startAt} < ${dayStart(`${next}-01`).toISOString()}::timestamptz` : undefined, gridWhere(COLS, q.filter, skip)); };
-  const item = (x: Row, unit: string, partner: string | null, todo: string): PtttItem => ({ todo, id: x.id, state: x.state, kcb: x.kcb, patient: x.patient, startAt: x.startAt.toISOString(), serviceCode: x.serviceCode, serviceName: x.serviceName, mode: x.mode, unit, partner: partner ?? '', base: x.base, peopleTotal: x.peopleTotal, fundTotal: x.fundTotal, allowanceTotal: x.allowanceTotal, timed: x.timed, ref: x.ref, klass: x.klass, paid: x.paid, note: x.note, doneAt: x.doneAt?.toISOString() ?? null, returned: x.state === 'NHAP' ? x.returned : '' });
+  const item = (x: Row, unit: string, partner: string | null, todo: string[]): PtttItem => ({ todo, id: x.id, state: x.state, kcb: x.kcb, patient: x.patient, startAt: x.startAt.toISOString(), serviceCode: x.serviceCode, serviceName: x.serviceName, mode: x.mode, unit, partner: partner ?? '', base: x.base, peopleTotal: x.peopleTotal, fundTotal: x.fundTotal, allowanceTotal: x.allowanceTotal, timed: x.timed, ref: x.ref, klass: x.klass, paid: x.paid, note: x.note, doneAt: x.doneAt?.toISOString() ?? null, returned: x.state === 'NHAP' ? x.returned : '' });
   const names = { unit: sql<string>`${nameIn('units', 'pttt_cases.unit_id')}`, partner: sql<string | null>`${nameIn('units', 'pttt_cases.partner_unit_id')}`, todo: TODO };
 
   app.get('/api/pttt/cases', see, async (req): Promise<PtttPage> => {
@@ -81,9 +81,9 @@ export function registerPttt(app: FastifyInstance, db: Db) {
     await lockRules(tx); const day = y.startAt.slice(0, 10), rule = await ruleFor(tx, day), s = await serviceOn(tx, y.serviceId, day); if (!s.active && old?.serviceId !== s.id) throw new AppError(400, 'Dịch vụ đã ngừng dùng', { serviceId: 'Chọn dịch vụ khác' });
     // Ô không thuộc hình thức đang chọn thì bỏ, không để số cũ nằm lại trên phiếu.
     const asked = y.mode === 'YEU_CAU', part = y.mode === 'KHOAN', items = part ? extraItems(rule.config, s.section) : [], item = items.length === 1 ? items[0]! : items.includes(y.item) ? y.item : '', lines = extraLines(rule.config, s.section, item); if (part && !items.length) throw new AppError(400, 'Dịch vụ này không thuộc mục nào có tỷ lệ riêng', { serviceId: 'Chọn hình thức khác, hoặc báo người quản lý danh mục' });
-    const method = asked ? y.method : 'CHI_TIET' as const, qty = asked || part ? y.qty : 1, paid = asked ? y.paid : 'CHO' as const, cost = y.mode === 'PHU_CAP' ? null : y.cost, unitPrice = asked ? s.request : part ? priceOf(s) : 0, klass = y.klass || (s.pending ? '' : s.klass);
+    const method = asked ? y.method : 'CHI_TIET' as const, qty = asked || part ? y.qty : 1, paid = asked ? y.paid : 'CHO' as const, cost = y.mode === 'PHU_CAP' || y.mode === 'CHUA_CHON' ? null : y.cost, unitPrice = asked ? s.request : part ? priceOf(s) : 0, klass = y.klass || (s.pending ? '' : s.klass);
     const money = asked ? requestMoney(qty, s.request, cost, paid === 'TU_TRA') : part ? extraBase(lines, qty, unitPrice, cost) : { price: y.mode === 'GOI' ? y.packagePrice : 0, base: y.mode === 'GOI' ? y.base : 0 };
-    const shape = { mode: y.mode, method, deptCount: y.deptCount, section: part ? s.section : '', item }, at = (i: number) => y.members.find((x) => x.position === i), sum = calculate(rule.config, { ...shape, base: money.base, qty, klass, filled: (i) => !!at(i)?.personId });
+    const shape = { mode: y.mode, method, deptCount: y.deptCount, section: part ? s.section : '', item }, at = (i: number) => y.members.find((x) => x.position === i), sum = calculate(rule.config, { ...shape, base: money.base, qty, klass, day, filled: (i) => !!at(i)?.personId });
     const ids = [...new Set(sum.people.flatMap((x) => at(x.position)?.personId ?? []))], who = new Map((ids.length ? await tx.select({ id: p.id, code: p.staffCode, name: p.fullName }).from(p).where(and(inArray(p.id, ids), isNull(p.deletedAt))) : []).map((x) => [x.id, x])); if (who.size !== ids.length) throw new AppError(400, 'Có người trong ê-kíp không còn trong danh sách nhân sự', { members: 'Chọn lại người' });
     // Tên ghi trong sổ mà chưa chọn được người thì giữ lại, tới khi chọn hoặc bỏ.
     const was = old ? await team(tx, old.id) : [], written = (i: number) => (at(i)?.drop ? '' : was.find((x) => x.position === i && !x.personId)?.name ?? '');
@@ -113,7 +113,7 @@ export function registerPttt(app: FastifyInstance, db: Db) {
       const x = await load(tx, me, id, updatedAt, 'NHAP'), near = (await lockRules(tx), await siblings(tx, x.kcbKey)), day = vnMinute(x.startAt).slice(0, 10), rule = await ruleFor(tx, day); if (!x.serviceId) throw new AppError(400, 'Phiếu nhập từ sổ chưa có dịch vụ. Bấm Sửa rồi chọn dịch vụ trong danh mục.', { serviceId: 'Chọn dịch vụ' }); const s = await serviceOn(tx, x.serviceId, day), l = await team(tx, id);
       await assertOpen(tx, day.slice(0, 7));
       // Bộ tỷ lệ sửa được tại chỗ khi chưa có phiếu hoàn tất, nên phải so lại từng số tiền đã lưu.
-      const again = calculate(rule.config, { mode: x.mode, method: x.method, deptCount: x.deptCount, base: x.base, qty: x.qty, klass: x.klass, section: x.section, item: x.item, filled: (i) => !!l.find((z) => z.position === i)?.personId }), part = x.mode === 'KHOAN', price = part ? priceOf(s) : s.request;
+      const again = calculate(rule.config, { mode: x.mode, method: x.method, deptCount: x.deptCount, base: x.base, qty: x.qty, klass: x.klass, day, section: x.section, item: x.item, filled: (i) => !!l.find((z) => z.position === i)?.personId }), part = x.mode === 'KHOAN', price = part ? priceOf(s) : s.request;
       if (rule.id !== x.ruleId || ((x.mode === 'YEU_CAU' || part) && price !== x.unitPrice) || (part && (s.section !== x.section || extraBase(extraLines(rule.config, x.section, x.item), x.qty, x.unitPrice, x.cost).base !== x.base)) || again.fundTotal !== x.fundTotal || again.people.length !== l.length || again.people.some((z, i) => l[i]!.amount !== z.amount || l[i]!.allowance !== z.allowance || l[i]!.percent !== z.percent)) throw new AppError(409, STALE);
       fail(ptttProblem(draftOf(x, id, l, price, rule.config), near, true, x.proofId ? x.proof : null)); await tx.update(c).set({ state: 'HOAN_TAT', returned: '', doneAt: new Date(), doneBy: me.id, updatedAt: new Date() }).where(eq(c.id, id));
       await record(tx, req, { area: 'pttt', action: 'COMPLETE', entity: 'pttt', entityId: id, unitId: x.unitId, summary: `Hoàn tất phiếu PT/TT ${x.kcb}, cho người ${vn(x.peopleTotal)} đ, vào quỹ khoa ${vn(x.fundTotal)} đ${x.allowanceTotal ? `, phụ cấp ${vn(x.allowanceTotal)} đ` : ''}` });

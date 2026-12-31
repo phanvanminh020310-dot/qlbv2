@@ -3,7 +3,7 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { FileUp, Plus } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { PtttQuery } from '@qlbs/contracts';
-import { PTTT_COLUMNS, PTTT_MODES, PTTT_TODO } from '@qlbs/rules';
+import { PTTT_COLUMNS, PTTT_MODES } from '@qlbs/rules';
 import { ServerGrid } from '../../components/grid/server.tsx';
 import { UnitOptions } from '../../components/picks.tsx';
 import { Split } from '../../components/side.tsx';
@@ -32,7 +32,7 @@ export function PtttPage() {
     <Split title={one ? `Phiếu ${one.kcb}` : 'Phiếu PT/TT'} note={one?.patient} onClose={() => open()} side={mo ? <CasePanel key={mo} id={mo} onEdit={(x) => void go({ to: '/pttt/$id/sua', params: { id: String(x.id) }, search })} onDone={(m, gone) => { if (gone) open(); void done(m); }} /> : null}>
       <ServerGrid name="pttt" label="Danh sách phiếu PT/TT" list={list} loading="Đang tải các phiếu" path="/pttt/cases" query={query} set={set} defs={PTTT_COLUMNS} id={(x) => x.id} openId={mo} onOpen={(x) => open(x.id)} totals={d?.sums}
         narrowed={!!(search.q || search.month || search.unitId || search.state)} onWiden={() => { setText(''); void go({ search: { ...PtttQuery.parse({}), pageSize: search.pageSize, order: search.order }, replace: true }); }} empty={<p>{edit ? 'Chưa có phiếu nào. Bấm Lập phiếu để bắt đầu.' : 'Chưa có phiếu nào.'}</p>}
-        draw={{ ref: (x) => <span className="font-hep">{x.ref}</span>, startAt: (x) => onDay(x), kcb: (x) => <span className="font-hep font-semibold">{x.kcb}</span>, patient: (x) => <span className="font-medium">{x.patient}</span>, serviceName: (x) => <span className="line-clamp-2">{x.serviceName}</span>, state: (x) => <CaseTag s={x.state} returned={x.returned} />, serviceCode: (x) => <span className="font-hep">{x.serviceCode}</span>, todo: (x) => x.todo && <span className="text-canh">{PTTT_TODO[x.todo]}</span> }}
+        draw={{ ref: (x) => <span className="font-hep">{x.ref}</span>, startAt: (x) => onDay(x), kcb: (x) => <span className="font-hep font-semibold">{x.kcb}</span>, patient: (x) => <span className="font-medium">{x.patient}</span>, serviceName: (x) => <span className="line-clamp-2">{x.serviceName}</span>, state: (x) => <CaseTag s={x.state} returned={x.returned} />, serviceCode: (x) => <span className="font-hep">{x.serviceCode}</span>, todo: (x) => <span className="text-canh">{x.todo.join(', ')}</span> }}
         card={(x) => <span className="block"><span className="flex items-baseline justify-between gap-3"><span className="min-w-0 truncate font-semibold">{x.patient}</span><span className="font-hep shrink-0 text-mo">{x.kcb}</span></span><span className="block truncate">{x.serviceName}</span><span className="block text-mo">{PTTT_MODES[x.mode]}, {onDay(x)}</span><span className="mt-0.5 flex items-center justify-between gap-3"><span className="tabular-nums">Cho người {dong(x.peopleTotal)}</span><CaseTag s={x.state} returned={x.returned} /></span></span>} />
     </Split>
     {importing && <ImportBook me={me} onClose={() => setImporting(false)} onDone={(m) => { setImporting(false); void done(m); }} />}{toast && <Toast onClose={() => setToast('')}>{toast}</Toast>}
