@@ -44,6 +44,7 @@ import { registerPeople } from './people/routes.ts';
 import { FaceVault } from './people/vault.ts';
 import { registerPrintFonts } from './print/fonts.ts';
 import { registerDocTemplates } from './print/templates.ts';
+import { registerPtttBook } from './pttt/book.ts';
 import { ptttTalk, registerPttt } from './pttt/cases.ts';
 import { registerPtttPay } from './pttt/pay.ts';
 import { registerPtttReview } from './pttt/review.ts';
@@ -101,7 +102,7 @@ export async function buildApp(db: Db, cfg: Config, opt: { logger?: boolean; res
   registerGate(app, db, conf, vault, engine, scans, wire); registerKioskBoard(app, db, conf, engine, scans, wire);
   registerTimeMonths(app, db, conf); registerTimeMarks(app, db, conf); registerTimeSetup(app, db); registerTimePrint(app, db, conf);
   registerClaims(app, db, conf); registerClaimImport(app, db); registerIcd(app, db);
-  registerPtttRules(app, db); registerPtttServices(app, db); registerPttt(app, db); registerPtttSummary(app, db, conf); registerPtttSheets(app, db); registerPtttReview(app, db); registerPtttPay(app, db, conf);
+  registerPtttRules(app, db); registerPtttServices(app, db); registerPttt(app, db); registerPtttBook(app, db); registerPtttSummary(app, db, conf); registerPtttSheets(app, db); registerPtttReview(app, db); registerPtttPay(app, db, conf);
   registerDocTemplates(app, db, conf); registerPrintFonts(app, db); registerRecordFlows(app, db); registerRecords(app, db, conf); registerReports(app, db, conf); registerHeadcount(app, db, conf); registerTaskReport(app, db, conf); registerTasks(app, db, conf); registerTalk(app, db, { record: recordTalk, task: taskTalk, pttt: ptttTalk });
   registerAssetSetup(app, db); registerAssetReports(app, db, conf); registerAssets(app, db); registerVouchers(app, db, conf); registerStocktakes(app, db, conf); registerWear(app, db); registerAssetPrint(app, db, conf);
 

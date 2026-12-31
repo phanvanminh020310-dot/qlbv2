@@ -53,7 +53,7 @@ test('phụ cấp tự tính theo loại, chỉ cho vị trí có người, khô
   const p = run('PHU_CAP', 'CHI_TIET', 'P1'); expect(p.people.map((x) => x.amount)).toEqual([0, 250_000, 180_000]); expect([p.peopleTotal, p.allowanceTotal]).toEqual([430_000, 0]);
 });
 
-const person = (position: number, personId: number | null, amount = 1000) => ({ role: `Vị trí ${position}`, allowance: 0, position, personId, staffCode: `M${personId}`, name: `Người ${personId}`, amount });
+const person = (position: number, personId: number | null, amount = 1000) => ({ role: `Vị trí ${position}`, allowance: 0, position, personId, staffCode: `M${personId}`, name: personId ? `Người ${personId}` : '', amount });
 const draft = (x: Partial<PtttDraft> = {}): PtttDraft => ({ id: 0, kcb: 'KCB1', patient: 'Người Bệnh', birth: '', gender: '', ref: '', unitId: 1, partnerUnitId: null, deptCount: 1, startAt: '2026-12-01T08:00', endAt: null, mode: 'YEU_CAU', method: 'CHI_TIET', serviceHh: '10', serviceCode: 'PT10', serviceGroup: 'DVKT 1 khoa', section: '', item: '', klass: '', lines: [], allowanceTotal: 0, catalogPrice: 1_000_000, qty: 1, price: 1_000_000, cost: 0, paid: 'TU_TRA', base: 1_000_000, note: '', people: [person(0, 1), person(1, 2), person(2, 3)], peopleTotal: 3000, ...x });
 const near = (x: Partial<PtttSibling> = {}): PtttSibling => ({ id: 9, mode: 'YEU_CAU', ref: '', startAt: '2026-12-02T08:00', serviceHh: '11', patient: 'nguoi benh', birth: '', gender: '', ...x });
 test('chống trùng và đối chiếu người bệnh', () => {

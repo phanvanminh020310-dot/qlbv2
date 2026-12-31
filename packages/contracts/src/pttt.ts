@@ -39,12 +39,12 @@ export type PtttRuleInput = z.infer<typeof PtttRuleInput>;
 
 export const PtttQuery = z.object({ q: z.string().trim().max(100).catch('').default(''), month: Month.optional().catch(undefined), state: PtttStateId.optional().catch(undefined), unitId: z.coerce.number().int().positive().optional().catch(undefined), page, pageSize, ...gridQuery });
 export type PtttQuery = z.infer<typeof PtttQuery>;
-export const PtttItem = z.object({ id: z.number(), state: PtttStateId, kcb: z.string(), patient: z.string(), startAt: z.string(), serviceCode: z.string(), serviceName: z.string(), mode: PtttModeId, unit: z.string(), partner: z.string(), base: z.number(), peopleTotal: z.number(), fundTotal: z.number(), allowanceTotal: z.number(), /** Có ghi giờ bắt đầu; không thì chỉ biết ngày. */ timed: z.boolean(), ref: z.string(), klass: z.string(), paid: PtttPaidId, note: z.string(), doneAt: z.string().nullable(), /** Lý do bị trả lại, còn hiện khi phiếu đang nháp. */ returned: z.string() });
+export const PtttItem = z.object({ id: z.number(), state: PtttStateId, kcb: z.string(), patient: z.string(), startAt: z.string(), serviceCode: z.string(), serviceName: z.string(), mode: PtttModeId, unit: z.string(), partner: z.string(), base: z.number(), peopleTotal: z.number(), fundTotal: z.number(), allowanceTotal: z.number(), /** Có ghi giờ bắt đầu; không thì chỉ biết ngày. */ timed: z.boolean(), ref: z.string(), klass: z.string(), paid: PtttPaidId, note: z.string(), doneAt: z.string().nullable(), /** Lý do bị trả lại, còn hiện khi phiếu đang nháp. */ returned: z.string(), /** Chỗ còn thiếu của phiếu nháp nhập từ sổ phẫu thuật, theo PTTT_TODO. */ todo: z.string() });
 export type PtttItem = z.infer<typeof PtttItem>;
 export const PtttPage = paged(PtttItem).extend({ sums: z.object({ peopleTotal: z.number(), fundTotal: z.number(), allowanceTotal: z.number() }) });
 export type PtttPage = z.infer<typeof PtttPage>;
 export const PtttDetail = PtttItem.extend({
-  birth: z.string(), gender: z.string(), room: z.string(), unitId: z.number(), partnerUnitId: z.number().nullable(), deptCount: z.number(), endAt: z.string().nullable(), method: PtttMethodId, serviceId: z.number(), serviceHh: z.string(), serviceGroup: z.string(), section: z.string(), item: z.string(),
+  birth: z.string(), gender: z.string(), room: z.string(), unitId: z.number(), partnerUnitId: z.number().nullable(), deptCount: z.number(), endAt: z.string().nullable(), method: PtttMethodId, /** Trống khi tên trong sổ phẫu thuật chưa khớp danh mục. */ serviceId: z.number().nullable(), serviceHh: z.string(), serviceGroup: z.string(), section: z.string(), item: z.string(),
   qty: z.number(), unitPrice: z.number(), price: z.number(), cost: z.number().nullable(), updatedAt: z.string(), creator: z.string(),
   members: z.array(z.object({ position: z.number(), role: z.string(), personId: z.number().nullable(), staffCode: z.string(), name: z.string(), percent: z.number().nullable(), amount: z.number(), allowance: z.number() })), funds: z.array(z.object({ side: z.number(), unit: z.string(), percent: z.number(), amount: z.number() })), /** Quỹ bệnh viện và các ban, phòng. */ outer: z.array(z.object({ name: z.string(), percent: z.number(), amount: z.number(), hospital: z.boolean() })),
   rule: z.object({ name: z.string(), basis: z.string(), official: z.boolean() }), warnings: z.array(z.string()), proof: z.object({ amount: z.number(), /** Còn khớp số tiền, mã KCB, họ tên đang ghi trên phiếu. */ fits: z.boolean() }).nullable(), approvedAt: z.string().nullable(), can: z.object({ edit: z.boolean(), reopen: z.boolean(), approve: z.boolean(), giveBack: z.boolean() }),
@@ -60,7 +60,7 @@ export const PtttInput = z.object({
   /** Trống là chưa biết chi phí. */ cost: dong('chi phí').nullable().default(null), /** Giá thu của gói, chỉ để đối chiếu. */ packagePrice: dong('giá thu').default(0), /** Tiền chênh lệch trọn gói. */ base: dong('tiền chênh lệch').default(0),
   paid: PtttPaidId.default('CHO'), note: text(2000).default(''),
   /** Chỉ gửi ai ở vị trí nào; tiền chia và phụ cấp đều do máy chủ tính. */
-  members: z.array(z.object({ position: z.number().int().min(0).max(11), personId: id.nullable() })).max(12), updatedAt: seen,
+  members: z.array(z.object({ position: z.number().int().min(0).max(11), personId: id.nullable(), /** Bỏ tên ghi trong sổ phẫu thuật mà không chọn ai. */ drop: z.boolean().optional() })).max(12), updatedAt: seen,
 });
 export type PtttInput = z.infer<typeof PtttInput>;
 export const PtttMove = z.object({ updatedAt: fresh });
@@ -111,3 +111,9 @@ export type PtttPay = z.infer<typeof PtttPay>;
 /** `total` là tổng người chốt đang nhìn thấy, khác với máy chủ thì không chốt. */
 export const PtttPayClose = z.object({ month: Month, total: z.number().int() });
 export const PtttPayOpen = z.object({ month: Month, reason: need('lý do mở lại tháng', 500) });
+/** Kết quả đọc sổ phẫu thuật, thủ thuật xuất từ phần mềm bệnh viện. */
+export const PtttBookImport = z.object({
+  message: z.string(), /** Số phiếu nháp sẽ lập. */ add: z.number(), /** Đã có phiếu từ trước nên bỏ qua. */ same: z.number(), /** Của khoa người nhập không phụ trách. */ other: z.number(), /** Chưa biết của khoa nào, phải chọn khoa. */ homeless: z.number(),
+  units: z.array(z.object({ unit: z.string(), rows: z.number() })), /** Tên trong ê-kíp để riêng cho người dùng chọn. */ names: z.array(z.object({ name: z.string(), count: z.number(), why: z.string() })), /** Dịch vụ chưa khớp danh mục. */ services: z.array(z.object({ name: z.string(), count: z.number() })), skipped: z.array(z.object({ row: z.number(), text: z.string() })), skippedTotal: z.number(),
+});
+export type PtttBookImport = z.infer<typeof PtttBookImport>;
