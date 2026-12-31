@@ -21,10 +21,10 @@ test('các phần cộng đủ 100%, bộ sai thì báo rõ', () => {
   const more = structuredClone(rule); more.outer.yeuCau = [{ name: 'Bệnh viện, phần còn lại', percent: 60 }, { name: 'Ban KHTH', percent: 3 }, { name: 'Tài chính', percent: 2 }, { name: 'Quỹ mới', percent: 5 }]; expect(configProblem(more)).toBeNull(); more.outer.yeuCau[3]!.name = ' tài chính'; expect(configProblem(more)).toContain('trùng tên');
   const pays = structuredClone(rule); pays.allowance.main[0] = 1.5; expect(configProblem(pays)).toContain('phụ cấp'); const f = structuredClone(rule); f.allowance.procedureFactor = 30; expect(configProblem(f)).toContain('Hệ số');
 });
-test('mức phụ cấp theo loại, trước và từ 15/07/2026', () => {
-  expect(allowanceRates(rule, 'P1', 2)).toEqual([0, 250000, 180000, 250000, 180000, 140000]); expect(allowanceRates(before, 'PDB', 2)).toEqual([0, 280000, 200000, 280000, 200000, 120000]);
+test('mức phụ cấp theo loại, trước và từ 11/12/2026', () => {
+  expect(allowanceRates(rule, 'P1', 2)).toEqual([0, 125000, 90000, 125000, 90000, 70000]); expect(allowanceRates(before, 'PDB', 2)).toEqual([0, 280000, 200000, 280000, 200000, 120000]);
   expect(allowanceRates(before, 'T3', 1)).toEqual([0, 15000, 9000]); expect(allowanceRates(before, 'T2', 1)).toEqual([0, 19500, 15000]); expect([allowanceRates(rule, '', 1), allowanceRates(rule, 'X1', 1)]).toEqual([null, null]);
-  const l = [{ fromDay: '2000-01-01', n: 1 }, { fromDay: '2026-07-15', n: 2 }]; expect([ruleOn(l, '2026-07-14')?.n, ruleOn(l, '2026-07-15')?.n, ruleOn(l, '1999-01-01')]).toEqual([1, 2, undefined]);
+  const l = [{ fromDay: '2000-01-01', n: 1 }, { fromDay: '2026-12-11', n: 2 }]; expect(PTTT_START.map((z) => z.fromDay)).toEqual(l.map((z) => z.fromDay)); expect([ruleOn(l, '2026-12-10')?.n, ruleOn(l, '2026-12-11')?.n, ruleOn(l, '1999-01-01')]).toEqual([1, 2, undefined]);
 });
 test('tiền theo yêu cầu chỉ tính khi đã xác nhận tự trả và biết chi phí', () => { expect(requestMoney(1.5, 1_000_001, 200_000, true)).toEqual({ price: 1_500_002, base: 1_300_002 }); expect(requestMoney(1, 100, 0, false).base).toBe(0); expect(requestMoney(1, 100, null, true).base).toBe(0); expect(requestMoney(1, 100, 500, true).base).toBe(0); });
 
@@ -48,9 +48,9 @@ test('chia theo mục: giường, bồi dưỡng, khoản cố định', () => {
 });
 test('phụ cấp tự tính theo loại, chỉ cho vị trí có người, không trừ vào tiền đem chia', () => {
   const run = (mode: PtttMode, method: PtttMethod, klass: string, has = (_: number) => true) => calculate(rule, { mode, method, deptCount: 1, base: 1_000_000, klass, day: '2026-12-31', filled: has });
-  const plain = run('YEU_CAU', 'CHI_TIET', ''), a = run('YEU_CAU', 'CHI_TIET', 'P1'); expect(a.people.map((x) => x.amount)).toEqual(plain.people.map((x) => x.amount)); expect(a.people.map((x) => x.allowance)).toEqual([0, 250_000, 180_000]); expect([plain.allowanceTotal, a.allowanceTotal, a.fundTotal]).toEqual([0, 430_000, plain.fundTotal]);
-  expect(run('YEU_CAU', 'CHI_TIET', 'P1', (i) => i === 1).allowanceTotal).toBe(250_000); const q = run('YEU_CAU', 'QUY', 'P1'); expect(q.people.map((x) => [x.position, x.percent, x.amount, x.allowance])).toEqual([[1, null, 0, 250_000], [2, null, 0, 180_000]]); expect([q.peopleTotal, q.fundTotal]).toEqual([0, 300_000]);
-  const p = run('PHU_CAP', 'CHI_TIET', 'P1', (i) => [20, 22, 30, 41].includes(i)); expect(p.people.map((x) => [x.role, x.amount])).toEqual([['Mổ chính', 250_000], ['Châm tê chính', 250_000], ['Phụ mổ', 180_000], ['Người giúp việc', 140_000]]); expect([p.peopleTotal, p.allowanceTotal]).toEqual([820_000, 0]);
+  const plain = run('YEU_CAU', 'CHI_TIET', ''), a = run('YEU_CAU', 'CHI_TIET', 'P1'); expect(a.people.map((x) => x.amount)).toEqual(plain.people.map((x) => x.amount)); expect(a.people.map((x) => x.allowance)).toEqual([0, 125_000, 90_000]); expect([plain.allowanceTotal, a.allowanceTotal, a.fundTotal]).toEqual([0, 215_000, plain.fundTotal]);
+  expect(run('YEU_CAU', 'CHI_TIET', 'P1', (i) => i === 1).allowanceTotal).toBe(125_000); const q = run('YEU_CAU', 'QUY', 'P1'); expect(q.people.map((x) => [x.position, x.percent, x.amount, x.allowance])).toEqual([[1, null, 0, 125_000], [2, null, 0, 90_000]]); expect([q.peopleTotal, q.fundTotal]).toEqual([0, 300_000]);
+  const p = run('PHU_CAP', 'CHI_TIET', 'P1', (i) => [20, 22, 30, 41].includes(i)); expect(p.people.map((x) => [x.role, x.amount])).toEqual([['Mổ chính', 125_000], ['Châm tê chính', 125_000], ['Phụ mổ', 90_000], ['Người giúp việc', 70_000]]); expect([p.peopleTotal, p.allowanceTotal]).toEqual([410_000, 0]);
 });
 
 const person = (position: number, personId: number | null, amount = 1000) => ({ role: `Vị trí ${position}`, allowance: 0, position, personId, staffCode: `M${personId}`, name: personId ? `Người ${personId}` : '', amount });
@@ -75,8 +75,8 @@ test('điều kiện hoàn tất', () => {
 test('từ 01/01/2027 mỗi phiếu chỉ hưởng một loại tiền', () => {
   const run = (mode: PtttMode, day: string, method: PtttMethod = 'CHI_TIET') => calculate(rule, { mode, method, deptCount: 1, section: 'I', item: 'Tiền giường khối nội', base: 1_000_000, klass: 'P1', day });
   for (const mode of ['GOI', 'YEU_CAU', 'KHOAN'] as const) expect(run(mode, '2027-01-01').allowanceTotal, mode).toBe(0); expect(run('YEU_CAU', '2027-01-01T00:00', 'QUY').people).toEqual([]);
-  expect(run('YEU_CAU', '2027-01-01').peopleTotal).toBe(run('YEU_CAU', '2026-12-31').peopleTotal); expect([run('YEU_CAU', '2026-12-31T23:59').allowanceTotal, run('GOI', '2026-12-31').allowanceTotal]).toEqual([430_000, 0]);
-  expect([run('PHU_CAP', '2027-01-01').peopleTotal, run('PHU_CAP', '2027-01-01').allowanceTotal, run('PHU_CAP', '2027-01-01').fundTotal]).toEqual([570_000, 0, 0]); const none = run('CHUA_CHON', '2027-01-01'); expect([none.people.length, none.peopleTotal, none.fundTotal, none.allowanceTotal, outerShares(rule, 'CHUA_CHON', 1_000_000).length]).toEqual([3, 0, 0, 0, 0]);
+  expect(run('YEU_CAU', '2027-01-01').peopleTotal).toBe(run('YEU_CAU', '2026-12-31').peopleTotal); expect([run('YEU_CAU', '2026-12-31T23:59').allowanceTotal, run('GOI', '2026-12-31').allowanceTotal]).toEqual([215_000, 0]);
+  expect([run('PHU_CAP', '2027-01-01').peopleTotal, run('PHU_CAP', '2027-01-01').allowanceTotal, run('PHU_CAP', '2027-01-01').fundTotal]).toEqual([285_000, 0, 0]); const none = run('CHUA_CHON', '2027-01-01'); expect([none.people.length, none.peopleTotal, none.fundTotal, none.allowanceTotal, outerShares(rule, 'CHUA_CHON', 1_000_000).length]).toEqual([3, 0, 0, 0, 0]);
 });
 test('một dịch vụ không hưởng hai loại tiền; mã KCB có nhiều phiếu dịch vụ khác nhau thì được', () => {
   const asked = near({ serviceHh: '10', startAt: '2026-12-01T21:00', ref: 'PT1' }), pay = { mode: 'PHU_CAP' as const, startAt: '2026-12-01T08:00', klass: 'P1', price: 0, base: 0, cost: null }, field = (d: PtttDraft, s: PtttSibling, done = false) => ptttProblem(d, [s], done, null)?.field;

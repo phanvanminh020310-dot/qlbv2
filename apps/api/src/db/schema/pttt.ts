@@ -37,7 +37,7 @@ export const ptttCases = pgTable('pttt_cases', {
   /** Ảnh minh chứng nằm ở bảng `files`, gắn với đúng số tiền, mã KCB và họ tên lúc tải lên. Không đặt khoá ngoại để việc chuyển, dọn bảng `files` không vướng phân hệ này. */
   proofId: integer('proof_id'), proof: jsonb('proof').$type<{ amount: number; kcb: string; patient: string }>(),
   doneAt: at('done_at'), doneBy: integer('done_by'), approvedAt: at('approved_at'), approvedBy: integer('approved_by'), /** Lý do bị trả lại; hoàn tất lại thì xoá. */ returned: word('returned'), createdBy: integer('created_by').references(() => people.id), createdAt: now('created_at'), updatedAt: now('updated_at'), deletedAt: at('deleted_at'),
-  /** Dòng của sổ phẫu thuật mà phiếu này lập từ đó, để nhập lại sổ không ra phiếu trùng. */ bookKey: text('book_key'),
+  /** Dòng của sổ phẫu thuật mà phiếu này lập từ đó, để nhập lại sổ không ra phiếu trùng. */ bookKey: text('book_key'), /** Lần cuối sổ ghi vào phiếu; còn bằng `updatedAt` là chưa ai sửa, nhập sổ mới được ghi đè. */ bookAt: at('book_at'),
   search: folded(sql`fold_vi(kcb || ' ' || patient || ' ' || ref || ' ' || service_code || ' ' || service_name)`),
 }, (t) => [
   uniqueIndex('pttt_cases_pack_uq').on(t.kcbKey).where(sql`${t.mode} = 'GOI' and ${t.deletedAt} is null`), uniqueIndex('pttt_cases_book_uq').on(t.bookKey).where(sql`${t.deletedAt} is null`), index('pttt_cases_kcb_idx').on(t.kcbKey), index('pttt_cases_unit_idx').on(t.unitId, t.startAt), index('pttt_cases_partner_idx').on(t.partnerUnitId), index('pttt_cases_start_idx').on(t.startAt),

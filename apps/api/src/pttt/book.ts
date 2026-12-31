@@ -1,12 +1,12 @@
 /** Nhập sổ phẫu thuật, thủ thuật xuất từ phần mềm bệnh viện: mỗi dòng thành một phiếu nháp, cái gì sổ không có hoặc chưa chắc thì để trống cho người dùng điền. */
 import type { FastifyInstance } from 'fastify';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { z } from 'zod';
 import type { PtttBookImport } from '@qlbs/contracts';
 import { foldKey, fromVnMinute, isTwin, parseClass, vnMinute, type PtttSibling } from '@qlbs/rules';
-import { record } from '../activity/log.ts';
+import { diff, record } from '../activity/log.ts';
 import { need, sessionOf } from '../auth/plugin.ts';
 import type { Db } from '../db/client.ts';
 import { people as p, ptttCases as c, ptttMembers as m, ptttServices as d, units as u } from '../db/schema/index.ts';
@@ -15,6 +15,7 @@ import { AppError, parse } from '../lib/errors.ts';
 import { canIn } from '../lib/reach.ts';
 import { cellText } from '../lib/sheet.ts';
 import { closedMonths, closedText, lockMonths } from './review.ts';
+import { FROM } from './cases.ts';
 import { lockRules, ruleFor } from './rules.ts';
 import { serviceOn } from './services.ts';
 import { nameKey } from './summary.ts';
@@ -68,44 +69,80 @@ export function registerPtttBook(app: FastifyInstance, db: Db) {
       if (fallback && !units.has(fallback)) throw new AppError(400, 'Khoa không còn trong danh mục', { unitId: 'Chọn lại khoa' }); if (fallback && !canIn(me, 'pttt.entry', fallback)) throw new AppError(403, 'Bạn không được lập phiếu cho khoa này', { unitId: 'Chọn khoa của bạn' });
       for (const x of await tx.select({ id: p.id, name: p.fullName, code: p.staffCode, unitId: p.unitId }).from(p).where(and(eq(p.active, true), isNull(p.deletedAt)))) { const k = nameKey(x.name); sameName.set(k, [...(sameName.get(k) ?? []), x]); }
       for (const x of await tx.select({ id: d.id, name: d.name, klass: d.klass }).from(d).where(eq(d.active, true))) { const k = foldKey(x.name); byService.set(k, [...(byService.get(k) ?? []), x]); }
-      const seen = new Map<string, (PtttSibling & { bookKey: string | null })[]>(), keys = [...new Set(lines.map((x) => foldKey(x.kcb)))]; for (let i = 0; i < keys.length; i += CHUNK) for (const x of await tx.select({ id: c.id, kcbKey: c.kcbKey, bookKey: c.bookKey, mode: c.mode, ref: c.ref, startAt: c.startAt, timed: c.timed, serviceHh: c.serviceHh, patient: c.patient, birth: c.birth, gender: c.gender }).from(c).where(and(inArray(c.kcbKey, keys.slice(i, i + CHUNK)), isNull(c.deletedAt)))) seen.set(x.kcbKey, [...(seen.get(x.kcbKey) ?? []), { ...x, startAt: vnMinute(x.startAt).slice(0, x.timed ? 16 : 10) }]);
+      const seen = new Map<string, Near[]>(), keys = [...new Set(lines.map((x) => foldKey(x.kcb)))]; for (let i = 0; i < keys.length; i += CHUNK) for (const x of await tx.select({ c, origin: FROM }).from(c).where(and(inArray(c.kcbKey, keys.slice(i, i + CHUNK)), isNull(c.deletedAt))).orderBy(asc(c.id))) { const o = x.c; seen.set(o.kcbKey, [...(seen.get(o.kcbKey) ?? []), { id: o.id, mode: o.mode, ref: o.ref, serviceHh: o.serviceHh, patient: o.patient, birth: o.birth, gender: o.gender, bookKey: o.bookKey, startAt: vnMinute(o.startAt).slice(0, o.timed ? 16 : 10), old: { x: o, open: o.state === 'NHAP' && x.origin === 'SO' && !closed.has(vnMinute(o.startAt).slice(0, 7)), team: [] } }]); }
+      const olds = new Map([...seen.values()].flat().flatMap((x) => (x.old ? [[x.id, x.old] as const] : []))), ids = [...olds.keys()]; for (let i = 0; i < ids.length; i += CHUNK) for (const { caseId, ...w } of await tx.select({ caseId: m.caseId, position: m.position, personId: m.personId, staffCode: m.staffCode, name: m.name }).from(m).where(inArray(m.caseId, ids.slice(i, i + CHUNK))).orderBy(asc(m.position))) olds.get(caseId)!.team.push(w);
+      const { hits, stale } = pair(lines, seen), pending = new Set([...hits.values()].filter((x) => x.old!.open).map((x) => x.id)), odd: PtttBookImport['odd'] = [];
 
-      const names = new Map<string, { name: string; count: number; why: string }>(), lost = new Map<string, { name: string; count: number }>(), perUnit = new Map<number, number>(), rows: { x: typeof c.$inferInsert; team: Omit<typeof m.$inferInsert, 'caseId'>[] }[] = []; let same = 0, other = 0, homeless = 0;
+      const names = new Map<string, { name: string; count: number; why: string }>(), lost = new Map<string, { name: string; count: number }>(), perUnit = new Map<number, number>(), rows: Draft[] = [], over: (Draft & { old: Old })[] = [], perOver = new Map<number, number>(); let same = 0, kept = 0, other = 0, homeless = 0;
       /** Chỉ gắn khi đúng một người mang tên đó; trùng tên thì để người dùng chọn, không đoán theo khoa. */
       const find = (typed: string) => { const l = typed ? sameName.get(nameKey(typed)) ?? [] : []; return { typed, one: l.length === 1 ? l[0]! : null, home: l.length && l.every((x) => x.unitId === l[0]!.unitId) ? l[0]!.unitId : null, why: !typed || l.length === 1 ? '' : l.length ? `Có ${l.length} người cùng tên: ${l.map((x) => [x.code, units.get(x.unitId ?? 0)].filter(Boolean).join(', ') || 'chưa có khoa').join('; ')}` : 'Không có trong danh sách nhân sự' }; };
       const serviceAt = async (id: number, day: string) => { const k = `${id} ${day}`; let x = prices.get(k); if (!x) { x = await serviceOn(tx, id, day); prices.set(k, x); } return x; };
       for (const y of lines) {
         const day = y.at.slice(0, 10), key = foldKey(y.kcb), skip = (text: string) => { skipped.push({ row: y.row, text }); }; if (closed.has(day.slice(0, 7))) { skip(closedText(day.slice(0, 7))); continue; }
-        const who = { main: find(y.team.main), second: find(y.team.second), sleep: find(y.team.sleep), sleep2: find(y.team.sleep2), tools: find(y.team.tools), helper: find(y.team.helper) }, home = who.main.home && units.has(who.main.home) ? who.main.home : null, unitId = home ?? fallback; if (!unitId) { homeless++; continue; } if (!canIn(me, 'pttt.entry', unitId)) { other++; continue; }
+        const who = { main: find(y.team.main), second: find(y.team.second), sleep: find(y.team.sleep), sleep2: find(y.team.sleep2), tools: find(y.team.tools), helper: find(y.team.helper) }, home = who.main.home && units.has(who.main.home) ? who.main.home : null, hit = hits.get(y), old = hit?.old, unitId = home ?? old?.x.unitId ?? fallback; if (!unitId) { homeless++; continue; } if (!canIn(me, 'pttt.entry', unitId) || (old && !canIn(me, 'pttt.entry', old.x.unitId))) { other++; continue; }
+        // Phiếu khoa đã sửa, đã hoàn tất thì không đè; sổ đổi giờ hay dịch vụ của ca đó thì chỉ báo để khoa tự xem.
+        if (hit && !old!.open) { kept++; if (hit.bookKey !== keyOf(y)) odd.push({ ref: hit.ref, kcb: y.kcb, text: `Sổ mới ghi ${y.service}, lúc ${clock(y.at)}. Phiếu giữ nguyên vì khoa đã sửa.` }); continue; }
         // Tên đúng y trong danh mục; không có thì bỏ ghi chú trong ngoặc ở cuối, khi đó loại PT/TT cũng phải khớp.
-        const full = byService.get(foldKey(y.service)) ?? [], short = full.length ? [] : (byService.get(foldKey(bare(y.service))) ?? []).filter((x) => !y.klass || !x.klass || x.klass === y.klass), hit = full.length ? full : short, s = hit.length === 1 ? await serviceAt(hit[0]!.id, day) : null;
-        const bookKey = [key, foldKey(y.service), y.at].join('|'), near = seen.get(key) ?? [], me2: PtttSibling & { bookKey: string } = { id: 0, bookKey, mode: 'CHUA_CHON', ref: '', startAt: y.at, serviceHh: s?.hh ?? '', patient: y.patient, birth: '', gender: '' };
-        if (near.some((x) => x.bookKey === bookKey || (s && isTwin(me2, { ...x, id: x.id || -1 })))) { same++; continue; } if (near.some((x) => foldKey(x.patient) !== foldKey(y.patient))) { skip(`Mã KCB ${y.kcb} đã có phiếu mang họ tên khác`); continue; }
+        const full = byService.get(foldKey(y.service)) ?? [], short = full.length ? [] : (byService.get(foldKey(bare(y.service))) ?? []).filter((x) => !y.klass || !x.klass || x.klass === y.klass), found = full.length ? full : short, s = found.length === 1 ? await serviceAt(found[0]!.id, day) : null;
+        const bookKey = keyOf(y), near = (seen.get(key) ?? []).filter((x) => !pending.has(x.id)), me2: Near = { id: 0, bookKey, mode: 'CHUA_CHON', ref: '', startAt: y.at, serviceHh: s?.hh ?? '', patient: y.patient, birth: '', gender: '' };
+        if (near.some((x) => x.bookKey === bookKey || (s && isTwin(me2, { ...x, id: x.id || -1 })))) { if (near.some((x) => x.id && x.bookKey !== bookKey && s && isTwin(me2, x))) kept++; else same++; continue; } if (near.some((x) => foldKey(x.patient) !== foldKey(y.patient))) { skip(`Mã KCB ${y.kcb} đã có phiếu mang họ tên khác`); continue; }
         let rule = rules.get(day); if (!rule) { rule = await ruleFor(tx, day); rules.set(day, rule); } const mode = 'CHUA_CHON' as const, klass = y.klass || (s && !s.pending ? s.klass : '');
         // Sổ ghi người theo đúng ba nhóm của phiếu phụ cấp; chọn trọn gói hay yêu cầu thì trang lập phiếu chuyển sang vị trí ê-kíp.
         const more = [who.sleep, who.sleep2, who.tools, who.helper].some((x) => x.typed), deptCount = s?.depts === 1 ? 1 : s?.depts === 2 || more ? 2 : 1, seat = ([[20, who.main], [21, who.sleep], [30, who.second], [31, who.sleep2], [40, who.tools], [41, who.helper]] as const).filter(([, x]) => x.typed);
         const partner = deptCount === 2 ? [who.sleep, who.sleep2, who.tools, who.helper].map((x) => x.one?.unitId).find((x) => x && x !== unitId && units.has(x)) ?? null : null;
         // Sổ không ghi phiếu hưởng loại tiền nào nên chưa tính tiền; khoa chọn hình thức rồi lưu thì máy chủ mới tính.
-        for (const [, x] of seat) if (x.why) { const k = nameKey(x.typed), w = names.get(k) ?? { name: x.typed, count: 0, why: x.why }; w.count++; names.set(k, w); } if (!s) { const k = foldKey(y.service), w = lost.get(k) ?? { name: y.service, count: 0 }; w.count++; lost.set(k, w); }
-        perUnit.set(unitId, (perUnit.get(unitId) ?? 0) + 1); seen.set(key, [...near, me2]); if (save !== '1') { rows.length++; continue; }
-        rows.push({
+        const made: Draft = {
           x: { kcb: y.kcb, kcbKey: key, patient: y.patient, timed: true, unitId, partnerUnitId: partner, deptCount, startAt: fromVnMinute(y.at), mode, method: 'CHI_TIET', serviceId: s?.id ?? null, serviceHh: s?.hh ?? '', serviceCode: s?.code ?? '', serviceName: s?.name ?? y.service, serviceGroup: s?.groupName ?? '', klass, qty: 1, cost: null, paid: 'CHO', ruleId: rule.id, bookKey, createdBy: me.id },
           team: seat.map(([position, x]) => ({ position, personId: x.one?.id ?? null, staffCode: x.one?.code ?? '', name: x.one?.name ?? x.typed })),
-        });
+        };
+        if (old) { pending.delete(old.x.id); seen.set(key, (seen.get(key) ?? []).map((x) => (x.id === old.x.id ? { ...me2, id: x.id, ref: x.ref } : x))); if (alike(made, old)) { same++; continue; } }
+        for (const [, x] of seat) if (x.why) { const k = nameKey(x.typed), w = names.get(k) ?? { name: x.typed, count: 0, why: x.why }; w.count++; names.set(k, w); } if (!s) { const k = foldKey(y.service), w = lost.get(k) ?? { name: y.service, count: 0 }; w.count++; lost.set(k, w); }
+        if (old) { perOver.set(unitId, (perOver.get(unitId) ?? 0) + 1); over.push({ ...made, old }); continue; }
+        perUnit.set(unitId, (perUnit.get(unitId) ?? 0) + 1); seen.set(key, [...(seen.get(key) ?? []), me2]); rows.push(made);
+        for (const x of stale.get(y) ?? []) if (!odd.some((z) => z.ref === x.ref)) odd.push({ ref: x.ref, kcb: y.kcb, text: `Phiếu cũ lúc ${clock(x.startAt)} không còn trong sổ mới, xem có phải là ca lúc ${clock(y.at)} không. Nếu trùng thì xoá phiếu cũ.` });
       }
       if (save === '1') {
-        if (homeless) throw new AppError(400, `Còn ${vn(homeless)} dòng chưa biết của khoa nào. Chọn khoa cho các dòng này rồi lưu lại.`, { unitId: 'Chọn khoa' }); if (!rows.length) throw new AppError(400, 'Không có phiếu mới nào để lưu');
-        for (let i = 0; i < rows.length; i += CHUNK) await put(tx, rows.slice(i, i + CHUNK));
-        await record(tx, req, ...[...perUnit].map(([unitId, n]) => ({ area: 'pttt' as const, action: 'IMPORT' as const, entity: 'pttt-book', entityId: unitId, unitId, summary: `Nhập sổ phẫu thuật: lập ${vn(n)} phiếu nháp cho ${units.get(unitId)}` })));
+        if (homeless) throw new AppError(400, `Còn ${vn(homeless)} dòng chưa biết của khoa nào. Chọn khoa cho các dòng này rồi lưu lại.`, { unitId: 'Chọn khoa' }); if (!rows.length && !over.length) throw new AppError(400, 'Không có gì mới để lưu'); const stamp = new Date();
+        for (let i = 0; i < rows.length; i += CHUNK) await put(tx, rows.slice(i, i + CHUNK), stamp); for (let i = 0; i < over.length; i += CHUNK) await replace(tx, over.slice(i, i + CHUNK), stamp);
+        await record(tx, req, ...over.map((y) => { const df = diff(facts(y.old, units), facts(y, units)); return { area: 'pttt' as const, action: 'UPDATE' as const, entity: 'pttt', entityId: y.old.x.id, unitId: y.x.unitId, summary: `Nhập sổ phẫu thuật: ghi đè phiếu nháp PT/TT ${y.x.kcb} chưa ai sửa`, before: df.before, after: df.after }; }));
+        await record(tx, req, ...[...new Set([...perUnit.keys(), ...perOver.keys()])].map((unitId) => ({ area: 'pttt' as const, action: 'IMPORT' as const, entity: 'pttt-book', entityId: unitId, unitId, summary: `Nhập sổ phẫu thuật cho ${units.get(unitId)}: lập ${vn(perUnit.get(unitId) ?? 0)} phiếu nháp, ghi đè ${vn(perOver.get(unitId) ?? 0)} phiếu chưa ai sửa` })));
       }
-      return { message: `${save === '1' ? 'Đã lập' : 'Sẽ lập'} ${vn(rows.length)} phiếu nháp`, add: rows.length, same, other, homeless, units: [...perUnit].map(([id, n]) => ({ unit: units.get(id)!, rows: n })).sort((a, b) => b.rows - a.rows), names: [...names.values()].sort((a, b) => b.count - a.count).slice(0, 300), services: [...lost.values()].sort((a, b) => b.count - a.count).slice(0, 300), skipped: skipped.sort((a, b) => a.row - b.row).slice(0, 200), skippedTotal: skipped.length };
+      return { message: `${save === '1' ? 'Đã lập' : 'Sẽ lập'} ${vn(rows.length)} phiếu nháp${over.length ? `, ghi đè ${vn(over.length)} phiếu chưa ai sửa` : ''}`, add: rows.length, update: over.length, kept, odd: odd.slice(0, 200), oddTotal: odd.length, same, other, homeless, units: [...perUnit].map(([id, n]) => ({ unit: units.get(id)!, rows: n })).sort((a, b) => b.rows - a.rows), names: [...names.values()].sort((a, b) => b.count - a.count).slice(0, 300), services: [...lost.values()].sort((a, b) => b.count - a.count).slice(0, 300), skipped: skipped.sort((a, b) => a.row - b.row).slice(0, 200), skippedTotal: skipped.length };
     });
   });
 }
 interface Staff { id: number; name: string; code: string; unitId: number | null }
+interface Draft { x: Omit<typeof c.$inferInsert, 'startAt' | 'bookKey'> & { startAt: Date; bookKey: string }; team: Seat[] }
+type Seat = { position: number; personId: number | null; staffCode: string; name: string };
+/** Phiếu đang có. `open`: nháp từ sổ, chưa ai sửa, tháng chưa chốt, nên được ghi đè. */
+interface Old { x: typeof c.$inferSelect; open: boolean; team: Seat[] }
+type Near = PtttSibling & { bookKey: string | null; old?: Old };
+const keyOf = (y: Line) => [foldKey(y.kcb), foldKey(y.service), y.at].join('|'), clock = (t: string) => `${t.slice(11) ? `${t.slice(11)} ` : ''}${t.slice(8, 10)}/${t.slice(5, 7)}/${t.slice(0, 4)}`;
+/** Tìm phiếu cũ của từng dòng. Trước hết là đúng mã KCB, tên dịch vụ và giờ như lần nhập trước. Sổ sửa giờ trong ngày, hoặc sửa tên dịch vụ mà giữ giờ, thì vẫn nhận ra khi cùng người làm chính,
+ *  sổ mới có ngày đó mà không còn dòng cũ, và chỉ có đúng một cặp như vậy. Còn lại không đoán: lập phiếu mới, kèm phiếu cũ đáng ngờ ở `stale`. */
+function pair(lines: Line[], seen: Map<string, Near[]>) {
+  const hits = new Map<Line, Near>(), stale = new Map<Line, Near[]>(), first = new Map<string, Line>(); let from = '9', to = ''; for (const y of lines) { const k = keyOf(y), d = y.at.slice(0, 10); if (!first.has(k)) first.set(k, y); if (d < from) from = d; if (d > to) to = d; }
+  const free = new Map<string, Line[]>(); for (const [k, y] of first) { const key = foldKey(y.kcb), x = seen.get(key)?.find((z) => z.bookKey === k); if (x) hits.set(y, x); else free.set(key, [...(free.get(key) ?? []), y]); }
+  for (const [key, l] of free) {
+    const olds = (seen.get(key) ?? []).flatMap((x) => { if (!x.bookKey || first.has(x.bookKey)) return []; const at = x.bookKey.slice(-16), service = x.bookKey.slice(key.length + 1, -17); return at.slice(0, 10) >= from && at.slice(0, 10) <= to ? [{ x, at, service }] : []; }); if (!olds.length) continue;
+    const fits = (y: Line, o: (typeof olds)[number]) => !!y.team.main && ((o.service === foldKey(y.service) && o.at.slice(0, 10) === y.at.slice(0, 10)) || o.at === y.at) && o.x.old!.team.some((w) => nameKey(w.name) === nameKey(y.team.main)), used = new Set<number>();
+    for (const y of l) { const a = olds.filter((o) => fits(y, o)); if (a.length === 1 && l.filter((z) => fits(z, a[0]!)).length === 1) { hits.set(y, a[0]!.x); used.add(a[0]!.x.id); } }
+    for (const y of l) if (!hits.has(y)) { const a = olds.filter((o) => !used.has(o.x.id) && (o.service === foldKey(y.service) || o.at === y.at)); if (a.length) stale.set(y, a.map((o) => ({ ...o.x, startAt: o.at }))); }
+  }
+  return { hits, stale };
+}
+const SHOWN = ['kcb', 'patient', 'unitId', 'partnerUnitId', 'deptCount', 'serviceId', 'serviceName', 'serviceGroup', 'klass', 'bookKey'] as const;
+const crew = (l: Seat[]) => JSON.stringify(l.map((w) => [w.position, w.personId, w.name]));
+const alike = (a: Draft, b: Old) => SHOWN.every((k) => a.x[k] === b.x[k]) && a.x.startAt.getTime() === b.x.startAt.getTime() && crew(a.team) === crew(b.team);
+const facts = (y: { x: { patient: string; startAt: Date; unitId: number; serviceName: string; klass?: string }; team: Seat[] }, units: Map<number, string>) => ({ 'Người bệnh': y.x.patient, 'Ngày thực hiện': clock(vnMinute(y.x.startAt)), 'Dịch vụ': y.x.serviceName, 'Loại PT/TT': y.x.klass ?? '', 'Khoa chính': units.get(y.x.unitId) ?? y.x.unitId, 'Ê-kíp': y.team.map((w) => w.name).join('; ') });
+/** Ghi sổ mới lên phiếu cũ, giữ nguyên số phiếu và người lập. */
+async function replace(tx: Tx, rows: (Draft & { old: Old })[], stamp: Date) {
+  for (const { x: { createdBy: _, ...x }, old } of rows) await tx.update(c).set({ ...x, bookAt: stamp, updatedAt: stamp }).where(eq(c.id, old.x.id));
+  await tx.delete(m).where(inArray(m.caseId, rows.map((y) => y.old.x.id))); const l = rows.flatMap((y) => y.team.map((w) => ({ ...w, caseId: y.old.x.id }))); if (l.length) await tx.insert(m).values(l);
+}
 /** Ghi một đợt phiếu kèm ê-kíp; số phiếu đánh theo thứ tự lập như phiếu lập tay. */
-async function put(tx: Tx, rows: { x: typeof c.$inferInsert; team: Omit<typeof m.$inferInsert, 'caseId'>[] }[]) {
-  const made = new Map((await tx.insert(c).values(rows.map((y) => y.x)).returning({ id: c.id, key: c.bookKey })).map((y) => [y.key, y.id])), ids = [...made.values()];
+async function put(tx: Tx, rows: Draft[], stamp: Date) {
+  const made = new Map((await tx.insert(c).values(rows.map((y) => ({ ...y.x, bookAt: stamp, updatedAt: stamp }))).returning({ id: c.id, key: c.bookKey })).map((y) => [y.key, y.id])), ids = [...made.values()];
   await tx.update(c).set({ ref: sql`'PT' || lpad(${c.id}::text, greatest(6, length(${c.id}::text)), '0')` }).where(inArray(c.id, ids));
   const members = rows.flatMap((y) => y.team.map((w) => ({ ...w, caseId: made.get(y.x.bookKey!)! })));
   if (members.length) await tx.insert(m).values(members);

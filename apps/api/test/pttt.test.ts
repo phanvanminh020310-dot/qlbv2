@@ -28,7 +28,7 @@ afterAll(() => x.close());
 
 it('lập, hoàn tất, mở lại, xoá; tiền do máy chủ tính', async () => {
   const id = await make(noi, { base: 99_000_000 }); let y = await get(noi, id);
-  expect([y.state, y.price, y.base, y.peopleTotal, y.fundTotal, y.klass]).toEqual(['NHAP', 1_200_000, 1_000_000, 250_000, 50_000, 'P1']); expect(y.members.map((m: { amount: number }) => m.amount)).toEqual([50_000, 150_000, 50_000]); expect(y.funds).toEqual([{ side: 0, unit: 'Khoa Nội', percent: 5, amount: 50_000 }]); expect(y.rule.name).toContain('từ 15/07/2026');
+  expect([y.state, y.price, y.base, y.peopleTotal, y.fundTotal, y.klass]).toEqual(['NHAP', 1_200_000, 1_000_000, 250_000, 50_000, 'P1']); expect(y.members.map((m: { amount: number }) => m.amount)).toEqual([50_000, 150_000, 50_000]); expect(y.funds).toEqual([{ side: 0, unit: 'Khoa Nội', percent: 5, amount: 50_000 }]); expect(y.rule.name).toContain('trước 11/12/2026');
   expect((await move(noi, id, 'done')).code).toBe(200); y = await get(noi, id); expect([y.state, y.can.edit, y.can.reopen]).toEqual(['HOAN_TAT', false, true]);
   expect((await x.call(noi, 'PUT', `/pttt/cases/${id}`, { ...form(), updatedAt: y.updatedAt })).code).toBe(409); expect((await x.call(noi, 'DELETE', `/pttt/cases/${id}?updatedAt=${y.updatedAt}`)).code).toBe(409);
   expect((await move(noi, id, 'reopen')).body.fields).toHaveProperty('reason'); expect((await move(noi, id, 'reopen', { reason: 'Nhập nhầm giờ' })).code).toBe(200);
@@ -64,8 +64,8 @@ it('trọn gói cần đúng ảnh; đổi số tiền thì phải gắn lại',
   expect((await send(`/pttt/cases/${id}/proof`, noi, PNG)).statusCode).toBe(201); expect((await move(noi, id, 'done')).code).toBe(200); expect((await get(noi, id)).peopleTotal).toBe(114_000); expect((await send(`/pttt/cases/${id}/proof`, noi, PNG)).statusCode).toBe(409);
 });
 it('phụ cấp: máy chủ tính theo loại, bỏ qua số tiền gửi lên; ca chia tiền tự có phụ cấp', async () => {
-  const id = await make(noi, { mode: 'PHU_CAP', members: [{ position: 20, personId: 62, amount: 9_000_000 }] }), y = await get(noi, id); expect([y.base, y.peopleTotal, y.fundTotal, y.cost, y.allowanceTotal]).toEqual([0, 250_000, 0, null, 0]); expect((await move(noi, id, 'done')).code).toBe(200);
-  const a = await get(noi, await make(noi, { method: 'QUY', members: [{ position: 1, personId: 62 }] })); expect([a.peopleTotal, a.fundTotal, a.allowanceTotal]).toEqual([0, 300_000, 250_000]); expect((await move(noi, a.id, 'done')).code).toBe(200);
+  const id = await make(noi, { mode: 'PHU_CAP', members: [{ position: 20, personId: 62, amount: 9_000_000 }] }), y = await get(noi, id); expect([y.base, y.peopleTotal, y.fundTotal, y.cost, y.allowanceTotal]).toEqual([0, 125_000, 0, null, 0]); expect((await move(noi, id, 'done')).code).toBe(200);
+  const a = await get(noi, await make(noi, { method: 'QUY', members: [{ position: 1, personId: 62 }] })); expect([a.peopleTotal, a.fundTotal, a.allowanceTotal]).toEqual([0, 300_000, 125_000]); expect((await move(noi, a.id, 'done')).code).toBe(200);
   // Danh mục chưa có loại PT/TT thì không lập được phiếu phụ cấp, dù phiếu tự ghi loại; phiếu luôn lấy loại của danh mục.
   const ask = async (p: object) => x.call(noi, 'POST', '/pttt/cases', { kcb: 'PC1', patient: 'Người Bệnh Loại', unitId: 1, deptCount: 1, startAt: '2026-12-05', mode: 'PHU_CAP', members: [{ position: 20, personId: 62 }], ...p });
   expect((await ask({ serviceId: await service({ klass: '' }), klass: 'PDB' })).body.fields).toHaveProperty('mode'); const own = await ask({ serviceId: await service({ klass: 'T3' }), klass: 'PDB' }); expect(own.code, own.text).toBe(201); expect((await get(noi, own.body.id)).klass).toBe('T3');
@@ -96,8 +96,8 @@ it('nhập danh mục từ Excel: thử trước, còn lỗi thì không ghi gì
   const l = (await x.call(khth, 'GET', '/pttt/services?q=ky+thuat+a')).body; expect(l.items[0]).toMatchObject({ hh: 'N1', klass: 'T2', request: 1_500_000 }); expect((await x.call(khth, 'GET', '/pttt/services?q=ky+thuat+a&day=2026-01-31')).body.items[0].request).toBe(0);
 });
 it('bộ tỷ lệ: đã dùng thì không sửa, không chèn ngược; xoá bộ nhầm thì nháp phải tính lại', async () => {
-  const all = async () => (await x.call(khth, 'GET', '/pttt/rules')).body as PtttRuleItem[], [now, first] = await all(), body = (p: object = {}) => ({ name: 'Bộ thử', fromDay: '2027-01-01', config: now!.config, ...p }); expect(now!.used).toBeGreaterThan(0);
-  expect((await x.call(khth, 'PUT', `/pttt/rules/${now!.id}`, body({ fromDay: now!.fromDay }))).code).toBe(409); expect((await x.call(khth, 'POST', '/pttt/rules', body({ fromDay: '2026-08-01' }))).body.fields).toHaveProperty('fromDay'); expect((await x.call(khth, 'DELETE', `/pttt/rules/${first!.id}`)).code).toBe(409);
+  const all = async () => (await x.call(khth, 'GET', '/pttt/rules')).body as PtttRuleItem[], [now, first] = await all(), body = (p: object = {}) => ({ name: 'Bộ thử', fromDay: '2027-01-01', config: now!.config, ...p }); expect(first!.used).toBeGreaterThan(0);
+  expect((await x.call(khth, 'PUT', `/pttt/rules/${first!.id}`, body({ fromDay: first!.fromDay }))).code).toBe(409); expect((await x.call(khth, 'POST', '/pttt/rules', body({ fromDay: '2026-08-01' }))).body.fields).toHaveProperty('fromDay'); expect((await x.call(khth, 'DELETE', `/pttt/rules/${first!.id}`)).code).toBe(409);
   const wrong = structuredClone(now!.config); wrong.goi.one.people[0] = 4; expect((await x.call(khth, 'POST', '/pttt/rules', body({ config: wrong }))).body.fields.config).toContain('101%');
   const config = structuredClone(now!.config); config.yeuCau.one.people = [6, 14, 5]; const r = await x.call(khth, 'POST', '/pttt/rules', body({ config })); expect(r.code).toBe(201); expect((await x.call(khth, 'POST', '/pttt/rules', body())).code).toBe(409);
   const id = await make(noi, { startAt: '2027-01-02T08:00' }); expect((await get(noi, id)).members[0].amount).toBe(60_000); config.yeuCau.one.people = [7, 13, 5]; expect((await x.call(khth, 'PUT', `/pttt/rules/${r.body.id}`, body({ config }))).code).toBe(200); expect((await move(noi, id, 'done')).body.message).toContain('vừa thay đổi');

@@ -141,6 +141,13 @@
       "when": 1798702691889,
       "tag": "0019_can_cu_phu_cap",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798704992607,
+      "tag": "0020_so_ghi_de",
+      "breakpoints": true
     }
   ]
 }

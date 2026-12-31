@@ -16,6 +16,9 @@ export const PTTT_PAID = { CHO: 'Chờ xác nhận', TU_TRA: 'Tự trả đủ 1
 export type PtttPaid = keyof typeof PTTT_PAID;
 /** Sáu vị trí của ê-kíp; một khoa chỉ dùng ba vị trí đầu. */
 /** Chỗ còn thiếu của phiếu nháp nhập từ sổ phẫu thuật. */
+/** Phiếu từ đâu ra, để biết phiếu nào nhập sổ mới được ghi đè. */
+export const PTTT_FROM = { SO: 'Từ sổ, chưa ai sửa', SO_SUA: 'Từ sổ, khoa đã sửa', TAY: 'Khoa tự lập' } as const;
+export type PtttFrom = keyof typeof PTTT_FROM;
 export const PTTT_TODO = { service: 'Dịch vụ', mode: 'Hình thức', people: 'Người trong ê-kíp' } as const;
 export const PTTT_ROLES = ['Tư vấn', 'Phẫu thuật, thủ thuật chính', 'Phụ phẫu thuật, thủ thuật', 'Gây mê chính, chính phối hợp', 'Phụ gây mê, phụ 1', 'KTV dụng cụ, phụ 2'] as const;
 export const PTTT_CLASSES: Record<string, string> = { PDB: 'Phẫu thuật đặc biệt', P1: 'Phẫu thuật loại 1', P2: 'Phẫu thuật loại 2', P3: 'Phẫu thuật loại 3', TDB: 'Thủ thuật đặc biệt', T1: 'Thủ thuật loại 1', T2: 'Thủ thuật loại 2', T3: 'Thủ thuật loại 3' };
@@ -80,8 +83,8 @@ const START: Omit<PtttConfig, 'allowance'> = {
   outer: { goi: [{ name: HOSPITAL, percent: 65 }, { name: 'Ban Giám đốc', percent: 2 }, { name: 'Ban Tham mưu - Hành chính', percent: 3 }, { name: 'Ban KHTH', percent: 3 }, { name: 'Tài chính', percent: 2 }], yeuCau: [{ name: HOSPITAL, percent: 65 }, { name: 'Ban KHTH', percent: 3 }, { name: 'Tài chính', percent: 2 }] },
 };
 export const PTTT_START: { name: string; fromDay: string; basis: string; config: PtttConfig }[] = [
-  { name: 'Mức trước 15/07/2026', fromDay: '2000-01-01', basis: 'Tỷ lệ: dự thảo quyết định 2027. Phụ cấp: Quyết định 73/2011/QĐ-TTg', config: { ...START, allowance: { main: [280_000, 125_000, 65_000, 50_000], assistant: [200_000, 90_000, 50_000, 30_000], helper: [120_000, 70_000, 30_000, 15_000], procedureFactor: 0.3 } } },
-  { name: 'Mức từ 15/07/2026', fromDay: '2026-07-15', basis: 'Tỷ lệ: dự thảo quyết định 2027. Phụ cấp: Thông tư 224/2026/TT-BQP', config: { ...START, allowance: { main: [560_000, 250_000, 130_000, 100_000], assistant: [400_000, 180_000, 100_000, 60_000], helper: [240_000, 140_000, 60_000, 40_000], procedureFactor: 0.3 } } },
+  { name: 'Mức trước 11/12/2026', fromDay: '2000-01-01', basis: 'Tỷ lệ: dự thảo quyết định 2027. Phụ cấp: Quyết định 73/2011/QĐ-TTg', config: { ...START, allowance: { main: [280_000, 125_000, 65_000, 50_000], assistant: [200_000, 90_000, 50_000, 30_000], helper: [120_000, 70_000, 30_000, 15_000], procedureFactor: 0.3 } } },
+  { name: 'Mức phụ cấp theo Thông tư 224/2026/TT-BQP', fromDay: '2026-12-11', basis: 'Tỷ lệ: dự thảo quyết định 2027. Phụ cấp: Thông tư 224/2026/TT-BQP, hiệu lực từ 11/12/2026', config: { ...START, allowance: { main: [280_000, 125_000, 65_000, 50_000], assistant: [200_000, 90_000, 50_000, 30_000], helper: [120_000, 70_000, 30_000, 15_000], procedureFactor: 0.3 } } },
 ];
 type Shape = { mode: PtttMode; method: PtttMethod; deptCount: number; /** Chỉ dùng với KHOAN. */ section?: string; item?: string };
 
