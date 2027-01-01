@@ -14,3 +14,4 @@ export * from './task.ts';
 export * from './report.ts';
 export * from './pttt.ts';
 export * from './kiosk.ts';
+export * from './staff.ts';

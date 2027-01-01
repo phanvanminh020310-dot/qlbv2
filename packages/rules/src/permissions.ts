@@ -62,6 +62,10 @@ export const PERMISSION_GROUPS = {
     'headcount.enter': { label: 'Nhập quân số ngày' },
     'headcount.close': { label: 'Tổng hợp, chốt ngày', wholeOnly: true },
   },
+  'Nhân viên khoa': {
+    'staff.report': { label: 'Ghi chuyển khoa, nghỉ việc của khoa' },
+    'staff.approve': { label: 'Duyệt, hoàn tác biến động nhân sự', wholeOnly: true },
+  },
   'Nhân sự và tài khoản': {
     'people.view': { label: 'Xem hồ sơ nhân sự' },
     'people.edit': { label: 'Thêm, sửa hồ sơ, chuyển khoa', guarded: true },
@@ -95,7 +99,7 @@ export const DOCTOR_PERMISSIONS: Permission[] = ['claim.fix'];
 export const DEFAULT_ROLES: RoleDef[] = [
   { code: SUPER_ADMIN, name: 'Quản trị tối cao', description: 'Mọi việc, kể cả phục hồi dữ liệu', scope: 'ALL', permissions: allPermissions },
   { code: 'QUAN_TRI', name: 'Quản trị phần mềm', description: 'Nhân sự, tài khoản, danh mục, cấu hình, sao lưu', scope: 'ALL',
-    permissions: ['people.view', 'people.edit', 'people.account', 'people.grant', 'org.edit', 'role.edit', 'face.manage', 'print.setup', 'audit.view', 'settings.edit', 'backup.run', 'record.setup', 'icd.edit'] },
+    permissions: ['people.view', 'people.edit', 'people.account', 'people.grant', 'org.edit', 'role.edit', 'face.manage', 'print.setup', 'audit.view', 'settings.edit', 'backup.run', 'record.setup', 'icd.edit', 'staff.report', 'staff.approve'] },
   { code: 'DIEU_HANH', name: 'Điều hành chuyên môn', description: 'Mọi phân hệ chuyên môn toàn viện, không quản trị tài khoản', scope: 'ALL',
     permissions: allPermissions.filter((p) => !/^(people|role|face|audit|settings|backup)\./.test(p)) },
   { code: 'BAN_GIAM_DOC', name: 'Ban Giám đốc', description: 'Xem toàn viện, duyệt tài sản, giao việc', scope: 'ALL',
@@ -103,9 +107,9 @@ export const DEFAULT_ROLES: RoleDef[] = [
   { code: 'KE_HOACH', name: 'Kế hoạch tổng hợp', description: 'Lập tuần khám, công bố, chốt; tổng hợp báo cáo và quân số', scope: 'ALL',
     permissions: ['duty.arrange', 'duty.run', 'away.edit', 'record.view', 'report.view', 'report.enter', 'report.close', 'report.setup', 'headcount.enter', 'headcount.close', 'people.view'] },
   { code: 'TRUONG_KHOA', name: 'Trưởng khoa', description: 'Xem mọi việc của khoa, giao việc, kiểm kê', scope: 'HOME',
-    permissions: ['duty.arrange', 'away.edit', 'time.view', 'asset.view', 'asset.count', 'record.view', 'task.assign', 'report.view', 'report.enter', 'headcount.enter', 'people.view'] },
+    permissions: ['duty.arrange', 'away.edit', 'time.view', 'asset.view', 'asset.count', 'record.view', 'task.assign', 'report.view', 'report.enter', 'headcount.enter', 'people.view', 'staff.report'] },
   { code: 'THU_KY_KHOA', name: 'Thư ký khoa', description: 'Chấm công, lịch học, báo cáo tuần, quân số', scope: 'HOME',
-    permissions: ['time.view', 'time.edit', 'away.edit', 'report.view', 'report.enter', 'headcount.enter'] },
+    permissions: ['time.view', 'time.edit', 'away.edit', 'report.view', 'report.enter', 'headcount.enter', 'staff.report'] },
   { code: 'XEP_LICH', name: 'Xếp lịch khám', description: 'Xếp bác sĩ vào phòng khám, đăng ký lịch học', scope: 'HOME', permissions: ['duty.arrange', 'away.edit'] },
   { code: 'BAO_HIEM', name: 'Bảo hiểm y tế', description: 'Đợt giám định, giao lỗi, đối chiếu', scope: 'ALL', permissions: ['claim.fix', 'claim.run', 'icd.edit', 'record.view'] },
   { code: 'TAI_CHINH', name: 'Tài chính', description: 'Phần thanh toán của hồ sơ bệnh án, xem báo cáo', scope: 'ALL', permissions: ['record.view', 'report.view'] },

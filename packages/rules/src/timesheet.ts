@@ -125,6 +125,10 @@ export const restProblem = (r: RestDay, limit: number, cal: WorkCalendar, expiry
       : r.credit > 0 ? `đã nghỉ bù hết ${r.credit} ca trực còn hạn (${EXPIRY_TEXT[expiry]})` : `trước đó không có ca trực nào còn được nghỉ bù (${EXPIRY_TEXT[expiry]})`;
 
 /** Đơn vị của một người vào một ngày. Trước mốc đầu tiên là chưa vào làm; chưa có mốc nào thì lấy đơn vị hiện tại. */
+/** Một lần nghỉ việc: `lastDay` là ngày làm việc cuối, `backDay` là ngày đi làm lại nếu có. */
+export interface Leave { lastDay: string; backDay: string | null }
+/** Ngày đó người này còn làm việc không. Mọi bảng chấm theo ngày đều hỏi qua đây cùng với `unitOn`. */
+export const worksOn = (leaves: readonly Leave[] | undefined, day: string) => !leaves?.some((l) => day > l.lastDay && (!l.backDay || day < l.backDay));
 export function unitOn(history: { fromDay: string; unitId: number }[], current: number | null, day: string): number | null {
   if (!history.length) return current;
   let id: number | null = null; for (const h of history) { if (h.fromDay > day) break; id = h.unitId; }

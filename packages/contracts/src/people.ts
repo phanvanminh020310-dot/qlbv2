@@ -39,6 +39,8 @@ export const PersonInput = z.object({
   phone: text(50), email: text(150).refine((v) => !v || z.email().safeParse(v).success, 'Thư điện tử chưa đúng'), note: text(1000), active: z.boolean(),
   /** Ngày bắt đầu làm việc khi thêm người mới hoặc sửa lại ngày bắt đầu; khi đổi đơn vị là ngày bắt đầu ở đơn vị mới. */
   unitFrom: Day.optional(), updatedAt: seen,
+  /** Khi tắt Đang làm việc: ngày làm việc cuối, để bảng công chỉ tính đến ngày đó. */
+  leftOn: Day.optional(),
 });
 export type PersonInput = z.infer<typeof PersonInput>;
 /** Xem trước khi chuyển đơn vị: ngày nào đã chấm ở nơi cũ sẽ theo sang nơi mới, và vì sao chưa chuyển được. */

@@ -42,6 +42,7 @@ import { registerAccounts } from './people/account.ts';
 import { registerFaces } from './people/faces.ts';
 import { registerPeople } from './people/routes.ts';
 import { FaceVault } from './people/vault.ts';
+import { registerStaff } from './people/staff.ts';
 import { registerPrintFonts } from './print/fonts.ts';
 import { registerDocTemplates } from './print/templates.ts';
 import { registerPtttBook } from './pttt/book.ts';
@@ -96,7 +97,7 @@ export async function buildApp(db: Db, cfg: Config, opt: { logger?: boolean; res
   registerAuth(app, auth, cfg);
   registerSettings(app, db, conf, cfg.version); registerLayouts(app, db);
   await seedRoles(db); await seedPtttRules(db);
-  registerPeople(app, db, auth); registerAccounts(app, db, auth); const vault = new FaceVault(cfg.faceKey), engine = new FaceEngine(cfg.engineUrl, cfg.engineKey), scans = new Scans(), wire = new Wire(); registerFaces(app, db, vault, engine);
+  registerPeople(app, db, auth); registerStaff(app, db, auth); registerAccounts(app, db, auth); const vault = new FaceVault(cfg.faceKey), engine = new FaceEngine(cfg.engineUrl, cfg.engineKey), scans = new Scans(), wire = new Wire(); registerFaces(app, db, vault, engine);
   registerRoles(app, db); registerUnits(app, db); registerCatalogs(app, db); registerActivity(app, db); registerNotices(app, db);
   registerDutySetup(app, db); registerDutyWeeks(app, db, conf); registerDutyChanges(app, db, conf); registerStudy(app, db); registerDutyPrint(app, db, conf);
   registerGate(app, db, conf, vault, engine, scans, wire); registerKioskBoard(app, db, conf, engine, scans, wire);

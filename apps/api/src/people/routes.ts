@@ -13,6 +13,7 @@ import { at, gridCols, gridOrder, gridValues, gridWhere, nameIn } from '../lib/g
 import { can, canIn, within } from '../lib/reach.ts';
 import { dmy, has, plain, today } from '../lib/text.ts';
 import { carryMarks, previewMove } from '../time/move.ts';
+import { leaveBlocked, stopWorking } from './periods.ts';
 import { keepOneSuper, lockPerson, moveUnit, unitNames, uniq } from './service.ts';
 
 const { people: p, accounts: a, units, catalogItems: c, personPositions: pp, grants: g, roles, faces, sessions } = t;
@@ -149,13 +150,22 @@ export function registerPeople(app: FastifyInstance, db: Db, auth: AuthService) 
         if (shut.length) throw stop(`Bảng chấm công tháng ${shut[0]!.month.slice(5)}/${shut[0]!.month.slice(0, 4)} đã ${shut[0]!.state === 'LOCKED' ? 'khoá' : 'nộp'}. Hãy mở khoá hoặc trả lại bảng trước khi sửa ngày bắt đầu.`);
         startFix = v.unitFrom;
       }
+      // Nghỉ việc có ngày: bảng công chỉ tính đến ngày đó. Ngày chưa tới thì vẫn đang làm việc cho đến hết ngày.
+      const leaving = old.active && !v.active && v.leftOn ? v.leftOn : null;
+      if (leaving) { const m = await leaveBlocked(tx, id, old.unitId, leaving); if (m) throw new AppError(409, m, { leftOn: m }); }
       const d = diff({ ...await readable(tx, { ...old, positionIds }), startedOn: oldStarted ? dmy(oldStarted) : '' }, { ...await readable(tx, { ...row(v), positionIds: v.positionIds }), startedOn: startFix ? dmy(startFix) : oldStarted ? dmy(oldStarted) : '' }); if (!d.changed) return;
       if (holder.isSuperAdmin && old.active && !v.active) await keepOneSuper(tx, id);
       if (v.unitId && v.unitId !== old.unitId) { const day = v.unitFrom ?? today(); await moveUnit(tx, id, me.id, old.unitId, v.unitId, day); carried = await carryMarks(tx, req, v.fullName, { personId: id, from: old.unitId, to: v.unitId, day }); }
       if (startFix) { if (first) await tx.update(t.personUnits).set({ fromDay: startFix }).where(and(eq(t.personUnits.personId, id), eq(t.personUnits.fromDay, first.fromDay))); else await tx.insert(t.personUnits).values({ personId: id, unitId: old.unitId!, fromDay: startFix, createdBy: me.id }); }
       await tx.update(p).set({ ...row(v), updatedAt: new Date() }).where(eq(p.id, id));
+      if (leaving) {
+        await tx.insert(t.personLeaves).values({ personId: id, lastDay: leaving, createdBy: me.id }).onConflictDoUpdate({ target: [t.personLeaves.personId, t.personLeaves.lastDay], set: { backDay: null } });
+        if (leaving >= today()) await tx.update(p).set({ active: true }).where(eq(p.id, id)); else await stopWorking(tx, id);
+      }
+      // Bật lại Đang làm việc: đóng khoảng nghỉ đang mở ở ngày hôm nay.
+      if (!old.active && v.active) await tx.update(t.personLeaves).set({ backDay: today() }).where(and(eq(t.personLeaves.personId, id), isNull(t.personLeaves.backDay), lt(t.personLeaves.lastDay, today())));
       await setPositions(tx, id, v.positionIds);
-      if (old.active && !v.active) await tx.delete(sessions).where(eq(sessions.personId, id));
+      if (old.active && !v.active && !(leaving && leaving >= today())) await tx.delete(sessions).where(eq(sessions.personId, id));
       await record(tx, req, { area: 'people', action: 'UPDATE', entity: 'person', entityId: id, summary: `Sửa hồ sơ ${v.fullName}`, before: d.before, after: d.after, unitId: v.unitId });
     });
     return { id, message: `Đã lưu ${v.fullName}${carried && `.${carried}`}` };

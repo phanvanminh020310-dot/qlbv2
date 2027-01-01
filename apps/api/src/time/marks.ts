@@ -2,7 +2,7 @@
 import type { FastifyInstance } from 'fastify';
 import { and, asc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { MarksInput, ValuesInput, type Me, type TimeRows } from '@qlbs/contracts';
-import { EXPIRY_TEXT, addMonths, dm, dmyy, dayLocked, monthOf, restLedger, restProblem, today, unitOn, type Mark, type TimeCode, type WorkCalendar } from '@qlbs/rules';
+import { EXPIRY_TEXT, addMonths, dm, dmyy, dayLocked, monthOf, restLedger, restProblem, today, unitOn, worksOn, type Mark, type TimeCode, type WorkCalendar } from '@qlbs/rules';
 import { record } from '../activity/log.ts';
 import { sessionOf } from '../auth/plugin.ts';
 import type { Db } from '../db/client.ts';
@@ -10,6 +10,7 @@ import * as t from '../db/schema/index.ts';
 import type { Tx } from '../lib/db.ts';
 import { AppError, parse } from '../lib/errors.ts';
 import { can, canIn } from '../lib/reach.ts';
+import { leavesOf } from '../people/periods.ts';
 import { unitNames } from '../people/service.ts';
 import type { Settings } from '../settings/service.ts';
 import { calendarOf, contextOf, historyOf, marksOf, rowsOf, rulesOf, setupOf, spanOf, stateOf, valuesLocked, type TimeRules } from './store.ts';
@@ -58,7 +59,10 @@ export function registerTimeMarks(app: FastifyInstance, db: Db, conf: Settings) 
         if (x.was && [...x.was].sort().join() !== [...old].sort().join()) throw new AppError(409, `Ô ngày ${dm(x.day)} của ${p.name} vừa được người khác sửa. Bảng đã tải lại, hãy xem rồi sửa tiếp.`, { stale: '1' });
         for (const c of x.codes ?? []) { const def = byCode.get(c); if (!def) throw new AppError(400, `Không có ký hiệu ${c}`); if (!def.active && !old.includes(c)) throw new AppError(400, `Ký hiệu ${c} đã ngừng dùng`); }
         if ((x.codes?.length && !old.length) || (x.note && !note)) {
-          if (!p.active || p.deletedAt) throw new AppError(409, `${p.name} không còn làm việc nên không chấm mới được`);
+          // Người đã ghi ngày nghỉ thì vẫn chấm bù được các ngày còn làm việc.
+          const left = (await leavesOf(tx, [p.id])).get(p.id);
+          if (p.deletedAt || (!p.active && !left)) throw new AppError(409, `${p.name} không còn làm việc nên không chấm mới được`);
+          if (!worksOn(left, x.day)) throw new AppError(409, `${p.name} đã nghỉ việc, không chấm ngày ${dmyy(x.day)} được`);
           if (unitOn(history.get(p.id) ?? [], p.unitId, x.day) !== v.unitId) throw new AppError(409, `${p.name} không thuộc đơn vị này vào ngày ${dmyy(x.day)}`);
         }
         if (x.codes && [...x.codes].sort().join() !== [...old].sort().join()) {
@@ -99,7 +103,7 @@ export function registerTimeMarks(app: FastifyInstance, db: Db, conf: Settings) 
         const c = by.get(x.columnId), p = who.get(x.personId)!, old = cur.get(key(x.personId, x.columnId)) ?? ''; if (!c) throw new AppError(400, 'Chỉ cột tự nhập đang dùng mới ghi được');
         const value = c.kind === 'NUMBER' ? x.value.replace(',', '.') : x.value; if (value === old) continue;
         if (c.kind === 'NUMBER' && value && !/^\d{1,6}(\.\d{1,4})?$/.test(value)) throw new AppError(400, `${c.name} của ${p.name}: chỉ nhập số từ 0 trở lên`);
-        if (value && !had.has(p.id)) { const h = history.get(p.id) ?? [], inMonth = h.length ? h.some((y, i) => y.unitId === v.unitId && y.fromDay < end && (h[i + 1]?.fromDay ?? '9999') > `${v.month}-01`) : p.unitId === v.unitId; if (!p.active || p.deletedAt || !inMonth) throw new AppError(409, `${p.name} không thuộc đơn vị này trong tháng ${v.month.slice(5)}/${v.month.slice(0, 4)}`); }
+        if (value && !had.has(p.id)) { const h = history.get(p.id) ?? [], inMonth = h.length ? h.some((y, i) => y.unitId === v.unitId && y.fromDay < end && (h[i + 1]?.fromDay ?? '9999') > `${v.month}-01`) : p.unitId === v.unitId; if (p.deletedAt || (!p.active && !(await leavesOf(tx, [p.id])).get(p.id)?.some((l) => l.lastDay >= `${v.month}-01`)) || !inMonth) throw new AppError(409, `${p.name} không thuộc đơn vị này trong tháng ${v.month.slice(5)}/${v.month.slice(0, 4)}`); }
         if (value) set.push({ unitId: v.unitId, month: v.month, personId: p.id, columnId: c.id, value, by: me.id }); else await tx.delete(val).where(and(eq(val.unitId, v.unitId), eq(val.month, v.month), eq(val.personId, p.id), eq(val.columnId, c.id)));
         const k = `${c.name}, ${p.name}`; before[k] = old; after[k] = value; lines.push(`${k}: ${old || 'trống'} thành ${value || 'trống'}`);
       }

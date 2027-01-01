@@ -22,6 +22,7 @@ const ActivitiesPage = lazyRouteComponent(() => import('./pages/activities.tsx')
 const SettingsPage = lazyRouteComponent(() => import('./pages/settings.tsx'), 'SettingsPage');
 const BackupsPage = lazyRouteComponent(() => import('./pages/backups.tsx'), 'BackupsPage');
 const DutyBoardPage = lazyRouteComponent(() => import('./pages/duty/board.tsx'), 'DutyBoardPage');
+const StaffPage = lazyRouteComponent(() => import('./pages/time/staff.tsx'), 'StaffPage');
 const StudyPage = lazyRouteComponent(() => import('./pages/duty/study.tsx'), 'StudyPage');
 const ChangesPage = lazyRouteComponent(() => import('./pages/duty/changes.tsx'), 'ChangesPage');
 const StationsPage = lazyRouteComponent(() => import('./pages/duty/stations.tsx'), 'StationsPage');
@@ -94,6 +95,7 @@ const routes = root.addChildren([login, scanFace, shell.addChildren([
   createRoute({ getParentRoute: () => shell, path: '/lich-kham/phong-ca', component: guard(DutySetupPage) }),
   createRoute({ getParentRoute: () => shell, path: '/lich-kham/may-phong', component: guard(StationsPage), validateSearch: (s: Record<string, unknown>): { xem?: 'LUOT'; from?: string; to?: string; q?: string; roomId?: number; page?: number; pageSize?: number; filter?: VisitQuery['filter']; order?: string } => { const { as: _, ...y } = VisitQuery.parse(s); return { ...(s.xem === 'LUOT' ? { xem: 'LUOT' as const } : {}), ...y }; } }),
   createRoute({ getParentRoute: () => shell, path: '/cham-cong', component: guard(TimePage), validateSearch: (s: Record<string, unknown>): { thang?: string; donvi?: number } => { const m = Month.safeParse(s.thang), u = Number(s.donvi); return { ...(m.success ? { thang: m.data } : {}), ...(Number.isInteger(u) && u > 0 ? { donvi: u } : {}) }; } }),
+  createRoute({ getParentRoute: () => shell, path: '/cham-cong/nhan-vien', component: guard(StaffPage) }),
   createRoute({ getParentRoute: () => shell, path: '/cham-cong/cua-toi', component: MyTimePage }),
   createRoute({ getParentRoute: () => shell, path: '/cham-cong/thiet-lap', component: guard(TimeSetupPage) }),
   createRoute({ getParentRoute: () => shell, path: '/tai-san', component: guard(AssetsPage), validateSearch: (s: Record<string, unknown>): AssetQuery & { mo?: number } => ({ ...AssetQuery.catch(AssetQuery.parse({})).parse(s), ...opened(s) }) }),

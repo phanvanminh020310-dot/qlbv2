@@ -1,6 +1,7 @@
 import { remindDues } from './asset/reports.ts';
 import { Backups } from './backup/service.ts';
 import { buildApp } from './app.ts';
+import { applyDue } from './people/periods.ts';
 import { loadConfig } from './config.ts';
 import { openDb } from './db/client.ts';
 import { Settings } from './settings/service.ts';
@@ -24,6 +25,9 @@ await app.backups.boot(); app.cleaner.start(log.error);
 // Nhắc hạn bảo dưỡng, kiểm định: xem lại mỗi giờ, từ 7 giờ sáng; mỗi hạn chỉ nhắc khi tới lúc.
 const conf = new Settings(db), remind = async () => { if (new Date(Date.now() + 7 * 3_600_000).getUTCHours() >= 7) await remindDues(db, await conf.get<number>('asset.remindDays')).catch((e: unknown) => log.error(e, 'Nhắc hạn tài sản gặp lỗi')); };
 setInterval(() => void remind(), 3_600_000).unref(); setTimeout(() => void remind(), 60_000).unref();
+// Chuyển khoa, nghỉ việc báo trước: đến ngày thì áp dụng.
+const staffDue = async () => { await applyDue(db).catch((e: unknown) => log.error(e, 'Áp dụng biến động nhân sự gặp lỗi')); };
+setInterval(() => void staffDue(), 600_000).unref(); setTimeout(() => void staffDue(), 30_000).unref();
 // Nhắc việc sắp đến hạn, quá hạn: xem lại mỗi 10 phút.
 const due = async () => { await remindTasks(db, await conf.get<number>('task.remindHours'), await conf.get<boolean>('task.lateNotice')).catch((e: unknown) => log.error(e, 'Nhắc hạn công việc gặp lỗi')); };
 setInterval(() => void due(), 600_000).unref(); setTimeout(() => void due(), 90_000).unref();

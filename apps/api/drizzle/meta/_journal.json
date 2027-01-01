@@ -141,6 +141,13 @@
       "when": 1798702691889,
       "tag": "0019_can_cu_phu_cap",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798771696760,
+      "tag": "0020_bien_dong_nhan_su",
+      "breakpoints": true
     }
   ]
 }

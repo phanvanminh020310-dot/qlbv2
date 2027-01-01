@@ -1,6 +1,6 @@
 /** Xem bảng tháng, bảng của chính mình, tình hình các đơn vị; nộp và khoá bảng. */
 import type { FastifyInstance } from 'fastify';
-import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { Month, MonthAction, type Me, type MyMonth, type TimeLogItem, type TimeSheet, type TimeUnit } from '@qlbs/contracts';
 import { addMonths, monthDays, today } from '@qlbs/rules';
@@ -32,7 +32,7 @@ export function registerTimeMonths(app: FastifyInstance, db: Db, conf: Settings)
   app.get('/api/time/units', see, async (req): Promise<TimeUnit[]> => {
     const { month } = parse(M, req.query), { me } = sessionOf(req), from = `${month}-01`, to = `${addMonths(month, 1)}-01`, list = (await db.select({ id: units.id, name: units.name }).from(units).where(and(isNull(units.deletedAt), eq(units.active, true))).orderBy(asc(units.sortOrder), asc(units.name))).filter((u) => mayView(me, u.id)); if (!list.length) return [];
     const inMonth = and(gte(m.day, from), lt(m.day, to)), [staff, moves, marks, last, states] = await Promise.all([
-      db.select({ id: p.id, unitId: p.unitId }).from(p).where(and(eq(p.active, true), isNull(p.deletedAt))), db.select().from(pu).where(lt(pu.fromDay, to)).orderBy(asc(pu.personId), asc(pu.fromDay)),
+      db.select({ id: p.id, unitId: p.unitId }).from(p).where(and(isNull(p.deletedAt), or(eq(p.active, true), inArray(p.id, db.select({ x: t.personLeaves.personId }).from(t.personLeaves).where(gte(t.personLeaves.lastDay, from)))))), db.select().from(pu).where(lt(pu.fromDay, to)).orderBy(asc(pu.personId), asc(pu.fromDay)),
       db.select({ unitId: m.unitId, people: sql<number>`count(distinct ${m.personId})::int`, n: sql<number>`count(distinct (${m.personId}, ${m.day}))::int` }).from(m).where(inMonth).groupBy(m.unitId), db.selectDistinctOn([m.unitId], { unitId: m.unitId, at: m.at, by: p.fullName }).from(m).leftJoin(p, eq(p.id, m.by)).where(inMonth).orderBy(m.unitId, desc(m.at)), db.select({ unitId: timeMonths.unitId, state: timeMonths.state }).from(timeMonths).where(eq(timeMonths.month, month))]);
     // Ai đã có mốc chuyển đơn vị thì tính theo mốc; ai chưa có mốc nào thì theo đơn vị hiện tại.
     const later = new Set((await db.selectDistinct({ id: pu.personId }).from(pu).where(gte(pu.fromDay, to))).map((x) => x.id)), hist = new Map<number, typeof moves>(); for (const x of moves) { const l = hist.get(x.personId); if (l) l.push(x); else hist.set(x.personId, [x]); }

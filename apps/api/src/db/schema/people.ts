@@ -19,6 +19,20 @@ export const personUnits = pgTable('person_units', {
   personId: integer('person_id').notNull().references(() => people.id), fromDay: date('from_day').notNull(), unitId: integer('unit_id').notNull().references(() => units.id), createdBy: integer('created_by'), createdAt: now('created_at'),
 }, (t) => [primaryKey({ columns: [t.personId, t.fromDay] }), index('person_units_unit_idx').on(t.unitId, t.fromDay)]);
 
+/** Các khoảng đã nghỉ việc. Không có dòng nào nghĩa là làm liên tục, nên dữ liệu cũ tính y như trước. */
+export const personLeaves = pgTable('person_leaves', {
+  personId: integer('person_id').notNull().references(() => people.id, { onDelete: 'cascade' }), lastDay: date('last_day').notNull(), backDay: date('back_day'), createdBy: integer('created_by'), createdAt: now('created_at'),
+}, (t) => [primaryKey({ columns: [t.personId, t.lastDay] })]);
+
+/** Phiếu biến động nhân sự do khoa ghi: ai ghi, ai xác nhận, đã áp dụng chưa. */
+export const personRequests = pgTable('person_requests', {
+  id: serial('id').primaryKey(), kind: text('kind').$type<'MOVE' | 'LEAVE' | 'NEW' | 'RETURN'>().notNull(), personId: integer('person_id').references(() => people.id, { onDelete: 'cascade' }),
+  fromUnitId: integer('from_unit_id').references(() => units.id), toUnitId: integer('to_unit_id').references(() => units.id), /** Khoa phải xác nhận; trống là chỉ người duyệt. */ waitUnitId: integer('wait_unit_id').references(() => units.id),
+  day: date('day').notNull(), data: jsonb('data').$type<{ fullName?: string; professionId?: number | null; staffCode?: string; phone?: string; grants?: unknown[] }>().default({}).notNull(), note: word('note'),
+  state: text('state').$type<'WAIT' | 'DONE' | 'REJECTED' | 'CANCELLED' | 'UNDONE'>().notNull(), answer: word('answer'), createdBy: integer('created_by'), createdAt: now('created_at'), decidedBy: integer('decided_by'), decidedAt: at('decided_at'),
+  /** Chuyển khoa báo trước: đến ngày mới đổi khoa trong hồ sơ. */ appliedAt: at('applied_at'),
+}, (t) => [index('person_requests_state_idx').on(t.state, t.createdAt), index('person_requests_person_idx').on(t.personId)]);
+
 export const personPositions = pgTable('person_positions', {
   personId: integer('person_id').notNull().references(() => people.id, { onDelete: 'cascade' }), positionId: integer('position_id').notNull().references(() => catalogItems.id),
 }, (t) => [primaryKey({ columns: [t.personId, t.positionId] }), index('person_positions_position_idx').on(t.positionId)]);
