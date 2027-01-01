@@ -33,7 +33,7 @@ export const DEFS: Def[] = [
   def('Bản in lịch khám', 'print.dutyScheduleDocNo', 'text', 'Ký hiệu văn bản', '/DS-BV4', { max: 60 }),
   def('Bản in lịch khám', 'print.dutyScheduleSignerTitle', 'text', 'Chức vụ người ký', 'GIÁM ĐỐC', { max: 100 }),
   def('Bản in lịch khám', 'print.dutyScheduleSignerName', 'text', 'Họ tên người ký', '', { max: 100, hint: 'Để trống thì chừa chỗ ký tay' }),
-  def('Chấm công', 'time.lock', 'choice', 'Tự khoá ngày đã qua', 'MONTHLY', { hint: 'Người có quyền sửa ký hiệu, ngày lễ vẫn chấm được ngày cũ', options: [{ value: 'DAILY', label: 'Hết ngày' }, { value: 'WEEKLY', label: 'Hết tuần' }, { value: 'MONTHLY', label: 'Hết tháng' }, { value: 'YEARLY', label: 'Hết năm' }] }),
+  def('Chấm công', 'time.lock', 'choice', 'Tự khoá ngày đã qua', 'MONTHLY', { hint: 'Không khoá: thư ký chấm được ngày cũ, bảng đã nộp hoặc KHTH khoá vẫn không sửa được. Các mức còn lại: người có quyền sửa ký hiệu, ngày lễ vẫn chấm được ngày cũ', options: [{ value: 'NONE', label: 'Không khoá' }, { value: 'DAILY', label: 'Hết ngày' }, { value: 'WEEKLY', label: 'Hết tuần' }, { value: 'MONTHLY', label: 'Hết tháng' }, { value: 'YEARLY', label: 'Hết năm' }] }),
   def('Chấm công', 'time.restExpiry', 'choice', 'Hạn nghỉ bù cho ca trực', 'MONTH_BRIDGE', { options: [{ value: 'MONTH_BRIDGE', label: 'Trong tháng, ca cuối tháng bù đầu tháng sau' }, { value: 'NEXT_MONTH', label: 'Đến hết tháng sau' }, { value: 'NONE', label: 'Không giới hạn' }] }),
   def('Chấm công', 'time.order', 'choice', 'Thứ tự nhân viên', 'POSITION', { options: [{ value: 'POSITION', label: 'Chức vụ rồi chức danh' }, { value: 'PROFESSION', label: 'Chức danh' }] }),
   def('Chấm công', 'time.showType', 'boolean', 'Hiện loại nhân viên', false),

@@ -76,8 +76,17 @@ describe('chấm công', () => {
     const r = await row(12); expect(r.values).toMatchObject({ CONG_A: 3.5, NHAN_XET: 'Tốt' }); expect(r.problems.CONG_A).toBe('Công A chưa bằng ngày công'); expect((await row(10)).problems).toEqual({}); // chưa nhập thì chưa nhắc
     await vals(noi, [{ personId: 12, columnId: A, value: String(work.length) }]); expect((await row(12)).problems).toEqual({});
   });
-  it('tháng cũ tự khoá, người sửa được ký hiệu vẫn chấm được', async () => {
-    const day = monthDays(PREV)[1]!; expect((await put(noi, [mark(12, day, ['P'])])).body.message).toContain('đã khoá'); expect((await sheet(noi, 1, PREV)).days[0]!.locked).toBe(true); expect((await put(sa, [mark(12, day, ['P'])])).code).toBe(200);
+  it('tháng cũ tự khoá, người sửa được ký hiệu vẫn chấm được; chọn không khoá thì thư ký chấm được nhưng nộp/khoá bảng vẫn chặn', async () => {
+    const day = monthDays(PREV)[1]!, actPrev = (c: Jar, action: string, more = {}) => s.call(c, 'POST', '/time/months', { month: PREV, unitIds: [1], action, ...more });
+    expect((await put(noi, [mark(12, day, ['P'])])).body.message).toContain('đã khoá'); expect((await sheet(noi, 1, PREV)).days[0]!.locked).toBe(true); expect((await put(sa, [mark(12, day, ['P'])])).code).toBe(200);
+    expect((await s.call(sa, 'PUT', '/settings', { values: { 'time.lock': 'NONE' } })).code).toBe(200);
+    expect(await sheet(noi, 1, PREV)).toMatchObject({ canEdit: true, valuesLocked: false }); expect((await sheet(noi, 1, PREV)).days.every((d) => !d.locked)).toBe(true);
+    expect((await put(noi, [mark(10, day, ['P'])])).code).toBe(200);
+    expect((await actPrev(noi, 'send')).code).toBe(200); expect((await put(noi, [mark(10, day, [], ['P'])])).body.message).toContain('đã nộp');
+    expect((await actPrev(sa, 'return', { reason: 'Kiểm tra khoá bảng' })).code).toBe(200); expect((await actPrev(sa, 'lock')).code).toBe(200);
+    expect((await put(noi, [mark(10, day, [], ['P'])])).body.message).toContain('đã khoá'); expect((await actPrev(sa, 'unlock', { reason: 'Kiểm tra xong' })).code).toBe(200);
+    expect((await put(noi, [mark(10, day, [], ['P'])])).code).toBe(200);
+    expect((await s.call(sa, 'PUT', '/settings', { values: { 'time.lock': 'MONTHLY' } })).code).toBe(200);
   });
   it('nộp, trả lại, khoá; tháng đã khoá giữ nguyên số dù đổi cách tính', async () => {
     expect((await act(noi, 'lock')).code).toBe(403); expect((await act(noi, 'send')).code).toBe(200); expect((await put(noi, [mark(12, d1, ['P'])])).body.message).toContain('đã nộp'); expect((await sheet(noi)).canEdit).toBe(false);

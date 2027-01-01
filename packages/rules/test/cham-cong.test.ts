@@ -26,9 +26,9 @@ describe('cách tính chấm công', () => {
     expect(l('11-30:T 12-10:NB')).toEqual(['2026-11-30']); expect(l('11-30:T 12-01:T 12-02:NB 12-03:NB')).toEqual(['2026-12-01', null]); expect(l('11-25:T 11-30:T 12-01:NB 12-02:NB')).toEqual(['2026-11-30', null]);
   });
   it('biết ngày nào còn nhập được nghỉ bù và trừ vào ca nào', () => { const r = restCredits(codes, mk('12-01:T 12-03:NB'), cal, 'MONTH_BRIDGE', monthDays('2026-12')); expect(r).toEqual({ '2026-12-03': '2026-12-01' }); expect(restCredits(codes, mk('12-01:T'), cal, 'MONTH_BRIDGE', monthDays('2026-12'))['2026-12-02']).toBe('2026-12-01'); });
-  it('khoá theo ngày, tuần, tháng, năm', () => {
-    expect([dayLocked('2026-12-26', '2026-12-26', 'DAILY'), dayLocked('2026-12-25', '2026-12-26', 'DAILY'), dayLocked('2026-12-21', '2026-12-26', 'WEEKLY'), dayLocked('2026-12-20', '2026-12-26', 'WEEKLY'), dayLocked('2026-11-30', '2026-12-26', 'MONTHLY'), dayLocked('2026-01-01', '2026-12-26', 'YEARLY')]).toEqual([false, true, false, true, true, false]);
-    expect([monthLocked('2026-11', '2026-12-26', 'DAILY'), monthLocked('2026-11', '2026-12-26', 'YEARLY')]).toEqual([true, false]);
+  it('khoá theo ngày, tuần, tháng, năm hoặc không khoá', () => {
+    expect([dayLocked('2026-12-26', '2026-12-26', 'DAILY'), dayLocked('2026-12-25', '2026-12-26', 'DAILY'), dayLocked('2026-12-21', '2026-12-26', 'WEEKLY'), dayLocked('2026-12-20', '2026-12-26', 'WEEKLY'), dayLocked('2026-11-30', '2026-12-26', 'MONTHLY'), dayLocked('2026-01-01', '2026-12-26', 'YEARLY'), dayLocked('2026-12-31', '2027-01-01', 'NONE')]).toEqual([false, true, false, true, true, false, false]);
+    expect([monthLocked('2026-11', '2026-12-26', 'DAILY'), monthLocked('2026-11', '2026-12-26', 'YEARLY'), monthLocked('2026-12', '2027-01-01', 'NONE')]).toEqual([true, false, false]);
   });
   it('đơn vị theo mốc thời gian', () => { const h = [{ fromDay: '2026-11-01', unitId: 1 }, { fromDay: '2026-12-10', unitId: 2 }]; expect([unitOn(h, 9, '2026-10-31'), unitOn(h, 9, '2026-12-09'), unitOn(h, 9, '2026-12-10'), unitOn([], 9, '2020-01-01')]).toEqual([null, 1, 2, 9]); });
 });

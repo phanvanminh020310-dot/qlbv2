@@ -11,7 +11,7 @@ export interface TimeCode { code: string; value: number; role: TimeRole; cutsWor
 export interface Mark { day: string; code: string; here: boolean }
 /** Hạn dùng ca trực để nghỉ bù. */
 export type RestExpiry = 'MONTH_BRIDGE' | 'NEXT_MONTH' | 'NONE';
-export type LockPolicy = 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
+export type LockPolicy = 'NONE' | 'DAILY' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
 export type DayClass = 'WORK' | 'WEEKEND' | 'HOLIDAY';
 export interface WorkCalendar { holidays: ReadonlySet<string>; workdays: ReadonlySet<string> }
 
@@ -24,13 +24,13 @@ const gap = (a: string, b: string) => (Number(b.slice(0, 4)) - Number(a.slice(0,
 export const round = (n: number) => Math.round(n * 1e6) / 1e6;
 
 export function dayLocked(day: string, now: string, p: LockPolicy): boolean {
-  if (day >= now) return false;
+  if (p === 'NONE' || day >= now) return false;
   if (p === 'DAILY') return true;
   if (p === 'WEEKLY') return addDays(day, 1 - weekday(day)) < addDays(now, 1 - weekday(now));
   return p === 'MONTHLY' ? monthOf(day) < monthOf(now) : day.slice(0, 4) < now.slice(0, 4);
 }
 /** Ô tự nhập là số của cả tháng nên chỉ khoá khi tháng (hoặc năm) đã qua. */
-export const monthLocked = (month: string, now: string, p: LockPolicy) => p === 'YEARLY' ? month.slice(0, 4) < now.slice(0, 4) : month < monthOf(now);
+export const monthLocked = (month: string, now: string, p: LockPolicy) => p === 'NONE' ? false : p === 'YEARLY' ? month.slice(0, 4) < now.slice(0, 4) : month < monthOf(now);
 
 export interface RestDay {
   day: string; amount: number; /** Phần đã trừ được vào một ca trực. */ paired: number; dutyDay: string | null; excess: number;
