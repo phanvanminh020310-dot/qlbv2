@@ -2,7 +2,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
 import { StaffDecision, StaffInput, type Me, type StaffBoard, type StaffCheck, type StaffItem } from '@qlbs/contracts';
-import { addDays, dmyy, outranks } from '@qlbs/rules';
+import { addDays, addMonths, dmyy, monthOf, outranks } from '@qlbs/rules';
 import { record } from '../activity/log.ts';
 import { need, sessionOf } from '../auth/plugin.ts';
 import type { AuthService } from '../auth/service.ts';
@@ -14,10 +14,10 @@ import { holdersOf, notify } from '../lib/notices.ts';
 import { can, canIn } from '../lib/reach.ts';
 import { plain, today } from '../lib/text.ts';
 import { carryMarks, previewMove } from '../time/move.ts';
-import { leaveBlocked, settleMove, stopWorking } from './periods.ts';
+import { leaveBlocked, settleMove, shutMonth, stopWorking } from './periods.ts';
 import { moveUnit, unitNames } from './service.ts';
 
-const { people: p, personRequests: rq, personLeaves: lv, personUnits: pu, units, catalogItems: c, grants: g } = t;
+const { people: p, personRequests: rq, personLeaves: lv, personUnits: pu, units, catalogItems: c, grants: g, timeMarks: m } = t;
 type Request = typeof rq.$inferSelect;
 export const KIND = { MOVE: 'Chuyển khoa', LEAVE: 'Nghỉ việc', NEW: 'Nhân viên mới', RETURN: 'Đi làm lại' } as const;
 
@@ -39,8 +39,8 @@ export function registerStaff(app: FastifyInstance, db: Db, auth: AuthService) {
 
   /** Xem trước: có gì cản, và cần biết gì. Không ghi gì. */
   async function inspect(tx: Pick<Db, 'select' | 'selectDistinct'>, v: StaffInput, unitId: number | null): Promise<StaffCheck> {
-    const notes: string[] = []; if (!v.personId) return { blocked: '', notes };
-    let blocked = '';
+    const notes: string[] = []; let blocked = v.kind === 'NEW' || v.kind === 'RETURN' ? await shutMonth(tx, v.unitId, v.day) : '';
+    if (!v.personId) return { blocked, notes };
     if (v.kind === 'MOVE' && v.unitId) { const x = await previewMove(tx as Db, { personId: v.personId, from: unitId, to: v.unitId, day: v.day }); blocked = x.blocked; if (x.days.length) notes.push(`${x.days.length} ngày đã chấm sẽ theo sang khoa mới`); }
     if (v.kind === 'LEAVE') blocked = await leaveBlocked(tx, v.personId, unitId, v.day);
     if (v.kind === 'MOVE' || v.kind === 'LEAVE') {
@@ -58,6 +58,7 @@ export function registerStaff(app: FastifyInstance, db: Db, auth: AuthService) {
   /** Làm thật một phiếu đã đủ xác nhận. Trả về dữ liệu cần nhớ thêm để hoàn tác. */
   async function apply(tx: Tx, req: FastifyRequest, r: Request): Promise<Partial<Request>> {
     const { me } = sessionOf(req), day = r.day;
+    if (r.kind === 'NEW' || r.kind === 'RETURN') { const m = await shutMonth(tx, r.toUnitId, day); if (m) throw stop(m); }
     if (r.kind === 'NEW') {
       const [x] = await tx.insert(p).values({ fullName: r.data.fullName!, professionId: r.data.professionId ?? null, unitId: r.toUnitId }).returning({ id: p.id });
       await tx.insert(pu).values({ personId: x!.id, unitId: r.toUnitId!, fromDay: day, createdBy: me.id });
@@ -73,13 +74,20 @@ export function registerStaff(app: FastifyInstance, db: Db, auth: AuthService) {
       return { appliedAt: new Date() };
     }
     if (r.kind === 'RETURN') {
+      if (who.active) throw stop('Người này đang làm việc');
       const [left] = await tx.select().from(lv).where(and(eq(lv.personId, who.id), isNull(lv.backDay))).orderBy(desc(lv.lastDay)).limit(1);
       if (left && day <= left.lastDay) throw stop(`Ngày đi làm lại phải sau ngày nghỉ (${dmyy(left.lastDay)})`);
-      // Người nghỉ từ trước khi có ngày nghỉ: coi như vắng đến hôm trước ngày đi làm lại, không đoán thêm.
+      let gap: { lastDay: string; made?: boolean } | null = left ? { lastDay: left.lastDay } : null;
       if (left) await tx.update(lv).set({ backDay: day }).where(and(eq(lv.personId, who.id), eq(lv.lastDay, left.lastDay)));
+      else {
+        // Nghỉ từ trước khi phần mềm ghi ngày nghỉ: các tháng đã có dấu giữ nguyên số, sau đó đến ngày đi làm lại thì không tính.
+        const [seen] = await tx.select({ day: sql<string | null>`max(${m.day})` }).from(m).where(and(eq(m.personId, who.id), sql`${m.day} < ${day}`));
+        const lastDay = seen?.day ? addDays(`${addMonths(monthOf(seen.day), 1)}-01`, -1) : '1900-01-01';
+        if (lastDay < addDays(day, -1)) { await tx.insert(lv).values({ personId: who.id, lastDay, backDay: day, createdBy: me.id }).onConflictDoUpdate({ target: [lv.personId, lv.lastDay], set: { backDay: day } }); gap = { lastDay, made: true }; }
+      }
       if (r.toUnitId !== who.unitId) { await moveUnit(tx, who.id, me.id, who.unitId, r.toUnitId!, day); await carryMarks(tx, req, who.fullName, { personId: who.id, from: who.unitId, to: r.toUnitId!, day }); }
       await tx.update(p).set({ active: true, unitId: r.toUnitId, updatedAt: new Date() }).where(eq(p.id, who.id));
-      return { appliedAt: new Date(), data: { ...r.data, grants: left ? [{ lastDay: left.lastDay }] : [] } };
+      return { appliedAt: new Date(), data: { ...r.data, grants: gap ? [gap] : [] } };
     }
     if (!who.active) throw stop('Người này đã nghỉ việc');
     if (who.unitId !== r.fromUnitId) throw stop('Người này vừa được chuyển sang khoa khác');
@@ -94,13 +102,15 @@ export function registerStaff(app: FastifyInstance, db: Db, auth: AuthService) {
     if (r.kind === 'NEW') throw new AppError(400, 'Thêm nhầm người thì nhờ quản trị xoá hồ sơ ở mục Nhân sự');
     const who = await target(tx, me, r.personId!);
     if (r.kind === 'LEAVE') {
+      const shut = await shutMonth(tx, who.unitId, addDays(r.day, 1)); if (shut) throw stop(shut);
       await tx.delete(lv).where(and(eq(lv.personId, who.id), eq(lv.lastDay, r.day)));
       await tx.update(p).set({ active: true, updatedAt: new Date() }).where(eq(p.id, who.id)); return;
     }
     if (r.kind === 'RETURN') {
-      const was = (r.data.grants?.[0] as { lastDay: string } | undefined)?.lastDay;
+      const was = r.data.grants?.[0] as { lastDay: string; made?: boolean } | undefined;
       const blocked = await leaveBlocked(tx, who.id, who.unitId, addDays(r.day, -1)); if (blocked) throw stop(blocked);
-      if (was) await tx.update(lv).set({ backDay: null }).where(and(eq(lv.personId, who.id), eq(lv.lastDay, was)));
+      if (was?.made) await tx.delete(lv).where(and(eq(lv.personId, who.id), eq(lv.lastDay, was.lastDay)));
+      else if (was) await tx.update(lv).set({ backDay: null }).where(and(eq(lv.personId, who.id), eq(lv.lastDay, was.lastDay)));
       await stopWorking(tx, who.id); if (r.fromUnitId === r.toUnitId) return;
     }
     const [last] = await tx.select().from(pu).where(eq(pu.personId, who.id)).orderBy(desc(pu.fromDay)).limit(1);
@@ -178,7 +188,7 @@ export function registerStaff(app: FastifyInstance, db: Db, auth: AuthService) {
     return db.transaction(async (tx) => {
       if (v.kind === 'NEW') {
         const same = await tx.select({ name: p.fullName, unit: units.name, active: p.active }).from(p).leftJoin(units, eq(units.id, p.unitId)).where(and(isNull(p.deletedAt), sql`fold_vi(${p.fullName}) = ${plain(v.fullName)}`)).limit(3);
-        return { blocked: '', notes: same.map((x) => `Đã có ${x.name}${x.unit ? ` ở ${x.unit}` : ''}${x.active ? '' : ', đã nghỉ việc'}. Nếu là một người thì dùng Chuyển khoa hoặc Đi làm lại`) };
+        return { blocked: await shutMonth(tx, v.unitId, v.day), notes: same.map((x) => `Đã có ${x.name}${x.unit ? ` ở ${x.unit}` : ''}${x.active ? '' : ', đã nghỉ việc'}. Nếu là một người thì dùng Chuyển khoa hoặc Đi làm lại`) };
       }
       const d = await draft(tx, me, v); return inspect(tx, v, d.fromUnitId);
     });

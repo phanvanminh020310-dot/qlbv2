@@ -47,7 +47,7 @@ export function registerTimeMarks(app: FastifyInstance, db: Db, conf: Settings) 
     if (days.some((d) => monthOf(d) !== month)) throw new AppError(400, 'Mỗi lần chỉ lưu trong một tháng'); if (new Set(v.cells.map((x) => key(x.personId, x.day))).size !== v.cells.length) throw new AppError(400, 'Có ô bị gửi hai lần');
     const shut = days.find((d) => dayLocked(d, now, rules.lock)); if (shut && !can(me, 'time.setup')) throw new AppError(409, `Ngày ${dmyy(shut)} đã khoá theo quy định của bệnh viện`);
     const changed = await db.transaction(async (tx) => {
-      await assertOpen(tx, me, v.unitId, month); const who = await staff(tx, ids), [{ codes }, cal, history] = await Promise.all([setupOf(tx), calendarOf(tx), historyOf(tx, ids)]), byCode = new Map(codes.map((c) => [c.code, c]));
+      await assertOpen(tx, me, v.unitId, month); const who = await staff(tx, ids), [{ codes }, cal, history, leaves] = await Promise.all([setupOf(tx), calendarOf(tx), historyOf(tx, ids), leavesOf(tx, ids)]), byCode = new Map(codes.map((c) => [c.code, c]));
       const all = await marksOf(tx, ids, spanOf(month, month, rules.expiry)), notes = new Map((await tx.select().from(n).where(and(inArray(n.personId, ids), inArray(n.day, days)))).map((x) => [key(x.personId, x.day), x])), cells = new Map<string, (typeof all)[number][]>(); for (const x of all) { const k = key(x.personId, x.day), l = cells.get(k); if (l) l.push(x); else cells.set(k, [x]); }
       const add: { p: number; d: string; c: number }[] = [], del: typeof add = [], noteSet: { personId: number; day: string; unitId: number; note: string; by: number }[] = [], noteDel: { p: number; d: string }[] = [], before: Record<string, unknown> = {}, after: Record<string, unknown> = {}, lines: string[] = [], pair = new Map<number, Set<string>>();
       const twins = new Set([...who.values()].map((p) => p.name).filter((x, i, l) => l.indexOf(x) !== i));
@@ -60,7 +60,7 @@ export function registerTimeMarks(app: FastifyInstance, db: Db, conf: Settings) 
         for (const c of x.codes ?? []) { const def = byCode.get(c); if (!def) throw new AppError(400, `Không có ký hiệu ${c}`); if (!def.active && !old.includes(c)) throw new AppError(400, `Ký hiệu ${c} đã ngừng dùng`); }
         if ((x.codes?.length && !old.length) || (x.note && !note)) {
           // Người đã ghi ngày nghỉ thì vẫn chấm bù được các ngày còn làm việc.
-          const left = (await leavesOf(tx, [p.id])).get(p.id);
+          const left = leaves.get(p.id);
           if (p.deletedAt || (!p.active && !left)) throw new AppError(409, `${p.name} không còn làm việc nên không chấm mới được`);
           if (!worksOn(left, x.day)) throw new AppError(409, `${p.name} đã nghỉ việc, không chấm ngày ${dmyy(x.day)} được`);
           if (unitOn(history.get(p.id) ?? [], p.unitId, x.day) !== v.unitId) throw new AppError(409, `${p.name} không thuộc đơn vị này vào ngày ${dmyy(x.day)}`);
@@ -95,7 +95,7 @@ export function registerTimeMarks(app: FastifyInstance, db: Db, conf: Settings) 
     const v = parse(ValuesInput, req.body), { me } = sessionOf(req), rules = await rulesOf(conf), ids = [...new Set(v.cells.map((x) => x.personId))].sort((a, b) => a - b), key = (p: number, c: number) => `${p}|${c}`;
     if (valuesLocked(v.month, rules) && !can(me, 'time.setup')) throw new AppError(409, 'Tháng này đã khoá theo quy định của bệnh viện');
     const changed = await db.transaction(async (tx) => {
-      await assertOpen(tx, me, v.unitId, v.month); const who = await staff(tx, ids), { columns } = await setupOf(tx), history = await historyOf(tx, ids), by = new Map(columns.filter((c) => c.active && (c.kind === 'NUMBER' || c.kind === 'TEXT')).map((c) => [c.id, c]));
+      await assertOpen(tx, me, v.unitId, v.month); const who = await staff(tx, ids), { columns } = await setupOf(tx), history = await historyOf(tx, ids), leaves = await leavesOf(tx, ids), by = new Map(columns.filter((c) => c.active && (c.kind === 'NUMBER' || c.kind === 'TEXT')).map((c) => [c.id, c]));
       const cur = new Map((await tx.select().from(val).where(and(eq(val.unitId, v.unitId), eq(val.month, v.month), inArray(val.personId, ids)))).map((x) => [key(x.personId, x.columnId), x.value])), had = new Set([...cur.keys()].map((k) => Number(k.split('|')[0]))), end = `${addMonths(v.month, 1)}-01`;
       const [marked] = await Promise.all([tx.selectDistinct({ id: m.personId }).from(m).where(and(eq(m.unitId, v.unitId), inArray(m.personId, ids), gte(m.day, `${v.month}-01`), lt(m.day, end)))]); for (const x of marked) had.add(x.id);
       const set: (typeof val.$inferInsert)[] = [], lines: string[] = [], before: Record<string, unknown> = {}, after: Record<string, unknown> = {};
@@ -103,7 +103,7 @@ export function registerTimeMarks(app: FastifyInstance, db: Db, conf: Settings) 
         const c = by.get(x.columnId), p = who.get(x.personId)!, old = cur.get(key(x.personId, x.columnId)) ?? ''; if (!c) throw new AppError(400, 'Chỉ cột tự nhập đang dùng mới ghi được');
         const value = c.kind === 'NUMBER' ? x.value.replace(',', '.') : x.value; if (value === old) continue;
         if (c.kind === 'NUMBER' && value && !/^\d{1,6}(\.\d{1,4})?$/.test(value)) throw new AppError(400, `${c.name} của ${p.name}: chỉ nhập số từ 0 trở lên`);
-        if (value && !had.has(p.id)) { const h = history.get(p.id) ?? [], inMonth = h.length ? h.some((y, i) => y.unitId === v.unitId && y.fromDay < end && (h[i + 1]?.fromDay ?? '9999') > `${v.month}-01`) : p.unitId === v.unitId; if (p.deletedAt || (!p.active && !(await leavesOf(tx, [p.id])).get(p.id)?.some((l) => l.lastDay >= `${v.month}-01`)) || !inMonth) throw new AppError(409, `${p.name} không thuộc đơn vị này trong tháng ${v.month.slice(5)}/${v.month.slice(0, 4)}`); }
+        if (value && !had.has(p.id)) { const h = history.get(p.id) ?? [], inMonth = h.length ? h.some((y, i) => y.unitId === v.unitId && y.fromDay < end && (h[i + 1]?.fromDay ?? '9999') > `${v.month}-01`) : p.unitId === v.unitId; if (p.deletedAt || (!p.active && !leaves.get(p.id)?.some((l) => l.lastDay >= `${v.month}-01`)) || !inMonth) throw new AppError(409, `${p.name} không thuộc đơn vị này trong tháng ${v.month.slice(5)}/${v.month.slice(0, 4)}`); }
         if (value) set.push({ unitId: v.unitId, month: v.month, personId: p.id, columnId: c.id, value, by: me.id }); else await tx.delete(val).where(and(eq(val.unitId, v.unitId), eq(val.month, v.month), eq(val.personId, p.id), eq(val.columnId, c.id)));
         const k = `${c.name}, ${p.name}`; before[k] = old; after[k] = value; lines.push(`${k}: ${old || 'trống'} thành ${value || 'trống'}`);
       }

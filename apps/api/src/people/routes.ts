@@ -192,6 +192,7 @@ export function registerPeople(app: FastifyInstance, db: Db, auth: AuthService) 
       const { p: old } = await lockPerson(tx, auth, me, id, 'people.edit', { deleted: true });
       if (!old.deletedAt) throw new AppError(400, 'Hồ sơ này chưa bị xoá');
       await tx.update(p).set({ active: true, deletedAt: null, updatedAt: new Date() }).where(eq(p.id, id));
+      await tx.update(t.personLeaves).set({ backDay: today() }).where(and(eq(t.personLeaves.personId, id), isNull(t.personLeaves.backDay)));
       await record(tx, req, { area: 'people', action: 'RESTORE', entity: 'person', entityId: id, summary: `Phục hồi hồ sơ ${old.fullName}`, unitId: old.unitId });
       return old.fullName;
     });

@@ -18,7 +18,7 @@ beforeAll(async () => {
   s = await setup();
   await s.db.insert(t.timeCodes).values({ code: 'X', name: 'Đi làm', value: 1 });
   await s.db.insert(t.timeColumns).values({ kind: 'FORMULA', key: 'SYS_CONG', name: 'Ngày công', formula: '[SYS_NGAY_CONG]' });
-  await s.db.insert(t.people).values([10, 11, 20, 21, 22, 23].map((id) => ({ id, fullName: `Người ${id}`, unitId: id === 11 ? 2 : 1 })));
+  await s.db.insert(t.people).values([10, 11, 20, 21, 22, 23, 24].map((id) => ({ id, fullName: `Người ${id}`, unitId: id === 11 ? 2 : 1 })));
   await s.db.insert(t.accounts).values([10, 11].map((personId) => ({ personId, username: `tk${personId}`, passwordHash: PASSWORD_HASH })));
   await s.give(10, 'THU_KY_KHOA', 'HOME'); await s.give(11, 'THU_KY_KHOA', 'HOME');
   await s.db.execute(`select setval(pg_get_serial_sequence('people','id'), 30)`);
@@ -80,9 +80,20 @@ describe('nhân viên khoa', () => {
     expect((await row(23, 1))!.values.SYS_CONG).toBe(work.filter((d) => d <= cut).length);
     expect((await row(23, 2))!.values.SYS_CONG).toBe(work.filter((d) => d >= later).length);
   });
+  it('người nghỉ từ trước khi có ngày nghỉ đi làm lại: tháng đã chấm giữ nguyên số', async () => {
+    const OLD = addMonths(M, -2), first = monthDays(OLD).find((d) => weekday(d) < 6)!, sheet = async (month: string) => ((await s.call(sa, 'GET', `/time/sheet?unitId=1&month=${month}`)).body as TimeSheet).rows.find((r) => r.id === 24);
+    expect((await mark(1, 24, first)).code).toBe(200); await s.db.update(t.people).set({ active: false }).where(eq(t.people.id, 24));
+    const before = (await sheet(OLD))!.values.SYS_CONG;
+    const back = await send(sa, { kind: 'RETURN', personId: 24, unitId: 1, day: later }); expect(back.code, JSON.stringify(back.body)).toBe(201);
+    expect((await sheet(OLD))!.values.SYS_CONG).toBe(before); expect(await sheet(addMonths(M, -1))).toBeUndefined(); expect((await sheet(M))!.values.SYS_CONG).toBe(work.filter((d) => d >= later).length);
+    expect((await decide(sa, back.body.id, 'undo')).code).toBe(200); expect(await person(24)).toMatchObject({ active: false }); expect((await sheet(OLD))!.values.SYS_CONG).toBe(before);
+    expect((await s.db.select().from(t.personLeaves).where(eq(t.personLeaves.personId, 24))).length).toBe(0);
+  });
   it('bảng đã nộp thì phải trả lại trước', async () => {
+    const gone = await send(noi, { kind: 'LEAVE', personId: 20, day: cut }); expect(gone.code).toBe(201);
     await s.db.insert(t.timeMonths).values({ unitId: 1, month: M, state: 'SENT' });
     const r = await send(noi, { kind: 'LEAVE', personId: 2, day: cut }); expect([403, 409]).toContain(r.code);
-    const other = await send(sa, { kind: 'LEAVE', personId: 20, day: cut }); expect(other.code).toBe(409); expect(other.body.message).toContain('đã nộp');
+    for (const body of [{ kind: 'LEAVE', personId: 2, day: cut }, { kind: 'NEW', unitId: 1, fullName: 'Ai Đó', day: later }]) { const no = await send(sa, body); expect(no.code, JSON.stringify(no.body)).toBe(409); expect(no.body.message).toContain('đã nộp'); }
+    const undo = await decide(sa, gone.body.id, 'undo'); expect(undo.code).toBe(409); expect(undo.body.message).toContain('đã nộp');
   });
 });
